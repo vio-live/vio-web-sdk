@@ -22,6 +22,7 @@ export type GatewayFeature =
   | 'cart_discount_source'
   | 'discount_gifts'
   | 'discount_campaign'
+  | 'image_sizes'
 
 /**
  * What the gateway's validation error names when it does not know the
@@ -44,6 +45,8 @@ const FEATURE_TOKENS: Readonly<Record<GatewayFeature, readonly string[]>> = {
   discount_gifts: ['gifts'],
   // `campaign_id` on ApplyDiscount: the campaign's code, applied by campaign (Commerce looks the code up).
   discount_campaign: ['campaign_id'],
+  // `sizes` on a product image (`Image.sizes`, 2026-11-30): its WebP size variants.
+  image_sizes: ['sizes'],
 }
 
 /** The names a feature goes by on the gateway: its field or argument, then its input types (tests). */

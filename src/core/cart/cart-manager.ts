@@ -12,6 +12,7 @@
  * phase B) so the order is born attributed — see `origin-wire.ts`.
  */
 
+import { primaryImage } from '../images.js'
 import { storageGet, storageRemove, storageSet } from '../safe-storage.js'
 import {
   formatPrice,
@@ -19,6 +20,7 @@ import {
   getGlobalCurrency,
   primaryImageUrl,
   type Product,
+  type ProductImageSizes,
 } from '../types.js'
 import type { CartGift, CartLineItem, CartLineOrigin, CartOrigin, SponsorCartState } from './types.js'
 import { currentOriginPage, currentPrivacyMode, lineOriginWire } from './origin-wire.js'
@@ -149,6 +151,8 @@ export interface AddManualOptions {
   compareAtPrice?: number
   currency: string
   imageUrl: string
+  /** The size variants of that image (`ProductImage.sizes`), for the line's thumbnail. */
+  imageSizes?: ProductImageSizes | null
   quantity?: number
   variantId?: number
   /** Where these units come from (`Vio.attribution(slot)`); see `CartOrigin`. */
@@ -1047,6 +1051,9 @@ export class CartManager extends EventTarget {
           ...(compareAtPrice !== undefined ? { compareAtPrice } : {}),
           currency: li.price?.currency_code || backendCart.currency || matchedLocal?.currency || 'NOK',
           imageUrl,
+          // The cart read model has one url per line: the sizes are the ones
+          // the line was added with, kept while it is the same product and variant.
+          ...(matchedLocal?.imageSizes ? { imageSizes: matchedLocal.imageSizes } : {}),
           quantity: intended ?? li.quantity,
           // The server keeps its own copy of the origins (per request); the
           // cart read model does not answer them, so keep the local ones. They
@@ -1115,6 +1122,9 @@ export class CartManager extends EventTarget {
     // Tax-inclusive is the consumer-facing price; `amount` is the fallback.
     const unitPrice = price.amount_incl_taxes ?? price.amount ?? 0
     const imageUrl = variant?.images?.[0]?.url || primaryImageUrl(opts.product) || ''
+    // The size variants of that very image, for the line's thumbnail.
+    const image = variant?.images?.[0]?.url ? variant.images[0] : primaryImage(opts.product)
+    const imageSizes = image?.url === imageUrl ? image.sizes : undefined
     const name = variant?.title
       ? `${opts.product.title} — ${variant.title}`
       : opts.product.title
@@ -1128,6 +1138,7 @@ export class CartManager extends EventTarget {
       compareAtPrice: compareAtFromPrice(price, unitPrice),
       currency: price.currency_code,
       imageUrl,
+      imageSizes,
       quantity: opts.quantity,
       variantId: opts.variantId,
       origin: opts.origin,
@@ -1165,6 +1176,10 @@ export class CartManager extends EventTarget {
         const compareAt = compareAtFromPrice({ compare_at: opts.compareAtPrice }, existing.unitPrice)
         if (compareAt !== undefined) existing.compareAtPrice = compareAt
       }
+      // And its image sizes, for a line that had none.
+      if (!existing.imageSizes && opts.imageSizes && existing.imageUrl === opts.imageUrl) {
+        existing.imageSizes = opts.imageSizes
+      }
     } else {
       const compareAt = compareAtFromPrice({ compare_at: opts.compareAtPrice }, opts.unitPrice)
       const item: CartLineItem = {
@@ -1178,6 +1193,7 @@ export class CartManager extends EventTarget {
         ...(compareAt !== undefined ? { compareAtPrice: compareAt } : {}),
         currency: opts.currency,
         imageUrl: opts.imageUrl,
+        ...(opts.imageSizes ? { imageSizes: opts.imageSizes } : {}),
         quantity: qty,
         origins: [{ ...normalizeOrigin(opts.origin), quantity: qty }],
       }

@@ -1389,6 +1389,11 @@ type Image {
   """Order in which the image is displayed."""
   order: Int!
 
+  """
+  Every size variant of the image, to pick the one that fits (srcset). Null for an image that has none of its own, such as one still hosted by the merchant: use `url`.
+  """
+  sizes: ImageSizes
+
   """URL of the image."""
   url: String!
 
@@ -1402,6 +1407,29 @@ enum ImageSize {
   large
   medium
   thumbnail
+}
+
+"""
+Every size variant of an image: 150, 500 and 1024 px boxes, in the original format and as WebP.
+"""
+type ImageSizes {
+  """Fits in 1024x1024, in the original format."""
+  large: String!
+
+  """Fits in 1024x1024, WebP."""
+  large_webp: String!
+
+  """Fits in 500x500, in the original format."""
+  medium: String!
+
+  """Fits in 500x500, WebP."""
+  medium_webp: String!
+
+  """Fits in 150x150, in the original format."""
+  thumbnail: String!
+
+  """Fits in 150x150, WebP."""
+  thumbnail_webp: String!
 }
 
 type InitPaymentApplePayDTO {

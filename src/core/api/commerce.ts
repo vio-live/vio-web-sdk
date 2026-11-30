@@ -17,6 +17,7 @@
  *   })
  */
 
+import { withGatewayFeature } from './gateway-features.js'
 import { GraphQLClient } from 'graphql-request'
 import { getGlobalCountryCode, getGlobalCurrency, type ImageSize, type Product } from '../types.js'
 
@@ -44,7 +45,20 @@ export interface ProductSourceQuery {
 
 export type ProductSource = (query: ProductSourceQuery) => Product[] | null | Promise<Product[] | null>
 
-const GET_PRODUCTS_BY_IDS = /* GraphQL */ `
+/** `sizes { … }` of an image, at `indent` — or nothing, for a gateway that does not know it. */
+const imageSizesSelection = (indent: string): string =>
+  `${indent}sizes {\n${indent}  thumbnail_webp\n${indent}  medium_webp\n${indent}  large_webp\n${indent}}\n`
+
+/**
+ * The products of a channel by id. `withImageSizes`: also the WebP size
+ * variants of every image (`Image.sizes`, `imageSources`). A gateway without
+ * the field refuses the whole query, so it is the `image_sizes` gateway
+ * feature: asked with it, and once more without it if the gateway says it
+ * does not know `sizes` (`withGatewayFeature`).
+ */
+const productsByIdsQuery = (withImageSizes: boolean): string => {
+  const sizes = (indent: string) => (withImageSizes ? imageSizesSelection(indent) : '')
+  return /* GraphQL */ `
   query GetProductsByIds(
     $currency: String
     $imageSize: ImageSize
@@ -97,12 +111,7 @@ const GET_PRODUCTS_BY_IDS = /* GraphQL */ `
             width
             height
             order
-            sizes {
-              thumbnail_webp
-              medium_webp
-              large_webp
-            }
-          }
+${sizes('            ')}          }
         }
         barcode
         options {
@@ -121,16 +130,16 @@ const GET_PRODUCTS_BY_IDS = /* GraphQL */ `
           width
           height
           order
-          sizes {
-            thumbnail_webp
-            medium_webp
-            large_webp
-          }
-        }
+${sizes('          ')}        }
       }
     }
   }
 `
+}
+
+export const GET_PRODUCTS_BY_IDS = productsByIdsQuery(true)
+/** What a gateway that predates `Image.sizes` gets. */
+export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false)
 
 /**
  * Only the seller's Company name of a product (Settings → Company), for the
@@ -353,9 +362,12 @@ class ChannelProduct {
   }
 
   private request(variables: ProductVariables): Promise<Product[]> {
-    return this.client
-      .request<{ Channel: { GetProductsByIds: Product[] } }>(GET_PRODUCTS_BY_IDS, variables)
-      .then((data) => data.Channel?.GetProductsByIds ?? [])
+    return withGatewayFeature('image_sizes', (withImageSizes) =>
+      this.client.request<{ Channel: { GetProductsByIds: Product[] } }>(
+        withImageSizes ? GET_PRODUCTS_BY_IDS : GET_PRODUCTS_BY_IDS_LEGACY,
+        variables,
+      ),
+    ).then((data) => data.Channel?.GetProductsByIds ?? [])
   }
 
   private sendJoined(key: string): void {

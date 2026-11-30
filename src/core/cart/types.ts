@@ -5,6 +5,8 @@
  * mental model stays consistent across platforms.
  */
 
+import type { ProductImageSizes } from '../types.js'
+
 /**
  * Where a unit in the cart came from (ADR-0027 / ADR-0034 / ADR-0035): the
  * campaign the place showed when it was added, the place (`slot`), the kind
@@ -90,6 +92,13 @@ export interface CartLineItem {
   currency: string
   /** Display image URL. */
   imageUrl: string
+  /**
+   * The size variants of that image (`ProductImage.sizes`), when the line was
+   * added from a product that had them: the cart and the checkout paint their
+   * thumbnail from the small one (`imageSources`). `imageUrl` is unchanged —
+   * it is what the payment providers get.
+   */
+  imageSizes?: ProductImageSizes
   /** Quantity. */
   quantity: number
   /**

@@ -12,6 +12,7 @@
  * (state is purely local + localStorage).
  */
 
+import { lineThumbnail } from '../line-thumbnail.js'
 import { LitElement, css, html } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ensureVippsButton } from '../../core/checkout/payments/vipps-button.js'
@@ -1160,9 +1161,7 @@ export class VioCart extends LitElement {
                         (item) => html`
                           <div class="item">
                             <div class="item-image">
-                              ${item.imageUrl
-                                ? html`<img src=${item.imageUrl} alt=${item.name} />`
-                                : ''}
+                              ${item.imageUrl ? lineThumbnail(item, item.name) : ''}
                             </div>
                             <div>
                               <div class="item-brand">${item.brand}</div>

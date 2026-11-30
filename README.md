@@ -202,6 +202,10 @@ Put `sizes` and `srcset` before `src`, and leave them out when they are undefine
 on a narrow screen; a thumbnail (`'thumb'`) the 150 px one. `<vio-product>` takes the same two strings as
 `image-srcset` and `image-sizes`, next to `image-url`.
 
+A cart line keeps the sizes of its image (`CartLineItem.imageSizes`): `Vio.cart.addProduct()` takes them from the
+product, and a host that adds its own lines gives them with `addManual({ …, imageSizes: image.sizes })`. The cart and
+the checkout paint their thumbnails from them; `imageUrl` stays what it was.
+
 ## Slots — where things happen on a page
 
 A **slot** is a named place on a page (ADR-0027). Each page declares its slots to

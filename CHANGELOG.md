@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.44.0 — 2026-11-30
+
 ### Added
 - **`imageSources(image, role)` and `primaryImage(product)`**: which file of a product image to load for where it
   is painted (`'card'`, `'detail'` or `'thumb'`), as `src` + `srcset` + `sizes`. Every product image of Commerce's own
@@ -34,7 +36,7 @@ and *when*, and links there.
 
 ### ⚠️ Upgrade notes
 - **The product query now asks for `images { sizes { … } }`.** A gateway without `Image.sizes` rejects the whole
-  query; QA has it since 2026-11-30 and prod must have it before this version is published.
+  query; QA and prod have it since 2026-11-30.
 - **A host that paints its own cards** (Replit) gets nothing from the bump alone: replace its own choice of file
   (`…large.jpg` → `…medium.jpg`) with `imageSources(primaryImage(product), 'card')` and put `src`, `srcset` and
   `sizes` on its `<img>`. `image.url` and `primaryImageUrl()` are unchanged.

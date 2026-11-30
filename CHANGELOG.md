@@ -16,6 +16,26 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.44.1 — 2026-11-30
+
+### Fixed
+- **Every card image was downloaded twice.** 0.44.0 gave the browser the 500 px and the 1024 px files in a `srcset`
+  and let it choose. Measured on Boots' article the same day (Lighthouse, a 412 px phone at 1.75x): each card image
+  came first as the 500 px file and again as the 1024 px one when the page mounted — 450 KB on top of the 130 KB that
+  were needed — and on a 3x phone a two-column card loaded the 1024 px file (118 KB where the 500 px JPEG of before
+  was 34 KB), so the second card painted about 2 s later on a slow connection. **`imageSources()` now gives one file
+  per place, `src` alone**: `'card'` the 500 px WebP, `'detail'` the 1024 px one, `'thumb'` the 150 px one. `srcset`
+  and `sizes` are never set. The SDK's own cards, reel tiles, product detail and line thumbnails load that one file.
+
+### Changed
+- `<vio-product image-src="…">`: the file the card paints when it is not `image-url`. `image-srcset` and
+  `image-sizes` stay for a host that wants a `srcset` of its own; the SDK no longer sets them.
+
+### ⚠️ Upgrade notes
+- **A host that uses `imageSources()` only has to bump**: `srcset` and `sizes` come undefined, so an `<img>` written
+  as 0.44.0 asked (leave them out when undefined) ends with `src` alone. A card as wide as the page is better asked
+  as `'detail'`.
+
 ## 0.44.0 — 2026-11-30
 
 ### Added

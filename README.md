@@ -183,24 +183,29 @@ image.sizes  // { thumbnail_webp, medium_webp, large_webp } — or null: no vari
 ```
 
 `sizes` is `null` for an image that is still on the merchant's host, and absent on an API older than 2026-11-30. The
-SDK's own elements (the carousel's cards, the reel's tiles, the product detail) already load the variant their place
-needs. A host that paints its own cards asks which file to load:
+SDK's own elements (the carousel's cards, the reel's tiles, the product detail, the line thumbnails of the cart and
+the checkout) already load the variant of their place. A host that paints its own cards asks which file to load:
 
 ```ts
 import { imageSources, primaryImage } from '@vio-live/web-sdk'
 
 const s = imageSources(primaryImage(product), 'card') // 'card' | 'detail' | 'thumb'
-// → { src, srcset?, sizes? }; only `src` when the image has no variants
+// → { src }: one file. The image's own url when it has no variants.
 ```
 
 ```html
-<img loading="lazy" sizes="…s.sizes" srcset="…s.srcset" src="…s.src" alt="…" />
+<img loading="lazy" src="…s.src" alt="…" />
 ```
 
-Put `sizes` and `srcset` before `src`, and leave them out when they are undefined. A card (`'card'`) loads the
-500 px WebP, or the 1024 px one on a wide or dense screen; the detail (`'detail'`) the 1024 px one, or the 500 px one
-on a narrow screen; a thumbnail (`'thumb'`) the 150 px one. `<vio-product>` takes the same two strings as
-`image-srcset` and `image-sizes`, next to `image-url`.
+| Role | File | For |
+|---|---|---|
+| `'card'` | 500 px WebP | a product card, a carousel or reel tile |
+| `'detail'` | 1024 px WebP | the main image of the detail; a card as wide as the page |
+| `'thumb'` | 150 px WebP | a gallery strip, a cart line |
+
+One file, not a `srcset`: offered the 500 px and the 1024 px files, the browser downloaded both (0.44.0, measured on
+a live article), and on a 3x phone it took the 1024 px one for a two-column card. `<vio-product>` takes the file as
+`image-src`, next to `image-url`.
 
 A cart line keeps the sizes of its image (`CartLineItem.imageSizes`): `Vio.cart.addProduct()` takes them from the
 product, and a host that adds its own lines gives them with `addManual({ …, imageSizes: image.sizes })`. The cart and

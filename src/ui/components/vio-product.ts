@@ -6,7 +6,7 @@
  * host site to drive checkout opening.
  */
 
-import { LitElement, css, html } from 'lit'
+import { LitElement, css, html, nothing } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { Vio } from '../../core/client.js'
 import { SlotRegistration } from '../slot-registration.js'
@@ -36,6 +36,14 @@ export class VioProduct extends LitElement {
   @property({ type: String }) retailer = ''
   /** Product image URL. Square aspect, gray bg if missing. */
   @property({ type: String, attribute: 'image-url' }) imageUrl = ''
+  /**
+   * The size variants of the image, as an `<img srcset>` (`imageSources(image,
+   * 'card')` gives both): the card then loads the one that fits instead of
+   * `image-url`, which stays as the fallback and as the image of the cart line.
+   */
+  @property({ type: String, attribute: 'image-srcset' }) imageSrcset = ''
+  /** The `<img sizes>` that goes with `image-srcset`. */
+  @property({ type: String, attribute: 'image-sizes' }) imageSizes = ''
   /** Vio product id, propagated to click event. */
   @property({ type: String, attribute: 'product-id' }) productId = ''
   /** Vio sponsor id, propagated to click event. */
@@ -462,7 +470,13 @@ export class VioProduct extends LitElement {
       >
         <div class="image">
           ${this.imageUrl
-            ? html`<img src=${this.imageUrl} alt=${this.name || this.brand} loading="lazy" />`
+            ? html`<img
+                loading="lazy"
+                sizes=${this.imageSrcset && this.imageSizes ? this.imageSizes : nothing}
+                srcset=${this.imageSrcset || nothing}
+                src=${this.imageUrl}
+                alt=${this.name || this.brand}
+              />`
             : ''}
           ${this.buttonStyle === 'icon'
             ? html`<button

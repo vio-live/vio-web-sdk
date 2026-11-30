@@ -54,6 +54,7 @@ import {
   type ExperienceVideo,
 } from '../../core/experience.js'
 import { displayPrice, primaryImageUrl, type Product } from '../../core/types.js'
+import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
 import { attachSource, type AttachedSource } from '../hls.js'
@@ -811,12 +812,16 @@ export class VioReel extends LitElement {
   private renderCard(video: ExperienceVideo, ref: ExperienceProduct, isActive: boolean) {
     const p = this.products.get(ref.productId)
     const img = this.imageOf(ref, p)
+    // The size variants of the product's own image; an override is one file.
+    const sources = ref.imageOverrideUrl ? undefined : imageSources(primaryImage(p), 'card')
     const current = isActive && this.cueProductId === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
     return html`
       <button class="card ${current ? 'current' : ''}" data-product=${ref.productId} role="listitem" @click=${() => this.openProduct(video, ref)} aria-label=${p?.title ?? `Produkt ${ref.productId}`}>
         ${current ? html`<span class="cue">${this.cueLabel}</span>` : nothing}
-        ${img ? html`<img src=${img} alt="" loading="lazy" style=${focal} />` : html`<span class="ph"></span>`}
+        ${img
+          ? html`<img loading="lazy" sizes=${sources?.srcset ? (sources.sizes ?? nothing) : nothing} srcset=${sources?.srcset ?? nothing} src=${img} alt="" style=${focal} />`
+          : html`<span class="ph"></span>`}
         <span class="txt">
           ${p?.brand ? html`<span class="b">${p.brand}</span>` : nothing}
           <span class="n">${p?.title ?? ''}</span>

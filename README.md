@@ -172,6 +172,36 @@ Do not set `Vio.cachedBootstrap` yourself or fetch the bootstrap through your ow
 server: `Vio.bootstrap()` already answers from the snapshot, and a bootstrap set from
 outside skips it.
 
+## Image sizes
+
+Commerce keeps three size variants of every product image in its own storage — boxes of 150, 500 and 1024 px, never
+cropped and never enlarged — each also as WebP. A product image comes with them:
+
+```ts
+image.url    // the 1024 px one in the original format (image_size: large), or the merchant's own file
+image.sizes  // { thumbnail_webp, medium_webp, large_webp } — or null: no variants of its own
+```
+
+`sizes` is `null` for an image that is still on the merchant's host, and absent on an API older than 2026-11-30. The
+SDK's own elements (the carousel's cards, the reel's tiles, the product detail) already load the variant their place
+needs. A host that paints its own cards asks which file to load:
+
+```ts
+import { imageSources, primaryImage } from '@vio-live/web-sdk'
+
+const s = imageSources(primaryImage(product), 'card') // 'card' | 'detail' | 'thumb'
+// → { src, srcset?, sizes? }; only `src` when the image has no variants
+```
+
+```html
+<img loading="lazy" sizes="…s.sizes" srcset="…s.srcset" src="…s.src" alt="…" />
+```
+
+Put `sizes` and `srcset` before `src`, and leave them out when they are undefined. A card (`'card'`) loads the
+500 px WebP, or the 1024 px one on a wide or dense screen; the detail (`'detail'`) the 1024 px one, or the 500 px one
+on a narrow screen; a thumbnail (`'thumb'`) the 150 px one. `<vio-product>` takes the same two strings as
+`image-srcset` and `image-sizes`, next to `image-url`.
+
 ## Slots — where things happen on a page
 
 A **slot** is a named place on a page (ADR-0027). Each page declares its slots to

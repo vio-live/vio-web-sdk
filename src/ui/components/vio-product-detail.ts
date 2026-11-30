@@ -10,6 +10,7 @@
  * those are handled by the host page's direct cart logic.
  */
 
+import { imageSources, type ImageRole } from '../../core/images.js'
 import { LitElement, css, html, nothing } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ensureVippsButton } from '../../core/checkout/payments/vipps-button.js'
@@ -2213,6 +2214,27 @@ export class VioProductDetail extends LitElement {
 
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
+  /**
+   * One image of the gallery, at the size its place needs (`imageSources`): the
+   * main image loads the 1024 px WebP, or the 500 px one on a narrow screen,
+   * and the strip the thumbnails, instead of `url` — the 1024 px file in the
+   * original format — everywhere. `sizes` and `srcset` go before `src`.
+   */
+  private renderImage(
+    image: ProductImage,
+    role: ImageRole,
+    { alt, loading }: { alt: string; loading?: 'eager' | 'lazy' },
+  ) {
+    const sources = imageSources(image, role)
+    return html`<img
+      loading=${loading ?? nothing}
+      sizes=${sources?.srcset ? (sources.sizes ?? nothing) : nothing}
+      srcset=${sources?.srcset ?? nothing}
+      src=${sources?.src ?? image.url}
+      alt=${alt}
+    />`
+  }
+
   private allImages(): ProductImage[] {
     if (!this.product) return []
     const variantImages = this.selectedVariant()?.images ?? []
@@ -2718,7 +2740,7 @@ export class VioProductDetail extends LitElement {
           ${images.map(
             (img, idx) => html`
               <div class="carousel-slide" part="slide" aria-label=${`Bilde ${idx + 1} av ${count}`}>
-                <img src=${img.url} alt=${idx === 0 ? title : ''} loading=${idx === 0 ? 'eager' : 'lazy'} />
+                ${this.renderImage(img, 'detail', { alt: idx === 0 ? title : '', loading: idx === 0 ? 'eager' : 'lazy' })}
               </div>
             `,
           )}
@@ -3017,7 +3039,7 @@ export class VioProductDetail extends LitElement {
         ${this.galleryMode === 'carousel' ? this.renderCarousel(images, p.title) : html`<div class="gallery" part="gallery">
           <div class="gallery-main" part="image">
             ${activeImage?.url
-              ? html`<img src=${activeImage.url} alt=${p.title} />`
+              ? this.renderImage(activeImage, 'detail', { alt: p.title })
               : ''}
           </div>
           ${images.length > 1
@@ -3041,7 +3063,7 @@ export class VioProductDetail extends LitElement {
                           aria-label=${`Bilde ${idx + 1}`}
                           aria-current=${idx === this.activeImageIndex ? 'true' : 'false'}
                         >
-                          <img src=${img.url} alt="" loading="lazy" />
+                          ${this.renderImage(img, 'thumb', { alt: '', loading: 'lazy' })}
                         </button>
                       `,
                     )}

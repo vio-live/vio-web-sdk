@@ -17,6 +17,7 @@
  *   - Snap-scroll viewport with round white chevron nav buttons
  */
 
+import { imageSources, primaryImage } from '../../core/images.js'
 import { LitElement, css, html } from 'lit'
 import { property, query, state } from 'lit/decorators.js'
 import { Vio } from '../../core/client.js'
@@ -626,6 +627,8 @@ export class VioProductCarousel extends LitElement {
     if (this.fetched && this.fetched.length > 0) {
       return html`${this.fetched.map(({ product: p, sponsorId }) => {
         const img = primaryImageUrl(p) ?? ''
+        // The size variants of that same image, when the API gives them.
+        const sources = imageSources(primaryImage(p), 'card')
         const retailer = resolveSponsorIdentity(sponsorId)?.name || p.brand || ''
         return html`
           <vio-product
@@ -640,6 +643,8 @@ export class VioProductCarousel extends LitElement {
             button-style=${this.buttonStyle}
             button-label=${this.buttonLabel}
             image-url=${img}
+            image-srcset=${sources?.srcset ?? ''}
+            image-sizes=${sources?.sizes ?? ''}
             ?has-variants=${(p.variants?.length ?? 0) > 1}
             .vioSlot=${this.effectiveSlot}
             .componentTemplateId=${'product-carousel'}

@@ -97,6 +97,11 @@ const GET_PRODUCTS_BY_IDS = /* GraphQL */ `
             width
             height
             order
+            sizes {
+              thumbnail_webp
+              medium_webp
+              large_webp
+            }
           }
         }
         barcode
@@ -116,6 +121,11 @@ const GET_PRODUCTS_BY_IDS = /* GraphQL */ `
           width
           height
           order
+          sizes {
+            thumbnail_webp
+            medium_webp
+            large_webp
+          }
         }
       }
     }

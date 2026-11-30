@@ -297,6 +297,7 @@ export type {
   Product,
   ProductPrice,
   ProductImage,
+  ProductImageSizes,
   ProductOption,
   ProductCategory,
   ProductVariant,
@@ -318,3 +319,5 @@ export type {
   ImageSize,
 } from './types.js'
 export { displayPrice, primaryImageUrl, formatPrice, getGlobalCurrency } from './types.js'
+// Which file of a product image to load for where it is painted (`image.sizes`).
+export { imageSources, primaryImage, type ImageRole, type ImageSources } from './images.js'

@@ -16,6 +16,29 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **`imageSources(image, role)` and `primaryImage(product)`**: which file of a product image to load for where it
+  is painted (`'card'`, `'detail'` or `'thumb'`), as `src` + `srcset` + `sizes`. Every product image of Commerce's own
+  storage now comes with `image.sizes { thumbnail_webp medium_webp large_webp }` — WebP variants of 150, 500 and
+  1024 px, from `getByIds()` and from the CDN snapshot. README → *Image sizes*.
+- **`<vio-product image-srcset="…" image-sizes="…">`**: the card loads the variant that fits instead of `image-url`.
+
+### Changed
+- **The SDK's own images load the size they need, as WebP.** `<vio-product-carousel>` cards and `<vio-reel>` tiles
+  load the 500 px variant (the 1024 px one on a wide or dense screen); the product detail loads the 1024 px one, the
+  500 px one on a narrow screen, and 150 px thumbnails in its gallery strip. Until now all of them loaded
+  `image.url`: the 1024 px file in the original format, or the merchant's own file — on Boots' article, 4.8 MB for
+  17 products where the 500 px WebP files add up to 0.27 MB (2026-11-30). An image without variants (`sizes: null`,
+  one still on the merchant's host) loads `url` as before. The cart's and the checkout's line thumbnails are
+  unchanged.
+
+### ⚠️ Upgrade notes
+- **The product query now asks for `images { sizes { … } }`.** A gateway without `Image.sizes` rejects the whole
+  query; QA has it since 2026-11-30 and prod must have it before this version is published.
+- **A host that paints its own cards** (Replit) gets nothing from the bump alone: replace its own choice of file
+  (`…large.jpg` → `…medium.jpg`) with `imageSources(primaryImage(product), 'card')` and put `src`, `srcset` and
+  `sizes` on its `<img>`. `image.url` and `primaryImageUrl()` are unchanged.
+
 ## 0.43.0 — 2026-11-27
 
 ### Added

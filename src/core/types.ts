@@ -20,12 +20,28 @@ export interface ProductPrice {
   tax_rate?: number | null
 }
 
+/**
+ * The WebP size variants of an image kept in Commerce's storage: boxes of 150,
+ * 500 and 1024 px, never cropped, never enlarged. See `imageSources`.
+ */
+export interface ProductImageSizes {
+  thumbnail_webp?: string | null
+  medium_webp?: string | null
+  large_webp?: string | null
+}
+
 export interface ProductImage {
   id: string
+  /** The 1024 px variant in the original format (`image_size: large`), or the merchant's own url. */
   url: string
   width?: number | null
   height?: number | null
   order?: number | null
+  /**
+   * Null for an image without variants of its own (one still hosted by the
+   * merchant); absent on an API older than 2026-11-30.
+   */
+  sizes?: ProductImageSizes | null
 }
 
 export interface ProductOption {

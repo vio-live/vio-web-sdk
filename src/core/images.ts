@@ -16,49 +16,45 @@ import type { Product, ProductImage, ProductImageSizes } from './types.js'
 
 /** Where the image is painted. */
 export type ImageRole =
-  /** A product card, a carousel or reel tile: up to about half a phone, or ~320 px. */
+  /** A product card, a carousel or reel tile: the 500 px variant. */
   | 'card'
-  /** The main image of the product detail. */
+  /** The main image of the product detail, or a card as wide as the page: the 1024 px variant. */
   | 'detail'
-  /** A small fixed thumbnail: the detail's gallery strip, a cart line. */
+  /** A small fixed thumbnail — the detail's gallery strip, a cart line: the 150 px variant. */
   | 'thumb'
 
-/** What to put on the `<img>`: `srcset` and `sizes` are absent when only `url` is known. */
+/**
+ * What to put on the `<img>`: one file, `src`.
+ *
+ * `srcset` and `sizes` are never set (they stay in the type for hosts written
+ * against 0.44.0, which leave them out when undefined). 0.44.0 offered the
+ * 500 px and the 1024 px files in a `srcset` and let the browser choose —
+ * measured on Boots' article the same day (Lighthouse, 412 px wide at 1.75x):
+ * every card image was downloaded TWICE, the 500 px file first and the 1024 px
+ * one when the page mounted, 450 KB on top of the 130 KB that were needed; and
+ * on a 3x phone a two-column card asked for 585 px, so it loaded the 1024 px
+ * file (118 KB where the old 500 px JPEG was 34 KB). One file per place has
+ * neither problem, and a card loads what it loaded before, as WebP.
+ */
 export interface ImageSources {
   src: string
+  /** Never set since 0.44.1. */
   srcset?: string
+  /** Never set since 0.44.1. */
   sizes?: string
-}
-
-/** The widths of the boxes the variants fit in (the real width may be smaller: nothing is enlarged). */
-const THUMBNAIL_W = 150
-const MEDIUM_W = 500
-const LARGE_W = 1024
-
-/**
- * The `sizes` attribute of each role. `auto` lets a browser that knows it use
- * the laid-out width of a lazy image; the rest is for the others.
- */
-const SIZES: Record<ImageRole, string> = {
-  card: 'auto, (max-width: 640px) 50vw, 320px',
-  detail: 'auto, (max-width: 640px) 100vw, 640px',
-  thumb: '80px',
 }
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value : undefined
 
-/** `url 500w, url 1024w`, skipping the ones that are missing. */
-const srcsetOf = (entries: [string | undefined, number][]): string | undefined => {
-  const parts = entries.filter(([url]) => url).map(([url, width]) => `${url} ${width}w`)
-  return parts.length > 0 ? parts.join(', ') : undefined
-}
-
 /**
- * The sources of one image for a role. Undefined without an image url.
+ * The file of one image for a role. Undefined without an image url.
  *
  *   const s = imageSources(product.images[0], 'card')
- *   html`<img src=${s.src} srcset=${ifDefined(s.srcset)} sizes=${ifDefined(s.sizes)} loading="lazy" />`
+ *   html`<img src=${s.src} loading="lazy" />`
+ *
+ * A card as wide as the page (one column on a phone) is better served by
+ * `'detail'`: 500 px across 380 px of a dense screen looks soft.
  */
 export function imageSources(
   image: Pick<ProductImage, 'url' | 'sizes'> | null | undefined,
@@ -71,26 +67,11 @@ export function imageSources(
   const thumbnail = text(sizes?.thumbnail_webp)
   const medium = text(sizes?.medium_webp)
   const large = text(sizes?.large_webp)
-  if (!thumbnail && !medium && !large) return { src: url }
 
-  if (role === 'thumb') {
-    return {
-      src: thumbnail ?? medium ?? url,
-      srcset: srcsetOf([
-        [thumbnail, THUMBNAIL_W],
-        [medium, MEDIUM_W],
-      ]),
-      sizes: SIZES.thumb,
-    }
-  }
-  return {
-    src: (role === 'card' ? (medium ?? large) : (large ?? medium)) ?? url,
-    srcset: srcsetOf([
-      [medium, MEDIUM_W],
-      [large, LARGE_W],
-    ]),
-    sizes: SIZES[role],
-  }
+  // The variant of the role, else the nearest bigger one, else `url`.
+  const src =
+    role === 'thumb' ? (thumbnail ?? medium ?? large) : role === 'card' ? (medium ?? large) : (large ?? medium)
+  return { src: src ?? url }
 }
 
 /**

@@ -16,14 +16,14 @@ function img(item: Parameters<typeof lineThumbnail>[0]): HTMLImageElement {
 }
 
 describe('lineThumbnail', () => {
-  it('a line with image sizes: the 150 px WebP, the 500 px one for a dense screen', () => {
+  it('a line with image sizes: the 150 px WebP, one file', () => {
     const el = img({
       imageUrl: `${BASE}large.jpg`,
       imageSizes: { thumbnail_webp: `${BASE}thumbnail.webp`, medium_webp: `${BASE}medium.webp`, large_webp: `${BASE}large.webp` },
     })
     expect(el.getAttribute('src')).toBe(`${BASE}thumbnail.webp`)
-    expect(el.getAttribute('srcset')).toBe(`${BASE}thumbnail.webp 150w, ${BASE}medium.webp 500w`)
-    expect(el.getAttribute('sizes')).toBe('80px')
+    expect(el.hasAttribute('srcset')).toBe(false)
+    expect(el.hasAttribute('sizes')).toBe(false)
     expect(el.getAttribute('alt')).toBe('No7')
   })
 

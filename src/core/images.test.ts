@@ -20,28 +20,24 @@ const OURS: ProductImage = {
 const MERCHANT: ProductImage = { id: '2', url: 'https://www.boots.no/media/no7.jpg?size=large', sizes: null }
 
 describe('imageSources', () => {
-  it('a card: the 500 px WebP, with the 1024 px one for a wide or dense screen', () => {
-    expect(imageSources(OURS, 'card')).toEqual({
-      src: `${BASE}medium.webp`,
-      srcset: `${BASE}medium.webp 500w, ${BASE}large.webp 1024w`,
-      sizes: 'auto, (max-width: 640px) 50vw, 320px',
-    })
+  it('a card: the 500 px WebP, and nothing else to choose from', () => {
+    expect(imageSources(OURS, 'card')).toEqual({ src: `${BASE}medium.webp` })
   })
 
-  it('the detail: the 1024 px WebP, with the 500 px one for a narrow screen', () => {
-    expect(imageSources(OURS, 'detail')).toEqual({
-      src: `${BASE}large.webp`,
-      srcset: `${BASE}medium.webp 500w, ${BASE}large.webp 1024w`,
-      sizes: 'auto, (max-width: 640px) 100vw, 640px',
-    })
+  it('the detail: the 1024 px WebP', () => {
+    expect(imageSources(OURS, 'detail')).toEqual({ src: `${BASE}large.webp` })
   })
 
-  it('a thumbnail: the 150 px WebP, with the 500 px one for a dense screen', () => {
-    expect(imageSources(OURS, 'thumb')).toEqual({
-      src: `${BASE}thumbnail.webp`,
-      srcset: `${BASE}thumbnail.webp 150w, ${BASE}medium.webp 500w`,
-      sizes: '80px',
-    })
+  it('a thumbnail: the 150 px WebP', () => {
+    expect(imageSources(OURS, 'thumb')).toEqual({ src: `${BASE}thumbnail.webp` })
+  })
+
+  it('never a srcset: offered two files, the browser downloaded both (Boots, 2026-11-30)', () => {
+    for (const role of ['card', 'detail', 'thumb'] as const) {
+      const sources = imageSources(OURS, role)!
+      expect(sources.srcset).toBeUndefined()
+      expect(sources.sizes).toBeUndefined()
+    }
   })
 
   it('an image still on the merchant host (sizes null): its url, nothing else', () => {
@@ -52,14 +48,12 @@ describe('imageSources', () => {
     expect(imageSources({ url: OURS.url }, 'detail')).toEqual({ src: OURS.url })
   })
 
-  it('uses what there is when a variant is missing', () => {
+  it('a missing variant: the nearest bigger one, else the url', () => {
     const onlyLarge = { url: OURS.url, sizes: { large_webp: `${BASE}large.webp` } }
-    expect(imageSources(onlyLarge, 'card')).toEqual({
-      src: `${BASE}large.webp`,
-      srcset: `${BASE}large.webp 1024w`,
-      sizes: 'auto, (max-width: 640px) 50vw, 320px',
-    })
-    expect(imageSources(onlyLarge, 'thumb')).toEqual({ src: OURS.url, srcset: undefined, sizes: '80px' })
+    expect(imageSources(onlyLarge, 'card')).toEqual({ src: `${BASE}large.webp` })
+    expect(imageSources(onlyLarge, 'thumb')).toEqual({ src: `${BASE}large.webp` })
+    const onlyThumb = { url: OURS.url, sizes: { thumbnail_webp: `${BASE}thumbnail.webp` } }
+    expect(imageSources(onlyThumb, 'card')).toEqual({ src: OURS.url })
   })
 
   it('undefined without an image or without a url', () => {

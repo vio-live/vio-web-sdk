@@ -812,7 +812,7 @@ export class VioReel extends LitElement {
   private renderCard(video: ExperienceVideo, ref: ExperienceProduct, isActive: boolean) {
     const p = this.products.get(ref.productId)
     const img = this.imageOf(ref, p)
-    // The size variants of the product's own image; an override is one file.
+    // The 500 px WebP of the product's own image; an override is its own file.
     const sources = ref.imageOverrideUrl ? undefined : imageSources(primaryImage(p), 'card')
     const current = isActive && this.cueProductId === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
@@ -820,7 +820,7 @@ export class VioReel extends LitElement {
       <button class="card ${current ? 'current' : ''}" data-product=${ref.productId} role="listitem" @click=${() => this.openProduct(video, ref)} aria-label=${p?.title ?? `Produkt ${ref.productId}`}>
         ${current ? html`<span class="cue">${this.cueLabel}</span>` : nothing}
         ${img
-          ? html`<img loading="lazy" sizes=${sources?.srcset ? (sources.sizes ?? nothing) : nothing} srcset=${sources?.srcset ?? nothing} src=${img} alt="" style=${focal} />`
+          ? html`<img loading="lazy" src=${sources?.src ?? img} alt="" style=${focal} />`
           : html`<span class="ph"></span>`}
         <span class="txt">
           ${p?.brand ? html`<span class="b">${p.brand}</span>` : nothing}

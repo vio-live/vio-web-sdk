@@ -37,9 +37,14 @@ export class VioProduct extends LitElement {
   /** Product image URL. Square aspect, gray bg if missing. */
   @property({ type: String, attribute: 'image-url' }) imageUrl = ''
   /**
-   * The size variants of the image, as an `<img srcset>` (`imageSources(image,
-   * 'card')` gives both): the card then loads the one that fits instead of
-   * `image-url`, which stays as the fallback and as the image of the cart line.
+   * The file the card paints, when it is not `image-url`: the 500 px WebP
+   * variant (`imageSources(image, 'card').src`). `image-url` stays as the
+   * image of the cart line and of the card's events.
+   */
+  @property({ type: String, attribute: 'image-src' }) imageSrc = ''
+  /**
+   * An `<img srcset>` of the host's own, with its `sizes`. The SDK does not
+   * set them: offered two files, the browser downloaded both (see `imageSources`).
    */
   @property({ type: String, attribute: 'image-srcset' }) imageSrcset = ''
   /** The `<img sizes>` that goes with `image-srcset`. */
@@ -474,7 +479,7 @@ export class VioProduct extends LitElement {
                 loading="lazy"
                 sizes=${this.imageSrcset && this.imageSizes ? this.imageSizes : nothing}
                 srcset=${this.imageSrcset || nothing}
-                src=${this.imageUrl}
+                src=${this.imageSrc || this.imageUrl}
                 alt=${this.name || this.brand}
               />`
             : ''}

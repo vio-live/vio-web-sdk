@@ -2216,9 +2216,8 @@ export class VioProductDetail extends LitElement {
 
   /**
    * One image of the gallery, at the size its place needs (`imageSources`): the
-   * main image loads the 1024 px WebP, or the 500 px one on a narrow screen,
-   * and the strip the thumbnails, instead of `url` — the 1024 px file in the
-   * original format — everywhere. `sizes` and `srcset` go before `src`.
+   * main image loads the 1024 px WebP and the strip the 150 px one, instead of
+   * `url` — the 1024 px file in the original format — everywhere.
    */
   private renderImage(
     image: ProductImage,
@@ -2226,13 +2225,7 @@ export class VioProductDetail extends LitElement {
     { alt, loading }: { alt: string; loading?: 'eager' | 'lazy' },
   ) {
     const sources = imageSources(image, role)
-    return html`<img
-      loading=${loading ?? nothing}
-      sizes=${sources?.srcset ? (sources.sizes ?? nothing) : nothing}
-      srcset=${sources?.srcset ?? nothing}
-      src=${sources?.src ?? image.url}
-      alt=${alt}
-    />`
+    return html`<img loading=${loading ?? nothing} src=${sources?.src ?? image.url} alt=${alt} />`
   }
 
   private allImages(): ProductImage[] {

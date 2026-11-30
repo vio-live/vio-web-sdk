@@ -7,7 +7,8 @@
  * at a checkout of the gateway, else from the copy in `__fixtures__` (taken
  * from #30 at `133bd2a`, plus the discount-by-campaign contract: `campaign_id`
  * on ApplyDiscount, `code` optional on both discount mutations, and
- * `discount_source` on the carts and checkouts; refresh it when the gateway
+ * `discount_source` on the carts and checkouts; and `Image.sizes` with its
+ * `ImageSizes` type, vio-live/graphql#49; refresh it when the gateway
  * changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
@@ -38,6 +39,7 @@ import {
   UPDATE_ITEM_WITH_ORIGIN_MUTATION,
 } from './cart-queries.js'
 import { featureTokens } from './gateway-features.js'
+import { GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY } from './commerce.js'
 
 const schemaPath = process.env.VIO_GATEWAY_SCHEMA ?? fileURLToPath(new URL('./__fixtures__/gateway-schema.gql', import.meta.url))
 const schema = readFileSync(schemaPath, 'utf8')
@@ -280,6 +282,18 @@ describe('the gateway schema, validated for real (graphql)', () => {
     accepts(GET_CART_WITH_DISCOUNT_SOURCE_QUERY, { cartId: 'c' })
     accepts(GET_CART_WITH_DISCOUNT_CODE_QUERY, { cartId: 'c' })
     accepts(GET_CART_QUERY, { cartId: 'c' })
+  })
+
+  it('GetProductsByIds with the size variants of every image (Image.sizes) — and the query a gateway without them gets', () => {
+    const variables = { currency: 'NOK', imageSize: 'large', productIds: [1], useCache: true, shippingCountryCode: 'NO' }
+    accepts(GET_PRODUCTS_BY_IDS, variables)
+    accepts(GET_PRODUCTS_BY_IDS_LEGACY, variables)
+    // What a gateway that predates the field would quote when it refuses the query.
+    expect(featureTokens('image_sizes')).toEqual(['sizes'])
+    expect(schema).toMatch(/\ntype Image \{[^}]*\n {2}sizes: ImageSizes\n/)
+    for (const field of ['thumbnail_webp', 'medium_webp', 'large_webp']) {
+      expect(schema, `ImageSizes.${field}`).toMatch(new RegExp(`\\ntype ImageSizes \\{[^}]*\\n {2}${field}: String!`))
+    }
   })
 
   it('the legacy documents validate too (what a gateway that predates the arguments gets)', () => {

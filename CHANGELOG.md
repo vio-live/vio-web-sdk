@@ -31,12 +31,17 @@ and *when*, and links there.
   500 px one on a narrow screen, and 150 px thumbnails in its gallery strip. Until now all of them loaded
   `image.url`: the 1024 px file in the original format, or the merchant's own file — on Boots' article, 4.8 MB for
   17 products where the 500 px WebP files add up to 0.27 MB (2026-11-30). An image without variants (`sizes: null`,
-  one still on the merchant's host) loads `url` as before. The cart's and the checkout's line thumbnails are
-  unchanged.
+  one still on the merchant's host) loads `url` as before.
+- **The line thumbnails of the cart and of the checkout load the 150 px WebP** (the 500 px one on a dense screen)
+  instead of the 1024 px file. A cart line keeps the sizes of its image (`CartLineItem.imageSizes`) from the product
+  it was added from — `addProduct()` takes them from the product, `addManual({ imageSizes })` from the host — and
+  through Commerce's answers about the cart. `imageUrl` is unchanged: it is what the payment providers get. A line
+  without them (a cart kept from before, an image on the merchant's host) paints `imageUrl` as before.
 
 ### ⚠️ Upgrade notes
-- **The product query now asks for `images { sizes { … } }`.** A gateway without `Image.sizes` rejects the whole
-  query; QA and prod have it since 2026-11-30.
+- **The product query now asks for `images { sizes { … } }`.** QA and prod have the field since 2026-11-30. A gateway
+  without it gets the same query once more without `sizes` and the page works as before (`image_sizes`, one more
+  gateway feature of `withGatewayFeature`); the console says so once.
 - **A host that paints its own cards** (Replit) gets nothing from the bump alone: replace its own choice of file
   (`…large.jpg` → `…medium.jpg`) with `imageSources(primaryImage(product), 'card')` and put `src`, `srcset` and
   `sizes` on its `<img>`. `image.url` and `primaryImageUrl()` are unchanged.

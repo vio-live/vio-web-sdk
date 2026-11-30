@@ -8,6 +8,7 @@
  * non-Apple device, or no Stripe key configured).
  */
 
+import { lineThumbnail } from '../line-thumbnail.js'
 import { LitElement, css, html, nothing } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ensureVippsButton } from '../../core/checkout/payments/vipps-button.js'
@@ -4879,9 +4880,7 @@ export class VioCheckout extends LitElement {
                     (item) => html`
                       <div class="order-line">
                         <div class="order-line-img">
-                          ${item.imageUrl
-                            ? html`<img src=${item.imageUrl} alt=${item.name} />`
-                            : ''}
+                          ${item.imageUrl ? lineThumbnail(item, item.name) : ''}
                         </div>
                         <div class="order-line-meta">
                           <span>${item.brand}</span>

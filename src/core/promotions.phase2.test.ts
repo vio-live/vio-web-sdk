@@ -72,12 +72,18 @@ describe('the bootstrap\'s promotions, ADR-0045', () => {
     expect(livePromotionsOf(list, { now: NOW, country: 'SE' })).toEqual([])
   })
 
-  it('the last day, in Oslo: the date of the instant just before the end', () => {
+  it('the last day, as the brand says it: the Oslo date six hours before the end', () => {
+    // PARTY25 as Villoid has it in Shopify: 02:00 Oslo on the 7th — «t.o.m. 06.12», like villoid.no.
+    expect(promotionLastDay('2026-12-07T01:00:00Z')).toBe('06.12')
     // Midnight in Oslo: the day before.
     expect(promotionLastDay('2026-12-06T23:00:00Z')).toBe('06.12')
-    // Shopify's end two hours into the 7th, Oslo (PARTY25 as Villoid has it): the 7th by this rule.
-    expect(promotionLastDay('2026-12-07T01:00:00Z')).toBe('07.12')
-    expect(promotionLastDay('2026-07-01T22:00:00Z')).toBe('01.07')
+    // 05:59 Oslo still the day before; 06:00 Oslo is its own day.
+    expect(promotionLastDay('2026-12-07T04:59:00Z')).toBe('06.12')
+    expect(promotionLastDay('2026-12-07T05:00:00Z')).toBe('07.12')
+    // 23:59 and midday keep their own day (summer time too).
+    expect(promotionLastDay('2026-12-06T22:59:00Z')).toBe('06.12')
+    expect(promotionLastDay('2026-12-06T11:00:00Z')).toBe('06.12')
+    expect(promotionLastDay('2026-07-01T21:59:00Z')).toBe('01.07')
     expect(promotionLastDay(null)).toBeNull()
   })
 })

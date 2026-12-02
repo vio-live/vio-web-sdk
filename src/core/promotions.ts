@@ -252,15 +252,25 @@ export function msUntilAnyPromotionChange(
 }
 
 /**
+ * How far before `endsAt` the last day is read: a promotion that ends in the
+ * small hours belongs to the day before, as the brand says it (Shopify ends
+ * PARTY25 at 02:00 Oslo on the 7th; villoid.no says «t.o.m. 06.12»).
+ */
+export const PROMOTION_LAST_DAY_SHIFT_MS = 6 * 60 * 60 * 1000
+
+/**
  * The last day a promotion is on, as a shopper in Norway reads it («06.12»):
- * the Oslo date of the instant just before `endsAt` (an end at midnight is
- * the day before). `null` without an end.
+ * the Oslo date six hours before `endsAt` — an end at midnight or in the
+ * small hours is the day before; one at 23:59 or at midday keeps its own day.
+ * `null` without an end.
  */
 export function promotionLastDay(endsAt: string | null | undefined): string | null {
   const end = instantOf(endsAt)
   if (end === undefined) return null
   try {
-    const parts = new Intl.DateTimeFormat('nb-NO', { timeZone: 'Europe/Oslo', day: 'numeric', month: 'numeric' }).formatToParts(new Date(end - 1))
+    const parts = new Intl.DateTimeFormat('nb-NO', { timeZone: 'Europe/Oslo', day: 'numeric', month: 'numeric' }).formatToParts(
+      new Date(end - PROMOTION_LAST_DAY_SHIFT_MS),
+    )
     const day = parts.find((x) => x.type === 'day')?.value
     const month = parts.find((x) => x.type === 'month')?.value
     if (!day || !month) return null

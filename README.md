@@ -1702,7 +1702,8 @@ over a promotion's collection on its web:
 
 One row per live promotion for the page's market (percentages first, then free shipping): the
 title, «25 % ekstra» or «Gratis frakt», and «t.o.m. 06.12 · ved kjøp av 2 varer for minst 699
-Kr» — the last day is the Oslo date of the instant just before `endsAt`. In the badge colours
+Kr» — the last day is the Oslo date six hours before `endsAt` (a promotion ending in the small hours
+belongs to the day before, as the brand says it). In the badge colours
 when the promotion has them, else `--vio-promo-banner-bg` / `--vio-promo-banner-color`;
 `::part(banner)`, `title`, `gives`, `details`. Without `sponsor-id`, the primary sponsor of the
 page's campaign. It takes no room when nothing is live, and goes when the promotion ends. React:

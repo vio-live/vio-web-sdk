@@ -335,7 +335,8 @@ describe('<vio-promotion-banner>', () => {
   }
 
   it('the title, «25 % ekstra», the last day (Oslo) and the conditions, in the badge colours', async () => {
-    withPromotions([{ ...PARTY25, endsAt: '2026-12-06T23:00:00Z', badge: { background: '#ff3366', text: '#ffffff' } }])
+    // PARTY25's real end in Shopify (02:00 Oslo on the 7th): «t.o.m. 06.12», as villoid.no says it.
+    withPromotions([{ ...PARTY25, endsAt: '2026-12-07T01:00:00Z', badge: { background: '#ff3366', text: '#ffffff' } }])
     const el = await banner()
     const row = el.shadowRoot!.querySelector<HTMLElement>('.banner')!
     expect(text(row.querySelector('.title'))).toBe('PARTY25')

@@ -1600,6 +1600,63 @@ campaign without codes: nothing happens.
 (the reference it went on with) — never the code. They are absent for a typed code, the
 page's own, or one the server cart already had.
 
+## The brand's own promotions — applied by Commerce, no code (ADR-0044)
+
+A brand on Shopify runs automatic promotions its web applies by itself: «PARTY25», 25 % off the
+marked products for two of them and at least 699 kr, in Norway, from Tuesday to Sunday. Commerce
+reads the live ones from the brand's shop and applies them in the cart, on the server — per unit,
+at the list price, rounded to the øre, like a discount code; per line the larger of a code and a
+promotion wins. The SDK shows them; it never works a promotion out by itself.
+
+- **On the product.** `<vio-product>` (with `price-amount`, below), the carousel's cards and
+  `<vio-product-detail>` show a small badge with the promotion's title and the price with it, the
+  price before struck through — the shop's «før-pris» when it has one above the list price, else
+  the list price. Only for a product of the promotion (`productIds`), while it is live
+  (`[startsAt, endsAt)` by the browser's clock, checked on every render; a timer redraws the
+  element when it ends), for the page's market (`markets`) and currency. **Only shown**: the
+  product's `price.*`, what goes in the cart and what analytics report stay the list price. The
+  conditions (units, amount) are checked in the cart.
+- **In the cart and the checkout's summary**: a «Kampanje (PARTY25)» row with what it saves, apart
+  from a code's «Rabatt (KODE)» row; per brand, when the cart is close to a promotion, a pill
+  «PARTY25 · Spar 300 Kr» and what is missing — «Legg til én vare til for å låse opp 25 % rabatt»,
+  «Legg til én vare til for minst 199 Kr …», «Handle for 99 Kr til …». The receipt after Vipps
+  shows the promotion's row too.
+- **Ways to pay**: like a code, a cart with a promotion can only be paid with the ways that take
+  discounts (`discounts` in their config — Vipps today); the others are off, with «Med
+  kampanjerabatt kan du bare betale med Vipps.». A promotion cannot be removed: no «Fjern».
+- **At the payment** Commerce checks it again with fresh data: when the total would change it
+  refuses the payment with `PROMOTION_CHANGED` — the SDK reads the cart again and says «Kampanjen er
+  endret – prisene er oppdatert.»; `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` when the way chosen does
+  not take it.
+
+`<vio-product>` learns the price as a number from three optional attributes; without
+`price-amount` a card shows no promotion (the carousel sets them by itself):
+
+| Attribute | |
+|---|---|
+| `price-amount` | List price of one unit, taxes included (`price.amount_incl_taxes ?? price.amount`) |
+| `compare-at-amount` | The shop's «før-pris» of one unit, when it has one |
+| `price-currency` | Currency of `price-amount` (`NOK`); the page's when unset |
+
+`--vio-promo-badge-bg` / `--vio-promo-badge-color` / `--vio-promo-badge-radius` style the badge
+(`::part(promotion-badge)`), `--vio-promo-pill-bg` / `--vio-promo-pill-color` the cart's pill
+(`::part(promotion-hint)`, `promotion-pill`, `promotion-lead`).
+
+**What it needs.** From the campaigns service, `commerce.promotions` on the sponsor's selling
+block (`{ id, title, percentage, startsAt, endsAt, minQuantity, minSubtotal, markets, productIds }`).
+From the gateway, `promotions` / `promotion_hints` on the cart and the checkout,
+`price.promotion_id` on the lines and `totals.promotion_discounts` — asked only for a cart whose
+brand has a promotion that is not over; a gateway without them gets the query as before (gateway
+features `cart_promotions`, `checkout_promotions`). A mutation's answer says what each line takes
+off but not why: after the lines of such a cart change, the SDK reads it once more (GetCart).
+
+**For a host that draws its own cards or cart**: `Vio.livePromotion(sponsorId, productId, { campaignId,
+currency })` — the promotion a product shows now, or `null`; `promotionUnitPrice(listPrice,
+percentage)` and `promotionPrices(promotion, listPrice, compareAt)` for the prices;
+`Vio.cart.getCart(sponsorId)` keeps `promotions`, `promotionHints` and each line's `promotionId`
+(and `vio:cart-updated` carries them); `cartDiscountParts`, `bestPromotionHint` do the rows and the
+hint (all exported, pure).
+
 ## Headless / SSR
 
 The root and `/core` entries export the framework-agnostic core with **no DOM side-effects** — SSR-safe and **tree-shakeable** (importing one helper pulls only that helper, ~0.5 kB):

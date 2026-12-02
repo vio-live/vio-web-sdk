@@ -16,6 +16,34 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **The brand's own automatic promotions (ADR-0044)**, applied by Commerce in the cart with no code: a badge with the
+  promotion's title and the price with it (the price before struck through) on `<vio-product>`, the carousel's cards
+  and `<vio-product-detail>`; a «Kampanje (TITTEL)» row in the cart, the checkout's summary and the receipt; per brand,
+  the pill «TITTEL · Spar X» and what the cart still lacks («Legg til én vare til for å låse opp 25 % rabatt»…). With a
+  promotion on the cart only the ways to pay that take discounts can pay («Med kampanjerabatt kan du bare betale med
+  Vipps.»). See [README → The brand's own promotions](README.md#the-brands-own-promotions--applied-by-commerce-no-code-adr-0044).
+- `<vio-product price-amount compare-at-amount price-currency>`: the price as a number, for the promotion's price.
+- `Vio.livePromotion()`, `Vio.sponsorPromotions()`, `promotionUnitPrice()`, `promotionPrices()`, `cartDiscountParts()`,
+  `bestPromotionHint()` and the types `SponsorPromotion`, `CartPromotion`, `CartPromotionHint`. `SponsorCartState`
+  carries `promotions` and `promotionHints`, `CartLineItem` `promotionId`; `vio:cart-updated` carries both.
+- Payment refusals `PROMOTION_CHANGED` (the cart is read again: «Kampanjen er endret – prisene er oppdatert.») and
+  `PROMOTION_PAYMENT_METHOD_UNSUPPORTED`.
+
+### Changed
+- A cart line Commerce answers with a discount now turns off the ways to pay that do not take discounts, as a code on
+  the cart did (a promotion unlocked by the last change, before the cart is read again).
+- GetCheckout asks for the promotions (once more without them for a gateway that does not know them).
+
+### Upgrade notes
+- **Backends first**: the badge needs `commerce.promotions` in the bootstrap (campaigns), the cart rows need the
+  gateway's `promotions` / `promotion_hints` / `price.promotion_id` (graphql) and shopcart applying them. Without
+  them nothing shows and nothing changes.
+- A host that draws its own `<vio-product>` cards sets `price-amount` (and `compare-at-amount`, `price-currency`) to
+  show the promotion; server-rendered cards that do not use the element need their own badge (`Vio.livePromotion` +
+  `promotionUnitPrice`).
+- For a cart whose brand has a live promotion the SDK sends one more GetCart after each change of its lines.
+
 ## 0.44.1 — 2026-11-30
 
 ### Fixed

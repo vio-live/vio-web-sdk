@@ -1613,9 +1613,16 @@ promotion wins. The SDK shows them; it never works a promotion out by itself.
   price before struck through — the shop's «før-pris» when it has one above the list price, else
   the list price. Only for a product of the promotion (`productIds`), while it is live
   (`[startsAt, endsAt)` by the browser's clock, checked on every render; a timer redraws the
-  element when it ends), for the page's market (`markets`) and currency. **Only shown**: the
-  product's `price.*`, what goes in the cart and what analytics report stay the list price. The
-  conditions (units, amount) are checked in the cart.
+  element when it ends; a promotion without an end, `endsAt: null`, stays), for the page's market
+  (`markets`; `[]` is nowhere) and currency, and no more units than its `maxQuantity`. **Only
+  shown**: the product's `price.*`, what goes in the cart and what analytics report stay the list
+  price.
+- **Does this purchase get it?** The product page counts the quantity chosen with the brand's cart
+  as it is against `minQuantity`, `maxQuantity` and `minSubtotal`. When it does not, the price
+  stays with its conditions under it («Kampanjepris ved kjøp av 2 varer for minst 699 Kr»), and
+  «Kjøp nå med Vipps» or Apple Pay put the product in the cart and open the checkout — the real
+  total and what unlocks it — instead of paying the list price in one tap. When it does, only the
+  ways to pay that take discounts are on, as for a discounted cart.
 - **In the cart and the checkout's summary**: a «Kampanje (PARTY25)» row with what it saves, apart
   from a code's «Rabatt (KODE)» row; per brand, when the cart is close to a promotion, a pill
   «PARTY25 · Spar 300 Kr» and what is missing — «Legg til én vare til for å låse opp 25 % rabatt»,
@@ -1627,7 +1634,9 @@ promotion wins. The SDK shows them; it never works a promotion out by itself.
 - **At the payment** Commerce checks it again with fresh data: when the total would change it
   refuses the payment with `PROMOTION_CHANGED` — the SDK reads the cart again and says «Kampanjen er
   endret – prisene er oppdatert.»; `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` when the way chosen does
-  not take it.
+  not take it; `PROMOTION_MARKET_MISMATCH` when the order goes to a country it is not for
+  («Kampanjen gjelder bare for levering i Norge.»). A cart open past a promotion's end is read
+  again then, and when the tab comes back into view.
 
 `<vio-product>` learns the price as a number from three optional attributes; without
 `price-amount` a card shows no promotion (the carousel sets them by itself):
@@ -1643,7 +1652,8 @@ promotion wins. The SDK shows them; it never works a promotion out by itself.
 (`::part(promotion-hint)`, `promotion-pill`, `promotion-lead`).
 
 **What it needs.** From the campaigns service, `commerce.promotions` on the sponsor's selling
-block (`{ id, title, percentage, startsAt, endsAt, minQuantity, minSubtotal, markets, productIds }`).
+block (`{ id, title, percentage, startsAt, endsAt, minQuantity, maxQuantity?, minSubtotal, markets,
+productIds }`).
 From the gateway, `promotions` / `promotion_hints` on the cart and the checkout,
 `price.promotion_id` on the lines and `totals.promotion_discounts` — asked only for a cart whose
 brand has a promotion that is not over; a gateway without them gets the query as before (gateway

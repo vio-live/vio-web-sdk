@@ -27,8 +27,18 @@ and *when*, and links there.
 - `Vio.livePromotion()`, `Vio.sponsorPromotions()`, `promotionUnitPrice()`, `promotionPrices()`, `cartDiscountParts()`,
   `bestPromotionHint()` and the types `SponsorPromotion`, `CartPromotion`, `CartPromotionHint`. `SponsorCartState`
   carries `promotions` and `promotionHints`, `CartLineItem` `promotionId`; `vio:cart-updated` carries both.
-- Payment refusals `PROMOTION_CHANGED` (the cart is read again: «Kampanjen er endret – prisene er oppdatert.») and
-  `PROMOTION_PAYMENT_METHOD_UNSUPPORTED`.
+- Payment refusals `PROMOTION_CHANGED` (the cart is read again: «Kampanjen er endret – prisene er oppdatert.»),
+  `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` and `PROMOTION_MARKET_MISMATCH` («Kampanjen gjelder bare for levering i
+  Norge.», from the promotion's `markets`).
+- The product page works out whether **this purchase** gets the promotion (the quantity chosen, with the brand's cart
+  as it is, against `minQuantity`, `maxQuantity` and `minSubtotal`). When it does not, the badge and price stay with
+  its conditions under them («Kampanjepris ved kjøp av 2 varer for minst 699 Kr») and «Kjøp nå med Vipps» / Apple Pay
+  add to the cart and open the checkout instead of paying the list price in one tap. When it does, only the ways to
+  pay that take discounts are on, as with a discounted cart.
+- A cart that shows a promotion is read again when the promotion ends, and when the tab comes back into view after
+  it ended.
+- Promotions without an end (`endsAt: null`) are accepted; `markets: []` applies nowhere (`null`: everywhere);
+  `maxQuantity`, when the bootstrap sends it, hides the promotion's price above it.
 
 ### Changed
 - A cart line Commerce answers with a discount now turns off the ways to pay that do not take discounts, as a code on
@@ -42,7 +52,11 @@ and *when*, and links there.
 - A host that draws its own `<vio-product>` cards sets `price-amount` (and `compare-at-amount`, `price-currency`) to
   show the promotion; server-rendered cards that do not use the element need their own badge (`Vio.livePromotion` +
   `promotionUnitPrice`).
-- For a cart whose brand has a live promotion the SDK sends one more GetCart after each change of its lines.
+- For a cart whose brand has a live promotion — or a discounted line without a code — the SDK sends one more GetCart
+  after each change of its lines.
+- **TypeScript**: `DiscountReason` / `DiscountPaymentReason` (and `DISCOUNT_PAYMENT_REASONS`) gain
+  `PROMOTION_CHANGED`, `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` and `PROMOTION_MARKET_MISMATCH`; a host with an exhaustive
+  `switch` over them has to handle the three. `SponsorPromotion.endsAt` is `string | null`.
 
 ## 0.44.1 — 2026-11-30
 

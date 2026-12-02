@@ -1708,6 +1708,27 @@ when the promotion has them, else `--vio-promo-banner-bg` / `--vio-promo-banner-
 page's campaign. It takes no room when nothing is live, and goes when the promotion ends. React:
 `VioPromotionBanner`.
 
+## The price before and after — switched on per brand in Vio (ADR-0046)
+
+When the brand's selling block has `commerce.priceDisplay.enabled` (set in Vio; `null` is off and
+prices show as always), the cards (`<vio-product>`, the carousel) and the product page show:
+
+- **the main price** — the live promotion's when there is one, else the sale price — in the
+  promotion's red (`--vio-promo-price-color`) when it is reduced;
+- **«Opprinnelig: <s>999 Kr</s> −30 %»** when the compare-at price is above it (the difference in
+  kroner with `saveType: 'amount'`);
+- **«Siste laveste pris: <s>899 Kr</s> −22 %»** with `showLowest`, when the product has its lowest
+  price of the last 30 days (`lowest_price`) and it is not the compare-at price;
+- **an info button** (`infoNote`) opening «Varens veiledende pris og vår laveste pris siste 30
+  dager» (the two are the same) or «Varens veiledende pris».
+
+The labels are the brand's (`originalLabel`, `lowestLabel`), else «Opprinnelig» / «Siste laveste
+pris». Nothing to set up on the page; a host's own `<vio-product>` gives `compare-at-amount` and
+`lowest-price-amount` beside `price-amount` (the carousel does it). `lowest_price` is asked only
+for a brand that shows it (gateway feature `product_lowest_price`). Cart lines are unchanged.
+`::part(price-main)`, `price-original`, `price-lowest`, `price-info`, `price-note`.
+`Vio.priceDisplay(sponsorId)`, `priceDisplayView()` for a host's own cards.
+
 ## Headless / SSR
 
 The root and `/core` entries export the framework-agnostic core with **no DOM side-effects** — SSR-safe and **tree-shakeable** (importing one helper pulls only that helper, ~0.5 kB):

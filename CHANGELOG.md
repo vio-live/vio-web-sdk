@@ -47,6 +47,12 @@ and *when*, and links there.
   badge, the pill and the banner. As the brand's own cart: the pill says «Tilgjengelig» («Spar X» above 500 kr), a
   promotion line has a chip and its unit price struck → promotion price; the product page shows «−25%» and, in the
   badge colour, «Rabatten din på 25 % er aktivert» with its conditions. `Vio.channelProducts()`.
+- **The price before and after, switched on per brand in Vio (ADR-0046)**: with `commerce.priceDisplay.enabled`, the
+  cards and the product page show the main price (the promotion's, else the sale price; red when reduced),
+  «Opprinnelig: <s>veiledende</s> −X %», «Siste laveste pris: <s>laveste</s> −Y %» and an info note. Off (`null`):
+  prices as always. `<vio-product compare-at-amount lowest-price-amount>`, `Product.lowest_price` (asked only for a
+  brand that shows it), `Vio.priceDisplay()`. See
+  [README → The price before and after](README.md#the-price-before-and-after--switched-on-per-brand-in-vio-adr-0046).
 - Promotions without an end (`endsAt: null`) are accepted; `markets: []` applies nowhere (`null`: everywhere);
   `maxQuantity`, when the bootstrap sends it, hides the promotion's price above it.
 

@@ -20,8 +20,8 @@
  * Pure; never throws on a malformed bootstrap or answer.
  */
 
-import type { SponsorPromotion } from './types.js'
-import type { CartPromotion, CartPromotionHint } from './cart/types.js'
+import type { Product, PromotionBadge, PromotionKind, SponsorPromotion } from './types.js'
+import type { CartPromotion, CartPromotionHint, CartShippingDiscount } from './cart/types.js'
 
 const num = (value: unknown): number | undefined => {
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
@@ -35,6 +35,32 @@ export function promotionIdOf(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   const id = text(value)
   return id || undefined
+}
+
+/** The kind of a promotion: `free_shipping`, else `percentage` (the default, and anything unknown). */
+export function promotionKindOf(value: unknown): PromotionKind {
+  return text(value).toLowerCase() === 'free_shipping' ? 'free_shipping' : 'percentage'
+}
+
+/**
+ * A colour from a badge as CSS can take it without anything else coming
+ * with it: `#rgb`, `#rrggbb` (with or without `#`, alpha too) or a colour
+ * name. `undefined` for anything else — it never reaches a style.
+ */
+export function badgeColorOf(value: unknown): string | undefined {
+  const c = text(value)
+  if (/^#?[0-9a-f]{3,4}$|^#?[0-9a-f]{6}$|^#?[0-9a-f]{8}$/i.test(c)) return c.startsWith('#') ? c : `#${c}`
+  if (/^[a-z]{3,24}$/i.test(c)) return c.toLowerCase()
+  return undefined
+}
+
+/** A promotion's badge (`badge: { background, text }`), both colours checked; null when it has none usable. */
+export function promotionBadgeOf(raw: unknown): PromotionBadge | null {
+  if (!raw || typeof raw !== 'object') return null
+  const b = raw as { background?: unknown; text?: unknown }
+  const background = badgeColorOf(b.background)
+  const color = badgeColorOf(b.text)
+  return background && color ? { background, text: color } : null
 }
 
 /** A percentage Commerce applies: above 0, at most 90. */
@@ -69,7 +95,8 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
     const p = entry as Record<string, unknown>
     const id = promotionIdOf(p.id)
     const title = text(p.title)
-    const percentage = percentageOf(p.percentage)
+    const kind = promotionKindOf(p.kind)
+    const percentage = kind === 'free_shipping' ? 0 : percentageOf(p.percentage)
     const startsAt = text(p.startsAt)
     const endsAt = text(p.endsAt)
     const start = instantOf(startsAt)
@@ -80,7 +107,8 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
     const productIds = Array.isArray(p.productIds)
       ? [...new Set(p.productIds.map((x) => num(x)).filter((x): x is number => x !== undefined && Number.isInteger(x) && x > 0))]
       : []
-    if (productIds.length === 0) continue
+    // Free shipping may be for the whole cart; a percentage is always for products.
+    if (productIds.length === 0 && kind !== 'free_shipping') continue
     const minQuantity = num(p.minQuantity)
     const maxQuantity = num(p.maxQuantity)
     const sub = p.minSubtotal as { amount?: unknown; currency?: unknown } | null | undefined
@@ -89,9 +117,14 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
     const markets = Array.isArray(p.markets)
       ? p.markets.map((m) => text(m).toUpperCase()).filter(Boolean)
       : null
+    const maxShip = p.maxShippingPrice as { amount?: unknown; currency?: unknown } | null | undefined
+    const maxShipAmount = num(maxShip?.amount)
+    const maxShipCurrency = text(maxShip?.currency).toUpperCase()
+    const badge = promotionBadgeOf(p.badge)
     out.push({
       id,
       title,
+      ...(kind === 'free_shipping' ? { kind } : {}),
       percentage,
       startsAt,
       endsAt: endsAt || null,
@@ -100,6 +133,10 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
       minSubtotal: subAmount !== undefined && subAmount > 0 && subCurrency ? { amount: subAmount, currency: subCurrency } : null,
       markets,
       productIds,
+      ...(kind === 'free_shipping'
+        ? { maxShippingPrice: maxShipAmount !== undefined && maxShipAmount >= 0 && maxShipCurrency ? { amount: maxShipAmount, currency: maxShipCurrency } : null }
+        : {}),
+      ...(badge ? { badge } : {}),
     })
   }
   return out
@@ -174,11 +211,63 @@ export function livePromotionFor(
   const now = ctx.now ?? Date.now()
   let best: SponsorPromotion | null = null
   for (const p of promotions) {
-    if (!p || !Array.isArray(p.productIds) || !p.productIds.includes(id)) continue
+    // Free shipping is the cart's: no badge, no price on a product.
+    if (!p || p.kind === 'free_shipping' || !Array.isArray(p.productIds) || !p.productIds.includes(id)) continue
     if (!isPromotionLive(p, now) || !appliesIn(p, ctx)) continue
     if (!best || p.percentage > best.percentage) best = p
   }
   return best
+}
+
+/**
+ * The brand's promotions live now for the page's market and currency — what
+ * a campaign banner shows (`<vio-promotion-banner>`): the percentages first,
+ * largest first, then free shipping.
+ */
+export function livePromotionsOf(
+  promotions: ReadonlyArray<SponsorPromotion> | null | undefined,
+  ctx: PromotionContext = {},
+): SponsorPromotion[] {
+  if (!Array.isArray(promotions)) return []
+  const now = ctx.now ?? Date.now()
+  return promotions
+    .filter((p) => !!p && isPromotionLive(p, now) && appliesIn(p, ctx))
+    .sort((a, b) => (a.kind === 'free_shipping' ? 1 : 0) - (b.kind === 'free_shipping' ? 1 : 0) || b.percentage - a.percentage)
+}
+
+/** Milliseconds until any of these promotions starts or ends (a banner redraws then); null when none is due within a timer's reach. */
+export function msUntilAnyPromotionChange(
+  promotions: ReadonlyArray<SponsorPromotion> | null | undefined,
+  now: number = Date.now(),
+): number | null {
+  let next: number | null = null
+  for (const p of promotions ?? []) {
+    for (const at of [instantOf(p?.startsAt), instantOf(p?.endsAt)]) {
+      if (at !== undefined && at > now && (next === null || at < next)) next = at
+    }
+  }
+  if (next === null) return null
+  const ms = next - now
+  return ms <= 2_147_000_000 ? ms : null
+}
+
+/**
+ * The last day a promotion is on, as a shopper in Norway reads it («06.12»):
+ * the Oslo date of the instant just before `endsAt` (an end at midnight is
+ * the day before). `null` without an end.
+ */
+export function promotionLastDay(endsAt: string | null | undefined): string | null {
+  const end = instantOf(endsAt)
+  if (end === undefined) return null
+  try {
+    const parts = new Intl.DateTimeFormat('nb-NO', { timeZone: 'Europe/Oslo', day: 'numeric', month: 'numeric' }).formatToParts(new Date(end - 1))
+    const day = parts.find((x) => x.type === 'day')?.value
+    const month = parts.find((x) => x.type === 'month')?.value
+    if (!day || !month) return null
+    return `${day.padStart(2, '0')}.${month.padStart(2, '0')}`
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -329,6 +418,7 @@ export function promotionHintsOf(raw: unknown): CartPromotionHint[] {
     out.push({
       id,
       title: text(h.title),
+      kind: promotionKindOf(h.kind),
       percentage: num(h.percentage) ?? 0,
       itemsMissing: items !== undefined && items > 0 ? Math.ceil(items) : 0,
       amountMissing: amount !== undefined ? Math.round(amount * 100) / 100 : 0,
@@ -340,18 +430,50 @@ export function promotionHintsOf(raw: unknown): CartPromotionHint[] {
   return out
 }
 
+/** What a cart or checkout answer says takes the shipping off (`shipping_discounts[]`, snake_case). `[]` for anything else. */
+export function shippingDiscountsOf(raw: unknown): CartShippingDiscount[] {
+  if (!Array.isArray(raw)) return []
+  const out: CartShippingDiscount[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const d = entry as Record<string, unknown>
+    const amount = num(d.amount)
+    if (amount === undefined || !(amount > 0)) continue
+    const code = text(d.code)
+    const promotionId = promotionIdOf(d.promotion_id)
+    const title = text(d.title)
+    const currency = text(d.currency_code).toUpperCase()
+    out.push({
+      source: text(d.source).toUpperCase() === 'PROMOTION' ? 'PROMOTION' : 'CODE',
+      ...(code ? { code } : {}),
+      ...(promotionId ? { promotionId } : {}),
+      ...(title ? { title } : {}),
+      amount: Math.round(amount * 100) / 100,
+      ...(currency ? { currency } : {}),
+    })
+  }
+  return out
+}
+
+/** What a shipping discount is called on the row: the code, else the promotion's title (none for a campaign's code). */
+export function shippingDiscountLabel(discount: Pick<CartShippingDiscount, 'source' | 'code' | 'title'>): string {
+  return (discount.source === 'PROMOTION' ? discount.title || discount.code : discount.code || discount.title) || ''
+}
+
 /**
  * The hint a brand's lines show: the one that saves the most (the brand's
  * own web does the same), among those that still lack something and have
- * not ended. `null` when none.
+ * not ended — of one `kind` when given. `null` when none.
  */
 export function bestPromotionHint(
   hints: ReadonlyArray<CartPromotionHint> | null | undefined,
   now: number = Date.now(),
+  kind?: CartPromotionHint['kind'],
 ): CartPromotionHint | null {
   let best: CartPromotionHint | null = null
   for (const h of hints ?? []) {
     if (!h || !(h.itemsMissing > 0 || h.amountMissing > 0)) continue
+    if (kind && (h.kind ?? 'percentage') !== kind) continue
     if (h.endsAt && !isPromotionNotOver({ endsAt: h.endsAt }, now)) continue
     if (!best || h.potentialSaving > best.potentialSaving) best = h
   }
@@ -484,4 +606,73 @@ export function promotionCartTotal(
     totalMinor += listMinor - offMinor
   }
   return totalMinor / 100
+}
+
+/**
+ * The hints a brand's lines show: the best percentage one and the best
+ * free-shipping one (ADR-0045), in that order.
+ */
+export function promotionHintsToShow(
+  hints: ReadonlyArray<CartPromotionHint> | null | undefined,
+  now: number = Date.now(),
+): CartPromotionHint[] {
+  return [bestPromotionHint(hints, now, 'percentage'), bestPromotionHint(hints, now, 'free_shipping')].filter(
+    (h): h is CartPromotionHint => !!h,
+  )
+}
+
+/** The list price of one unit of a product, taxes included (the first variant's when the product has none). */
+function productUnitPrice(product: Product): number {
+  const price = product?.price ?? product?.variants?.[0]?.price
+  return num(price?.amount_incl_taxes) ?? num(price?.amount) ?? 0
+}
+
+/** Units that can be sold: the product's, or any of its variants'. Unknown (null) counts as none. */
+function inStock(product: Product): boolean {
+  if ((num(product?.quantity) ?? 0) > 0) return true
+  return Array.isArray(product?.variants) && product.variants.some((v) => (num(v?.quantity) ?? 0) > 0)
+}
+
+/**
+ * Up to `limit` products to suggest under a brand's hint, like the brand's
+ * own cart block (ADR-0045): of `products` (the channel's, already on the
+ * page), those of the promotion (`productIds`; any, for free shipping without
+ * products), in stock, with a price, not in the cart. With an amount missing,
+ * the cheapest that reach it first, then the dearest of the rest (the
+ * closest to it); with only units missing, the cheapest. `[]` when none.
+ */
+export function pickUnlockSuggestions(
+  products: ReadonlyArray<Product>,
+  opts: {
+    productIds: ReadonlyArray<number>
+    /** Product ids already in the cart. */
+    inCart: ReadonlyArray<number>
+    amountMissing: number
+    limit?: number
+    /** Only products in this currency (the cart's). */
+    currency?: string
+  },
+): Product[] {
+  const limit = opts.limit ?? 3
+  const ids = new Set(opts.productIds.map(Number))
+  const inCart = new Set(opts.inCart.map(Number))
+  const money = text(opts.currency).toUpperCase()
+  const seen = new Set<number>()
+  const candidates: Array<{ product: Product; price: number }> = []
+  for (const product of products) {
+    const id = Number(product?.id)
+    if (!Number.isFinite(id) || seen.has(id) || inCart.has(id)) continue
+    if (ids.size > 0 && !ids.has(id)) continue
+    const price = productUnitPrice(product)
+    if (!(price > 0) || !inStock(product)) continue
+    const currency = text(product.price?.currency_code).toUpperCase()
+    if (money && currency && currency !== money) continue
+    seen.add(id)
+    candidates.push({ product, price })
+  }
+  const missing = num(opts.amountMissing) ?? 0
+  if (!(missing > 0)) return candidates.sort((a, b) => a.price - b.price).slice(0, limit).map((c) => c.product)
+  const reach = candidates.filter((c) => c.price >= missing).sort((a, b) => a.price - b.price)
+  const rest = candidates.filter((c) => c.price < missing).sort((a, b) => b.price - a.price)
+  return [...reach, ...rest].slice(0, limit).map((c) => c.product)
 }

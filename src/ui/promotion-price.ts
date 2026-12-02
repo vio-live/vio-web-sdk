@@ -63,9 +63,14 @@ export function productPromotionView(input: ProductPromotionInput): ProductPromo
   return { promotion, price, before, ...(input.currency ? { currency: input.currency } : {}) }
 }
 
-/** The badge: the promotion's title, read out as «Kampanje PARTY25». */
+/** `background` / `color` of the brand's badge colours (bootstrap `badge`, checked), or '' for the SDK's style. */
+export function badgeStyle(badge: { background: string; text: string } | null | undefined): string {
+  return badge ? `background:${badge.background};color:${badge.text}` : ''
+}
+
+/** The badge: the promotion's title, read out as «Kampanje PARTY25» — in the brand's colours when it has them. */
 export function renderPromotionBadge(view: ProductPromotionView) {
-  return html`<span class="promo-badge" part="promotion-badge"
+  return html`<span class="promo-badge" part="promotion-badge" style=${badgeStyle(view.promotion.badge)}
     ><span class="promo-vh">${DISCOUNT_TEXT.promotionBadge} </span>${view.promotion.title}</span
   >`
 }
@@ -196,5 +201,25 @@ export function brandPromotionMarkets(cart: { sponsorId: number; channelId?: str
     return [...new Set(live.flatMap((p) => p.markets ?? []))]
   } catch {
     return []
+  }
+}
+
+/**
+ * The bootstrap's promotion behind a cart's hint or applied promotion (the
+ * same id), on the cart's channel: its badge colours and its products.
+ * `null` when the bootstrap does not list it.
+ */
+export function brandPromotionById(
+  cart: { sponsorId: number; channelId?: string } | null | undefined,
+  id: string | null | undefined,
+): SponsorPromotion | null {
+  if (!cart || !id) return null
+  try {
+    const facade = Vio as unknown as { sponsorPromotions?: typeof Vio.sponsorPromotions }
+    if (typeof facade.sponsorPromotions !== 'function') return null
+    const ctx = cart.channelId ? { channelId: cart.channelId, retired: true } : {}
+    return facade.sponsorPromotions.call(Vio, cart.sponsorId, ctx).find((p) => p.id === id) ?? null
+  } catch {
+    return null
   }
 }

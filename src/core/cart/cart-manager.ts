@@ -66,9 +66,9 @@ import {
 
 import { cartDiscountTotal, cartListTotal, cartNetTotal, isGiftLine, serverLineDiscount } from './discount.js'
 import { compareAtFromPrice } from './savings.js'
-import { cartPromotionsOf, isPromotionNotOver, promotionHintsOf, promotionIdOf } from '../promotions.js'
+import { cartPromotionsOf, isPromotionNotOver, promotionHintsOf, promotionIdOf, shippingDiscountsOf } from '../promotions.js'
 import type { SponsorPromotion } from '../types.js'
-import type { CartPromotion, CartPromotionHint } from './types.js'
+import type { CartPromotion, CartPromotionHint, CartShippingDiscount } from './types.js'
 
 /**
  * How many times in a row the page's code is asked for on the same cart with
@@ -132,6 +132,8 @@ export interface CartUpdatedDetail {
   promotions?: CartPromotion[]
   /** Live promotions of the brand the cart is close to — what it still lacks — when there are any. */
   promotionHints?: CartPromotionHint[]
+  /** What takes the cart's shipping off (a free-shipping code or promotion, ADR-0045), when anything does. */
+  shippingDiscounts?: CartShippingDiscount[]
   currency: string
   source: 'server' | 'storage'
 }
@@ -935,6 +937,8 @@ export class CartManager extends EventTarget {
       promotions?: unknown
       /** The promotions the cart is close to, likewise. */
       promotion_hints?: unknown
+      /** What takes the shipping off (ADR-0045), likewise. */
+      shipping_discounts?: unknown
       line_items?: Array<{
         id: string
         product_id: number
@@ -1017,6 +1021,11 @@ export class CartManager extends EventTarget {
       const hints = promotionHintsOf(backendCart.promotion_hints)
       if (hints.length > 0) cart.promotionHints = hints
       else delete cart.promotionHints
+    }
+    if (Array.isArray(backendCart.shipping_discounts)) {
+      const shipping = shippingDiscountsOf(backendCart.shipping_discounts)
+      if (shipping.length > 0) cart.shippingDiscounts = shipping
+      else delete cart.shippingDiscounts
     }
 
     // Lines the shopper removed while their AddItem was still in flight: they
@@ -1606,9 +1615,11 @@ export class CartManager extends EventTarget {
     const discountCode = this.discountInPlay(sponsorId)
     const promotions = this.promotionsInPlay(sponsorId)
     if (!discountCode && !promotions) return gqlGetCart(live.cartId, live.opts)
+    // A code or a promotion may take the shipping off (ADR-0045): asked with either.
     return gqlGetCart(live.cartId, live.opts, {
       ...(discountCode ? { discountCode: true } : {}),
       ...(promotions ? { promotions: true } : {}),
+      shippingDiscounts: true,
     })
   }
 
@@ -1621,7 +1632,7 @@ export class CartManager extends EventTarget {
    */
   private promotionsInPlay(sponsorId: number): boolean {
     const cart = this.cartsBySponsor.get(sponsorId)
-    if (cart?.promotions?.length || cart?.promotionHints?.length) return true
+    if (cart?.promotions?.length || cart?.promotionHints?.length || cart?.shippingDiscounts?.some((d) => d.source === 'PROMOTION')) return true
     if (cart && !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && cart.items.some((i) => (i.discount ?? 0) > 0)) return true
     if (!this.hooks.promotionsFor) return false
     try {
@@ -1737,6 +1748,7 @@ export class CartManager extends EventTarget {
       ...(cart?.discountSource === 'CAMPAIGN' ? { discountSource: 'CAMPAIGN' as const } : {}),
       ...(cart?.promotions?.length ? { promotions: cart.promotions.map((p) => ({ ...p })) } : {}),
       ...(cart?.promotionHints?.length ? { promotionHints: cart.promotionHints.map((h) => ({ ...h })) } : {}),
+      ...(cart?.shippingDiscounts?.length ? { shippingDiscounts: cart.shippingDiscounts.map((d) => ({ ...d })) } : {}),
       currency: cart?.currency || getGlobalCurrency(),
       source,
     }

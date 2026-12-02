@@ -19,7 +19,7 @@
 import type { CartLineItem } from '../cart/types.js'
 import { cartDiscountTotal, cartNetTotal, serverLineDiscount } from '../cart/discount.js'
 import { compareAtFromPrice } from '../cart/savings.js'
-import { cartDiscountParts, cartPromotionsOf, promotionIdOf } from '../promotions.js'
+import { cartDiscountParts, cartPromotionsOf, promotionIdOf, shippingDiscountLabel, shippingDiscountsOf } from '../promotions.js'
 
 /** What the receipt prints, as the checkout says it. */
 export interface CheckoutReceipt {
@@ -35,6 +35,8 @@ export interface CheckoutReceipt {
   discount?: { amount: number; code?: string }
   /** What each of the brand's promotions took off (ADR-0044), with its title when the checkout names it; only when some did. */
   promotions?: Array<{ amount: number; title?: string }>
+  /** What a free-shipping code or promotion took off the shipping (ADR-0045), with its name; only when something did. */
+  shippingDiscount?: { amount: number; label?: string }
   email?: string
 }
 
@@ -135,6 +137,13 @@ export function receiptFromCheckout(checkout: unknown, sponsorId: number): Check
   const shipping =
     hasShipping && shippingPrice !== null ? { name: names.join(', ') || 'Frakt', price: shippingPrice } : undefined
 
+  // What took the shipping off: its entries (named), else the checkout's figure.
+  const shippingOffs = shippingDiscountsOf(c.shipping_discounts)
+  const shippingOff =
+    shippingOffs.length > 0
+      ? Math.round(shippingOffs.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
+      : Math.max(0, amount(totals.shipping_discount) ?? 0)
+  const shippingNames = [...new Set(shippingOffs.map((d) => shippingDiscountLabel(d)).filter(Boolean))]
   const charged = amount(totals.total)
   const email = text(c.email)
   return {
@@ -144,6 +153,7 @@ export function receiptFromCheckout(checkout: unknown, sponsorId: number): Check
     ...(shipping ? { shipping } : {}),
     ...(discounted > 0 ? { discount: { amount: discounted, ...(code ? { code } : {}) } } : {}),
     ...(promotions.length > 0 ? { promotions } : {}),
+    ...(shippingOff > 0 ? { shippingDiscount: { amount: shippingOff, ...(shippingNames.length === 1 ? { label: shippingNames[0] } : {}) } } : {}),
     ...(email ? { email } : {}),
   }
 }

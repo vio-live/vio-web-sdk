@@ -99,6 +99,22 @@ export const DISCOUNT_TEXT = {
   promotionChanged: 'Kampanjen er endret – prisene er oppdatert.',
   /** Commerce refused the payment: the promotion is not for the country the order goes to, and it is not known which it is for («… bare for levering i Norge.» when it is). */
   promotionMarketMismatch: 'Kampanjen gjelder ikke for landet bestillingen skal leveres til.',
+  /** In the pill over a brand's lines, after the promotion's title, until it would save more than 500 kr («PARTY25 · Tilgjengelig»), as the brand's own cart says it. */
+  promotionAvailable: 'Tilgjengelig',
+  /** Read out for the padlock in that pill. */
+  promotionLocked: 'Låst kampanje',
+  /** The button of a suggested product that goes straight in the cart. */
+  suggestionAdd: 'Legg til',
+  /** The button of a suggested product with sizes to choose: opens the product. */
+  suggestionChoose: 'Velg',
+  /** Read out over the suggested products. */
+  suggestionsLabel: 'Forslag for å låse opp kampanjen',
+
+  // ── Free shipping (a code or the brand's promotion, ADR-0045) ─────────────
+  /** What a free-shipping promotion gives: in the campaign banner, and a free-shipping hint's pill. */
+  freeShipping: 'Gratis frakt',
+  /** The shipping row's price when a code or a promotion takes it all off («Gratis (FRIFRAKT)»). */
+  shippingFree: 'Gratis',
 } as const
 
 /** The promotion's row label: «Kampanje (TITTEL)», or «Kampanje» when its title is not known. */
@@ -135,17 +151,88 @@ export function percentText(percentage: number): string {
  * `null` when nothing is missing (the promotion is on, or the hint is empty).
  */
 export function promotionHintLead(
-  hint: { itemsMissing?: number | null; amountMissing?: number | null; percentage: number },
+  hint: { itemsMissing?: number | null; amountMissing?: number | null; percentage: number; kind?: string },
   rest: string,
 ): string | null {
   const items = Math.max(0, Math.ceil(Number(hint.itemsMissing) || 0))
   const amount = Number(hint.amountMissing) || 0
-  const unlock = `for å låse opp ${percentText(hint.percentage)} rabatt`
+  // Free shipping (ADR-0045): «Handle for {rest} til for gratis frakt.»
+  const unlock = hint.kind === 'free_shipping' ? 'for gratis frakt' : `for å låse opp ${percentText(hint.percentage)} rabatt`
   const units = items === 1 ? 'én vare' : `${items} varer`
-  if (items >= 1 && amount <= 0) return `Legg til ${units} til ${unlock}`
-  if (items >= 1 && amount > 0) return `Legg til ${units} til for minst ${rest} ${unlock}`
-  if (items === 0 && amount > 0) return `Handle for ${rest} til ${unlock}`
+  if (items >= 1 && amount <= 0) return `Legg til ${units} til ${unlock}.`
+  if (items >= 1 && amount > 0) return `Legg til ${units} til for minst ${rest} ${unlock}.`
+  if (items === 0 && amount > 0) return `Handle for ${rest} til ${unlock}.`
   return null
+}
+
+/**
+ * The pill's text after the promotion's title, as the brand's own cart says
+ * it: «Spar 600 Kr» only when what it would save is above 500 kr
+ * (`PROMOTION_PILL_SAVING_MIN`) and no line has it yet; «Tilgjengelig»
+ * otherwise. `saving` already formatted.
+ */
+export function promotionPillStatus(potentialSaving: number, saving: string, onALine = false): string {
+  return Number(potentialSaving) > PROMOTION_PILL_SAVING_MIN && !onALine && saving
+    ? `${DISCOUNT_TEXT.promotionSave} ${saving}`
+    : DISCOUNT_TEXT.promotionAvailable
+}
+
+/** Above this saving (major units) the pill says «Spar X» instead of «Tilgjengelig» — the brand's own 50 000 øre. */
+export const PROMOTION_PILL_SAVING_MIN = 500
+
+/** The shipping row's price with a discount that takes it all off: «Gratis (FRIFRAKT)», «Gratis» without a name. */
+export function freeShippingLabel(name?: string | null): string {
+  const shown = typeof name === 'string' ? name.trim() : ''
+  return shown ? `${DISCOUNT_TEXT.shippingFree} (${shown})` : DISCOUNT_TEXT.shippingFree
+}
+
+/** What a promotion gives, in the campaign banner: «25 % ekstra», or «Gratis frakt». */
+export function promotionGivesText(promotion: { kind?: string; percentage: number }): string {
+  return promotion.kind === 'free_shipping' ? DISCOUNT_TEXT.freeShipping : `${percentText(promotion.percentage)} ekstra`
+}
+
+/**
+ * A promotion's conditions, as a phrase («ved kjøp av 2 varer for minst
+ * 699 Kr», «ved kjøp av 2 varer», «ved kjøp for minst 699 Kr»); `null`
+ * without any. `minSubtotal` already formatted.
+ */
+export function promotionConditions(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
+  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
+  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
+  if (units && amount) return `ved kjøp av ${units} varer for minst ${amount}`
+  if (units) return `ved kjøp av ${units} varer`
+  if (amount) return `ved kjøp for minst ${amount}`
+  return null
+}
+
+/** The last day in the banner: «t.o.m. 06.12» (`day` already «dd.mm»). */
+export function promotionUntilText(day: string): string {
+  return `t.o.m. ${day}`
+}
+
+/** On the product page, with the brand's badge colour: «Rabatten din på 25 % er aktivert». */
+export function promotionActivatedText(percentage: number): string {
+  return `Rabatten din på ${percentText(percentage)} er aktivert`
+}
+
+/**
+ * Under it, underlined, the brand's own wording of the conditions:
+ * «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «… av 2 varer», «Gjelder
+ * ved kjøp over 699 Kr totalt»; `null` without any. `minSubtotal` formatted.
+ */
+export function promotionAppliesText(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
+  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
+  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
+  if (units && amount) return `Gjelder ved kjøp av ${units} varer over ${amount} totalt`
+  if (units) return `Gjelder ved kjøp av ${units} varer`
+  if (amount) return `Gjelder ved kjøp over ${amount} totalt`
+  return null
+}
+
+/** Beside the struck price on the product page: «−25%». */
+export function percentOffText(percentage: number): string {
+  const n = Math.round(Number(percentage) * 100) / 100
+  return Number.isFinite(n) && n > 0 ? `−${String(n).replace('.', ',')}%` : ''
 }
 
 /**
@@ -167,12 +254,8 @@ export function discountOnlyNote(ctx: { promotion?: boolean; vippsOnly?: boolean
  * conditions (one unit is enough).
  */
 export function promotionConditionText(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
-  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
-  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
-  if (units && amount) return `Kampanjepris ved kjøp av ${units} varer for minst ${amount}`
-  if (units) return `Kampanjepris ved kjøp av ${units} varer`
-  if (amount) return `Kampanjepris ved kjøp for minst ${amount}`
-  return null
+  const phrase = promotionConditions(conditions)
+  return phrase ? `Kampanjepris ${phrase}` : null
 }
 
 /** The bokmål names of the countries the SDK sells to; any other through `Intl.DisplayNames`, else its code. */

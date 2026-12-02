@@ -102,8 +102,9 @@ import type {
   SponsorPromotion,
   SurfacePrivacyMode,
 } from './types.js'
-import { getGlobalCountryCode } from './types.js'
+import { getGlobalCountryCode, getGlobalCurrency } from './types.js'
 import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
+import { rememberedChannelProducts } from './channel-products.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -868,6 +869,42 @@ class VioFacade {
       })
     } catch {
       return null
+    }
+  }
+
+  /**
+   * The products of a sponsor's selling channel the page already has — the
+   * CDN snapshot's (fresh, for the page's market) and those the SDK's
+   * commerce client loaded for that channel's key on this page load. Never
+   * asks for anything: what the unlock suggestions under a promotion's hint
+   * are chosen from (ADR-0045). `[]` when there are none. Never throws.
+   */
+  channelProducts(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): Product[] {
+    try {
+      const key = this.sponsorCommerce(sponsorId, ctx)?.commerce?.apiKey
+      if (!key) return []
+      const byId = new Map<number, Product>()
+      const target = this.snapshotTarget()
+      const state = target ? snapshotState(target) : { status: 'none' as const }
+      if (state.status === 'ready') {
+        const snap = state.snapshot
+        const channel = snap.channelOfKey.get(key)
+        const pageMarket =
+          snap.market.currency === getGlobalCurrency().toUpperCase() && snap.market.shippingCountryCode === getGlobalCountryCode().toUpperCase()
+        if (channel !== undefined && pageMarket) {
+          for (const [id, raw] of snap.products) {
+            if (!snap.channelsOfProduct.get(id)?.has(channel)) continue
+            if (raw && typeof raw === 'object' && 'price' in raw) byId.set(id, raw as Product)
+          }
+        }
+      }
+      for (const p of rememberedChannelProducts(key)) byId.set(Number(p.id), p)
+      return [...byId.values()]
+    } catch {
+      return []
     }
   }
 

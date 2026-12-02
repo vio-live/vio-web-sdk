@@ -45,13 +45,18 @@ import {
   promotionHintStyles,
   renderDiscountDeadEnd,
   renderLinePrice,
+  renderPromotionChip,
   renderPromotionHint,
+  renderPromotionLinePrice,
   renderVippsOnlyNote,
+  shippingDiscountView,
   vippsOnlyStyles,
   type OfferedMethod,
 } from '../discount.js'
-import { bestPromotionHint, cartDiscountParts, mergeDiscountParts } from '../../core/promotions.js'
-import { brandHasPromotions, brandPromotionMarkets } from '../promotion-price.js'
+import { cartDiscountParts, mergeDiscountParts, promotionHintsToShow } from '../../core/promotions.js'
+import { brandHasPromotions, brandPromotionById, brandPromotionMarkets } from '../promotion-price.js'
+import { onlyVariantId, promotionSuggestionStyles, renderPromotionSuggestions, suggestionsFor } from '../promotion-suggestions.js'
+import type { Product } from '../../core/types.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 
@@ -614,6 +619,7 @@ export class VioCart extends LitElement {
     highlightsStyles('cart'),
     discountStyles,
     promotionHintStyles,
+    promotionSuggestionStyles,
     discountFieldStyles,
     paymentMarksStyles,
     vippsOnlyStyles,
@@ -1191,7 +1197,7 @@ export class VioCart extends LitElement {
                       ${this.sponsorLabel(cart)
                         ? html`<div class="sponsor-label">${this.sponsorLabel(cart)}</div>`
                         : ''}
-                      ${renderPromotionHint(bestPromotionHint(cart.promotionHints), cart.currency)}
+                      ${this.renderPromotionHints(cart)}
                       ${cart.items.map(
                         (item) => html`
                           <div class="item">
@@ -1201,6 +1207,9 @@ export class VioCart extends LitElement {
                             <div>
                               <div class="item-brand">${item.brand}</div>
                               <div class="item-name">${item.name}</div>
+                              ${this.isPromotionLine(cart, item)
+                                ? renderPromotionChip(this.promotionTitleOf(cart, item), item, cart.currency)
+                                : ''}
                               <div class="item-row">
                                 <span class="item-qty">
                                   <button
@@ -1235,7 +1244,9 @@ export class VioCart extends LitElement {
                                     ×
                                   </button>
                                 </span>
-                                <span class="item-price">${renderLinePrice(item)}</span>
+                                <span class="item-price">${this.isPromotionLine(cart, item)
+                                  ? renderPromotionLinePrice(item)
+                                  : renderLinePrice(item)}</span>
                               </div>
                               ${isGiftLine(item) && item.quantity > 1
                                 ? html`<p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
@@ -1367,9 +1378,82 @@ export class VioCart extends LitElement {
     return renderHighlights(resolveSponsorIdentity(sponsorId)?.highlights ?? [])
   }
 
+  /**
+   * A line the brand's promotion takes something off: its chip under the
+   * name, and one unit's price struck through → with the promotion (the
+   * brand's own cart). A line that names no promotion counts when the cart
+   * has exactly one applied and no code (`cartDiscountParts`' rule).
+   */
+  private isPromotionLine(cart: SponsorCartState, item: { discount?: number; promotionId?: string; unitPrice: number; quantity: number }): boolean {
+    if (!((item.discount ?? 0) > 0) || isGiftLine(item)) return false
+    if (item.promotionId) return true
+    return !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && (cart.promotions?.length ?? 0) === 1
+  }
+
+  private promotionTitleOf(cart: SponsorCartState, item: { promotionId?: string }): string | undefined {
+    const id = item.promotionId ?? (cart.promotions?.length === 1 ? cart.promotions[0]!.id : undefined)
+    return cart.promotions?.find((p) => p.id === id)?.title
+  }
+
+  /**
+   * What a brand's lines still lack (ADR-0044/0045): the best percentage hint
+   * and the best free-shipping one, each pill in the brand's badge colours;
+   * under the first, products that would unlock it.
+   */
+  private renderPromotionHints(cart: SponsorCartState) {
+    return promotionHintsToShow(cart.promotionHints).map((hint, index) => {
+      const promotion = brandPromotionById(cart, hint.id)
+      const onALine = cart.items.some((i) => i.promotionId === hint.id && (i.discount ?? 0) > 0)
+      const suggestions = index === 0 ? suggestionsFor(cart, hint, promotion) : []
+      return renderPromotionHint(hint, cart.currency, {
+        badge: promotion?.badge,
+        onALine,
+        after: renderPromotionSuggestions(suggestions, {
+          hint,
+          promotion,
+          currency: cart.currency,
+          onAdd: (product) => this.addSuggestion(cart.sponsorId, product),
+          onChoose: (product) => this.chooseSuggestion(cart.sponsorId, product),
+        }),
+      })
+    })
+  }
+
+  /** «Legg til» of a suggestion: one unit in the brand's cart (its lines and the promotion are read again after). */
+  private addSuggestion(sponsorId: number, product: Product): void {
+    const variantId = onlyVariantId(product)
+    Vio.cart.addProduct({ product, sponsorId, quantity: 1, ...(variantId !== undefined ? { variantId } : {}) })
+    this.dispatchEvent(
+      new CustomEvent('vio:added-to-cart', {
+        bubbles: true,
+        composed: true,
+        detail: { productId: product.id, sponsorId, quantity: 1, ...(variantId !== undefined ? { variantId } : {}) },
+      }),
+    )
+  }
+
+  /** «Velg» of a suggestion with sizes: its page opens (`vio:product-click`) and the drawer closes. */
+  private chooseSuggestion(sponsorId: number, product: Product): void {
+    this.close()
+    this.dispatchEvent(
+      new CustomEvent('vio:product-click', {
+        bubbles: true,
+        composed: true,
+        detail: { productId: String(product.id), sponsorId: String(sponsorId), brand: product.brand ?? '', name: product.title },
+      }),
+    )
+  }
+
   /** «Frakt» (the chosen or cheapest rate) and «Totalt» with it; «Beregnes i kassen» when unknown. */
   private renderShippingRows() {
-    const shipping = this.shippingAcrossSponsors
+    const rate = this.shippingAcrossSponsors
+    // What takes the shipping off (ADR-0045): the price before struck through, «Gratis (KODE)».
+    const discounted = shippingDiscountView(
+      rate,
+      [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
+      this.primaryCurrency,
+    )
+    const shipping = discounted ? (rate === null ? 0 : discounted.after) : rate
     // A «from» price until a rate is chosen among several — the shopper picks
     // it in Vipps or in the next step, and the note says so.
     const from = shipping !== null && shipping > 0 && [...this.carts.values()].some(
@@ -1379,7 +1463,9 @@ export class VioCart extends LitElement {
     return html`
       <div class="shipping-row" part="cart-shipping">
         <span class="subtotal-label">Frakt</span>
-        <span>${shipping === null
+        <span>${discounted
+          ? html`${discounted.before ? html`<s class="shipping-before">${discounted.before}</s>` : ''}${discounted.value}`
+          : shipping === null
           ? 'Beregnes i kassen'
           : shipping <= 0
             ? 'Gratis'

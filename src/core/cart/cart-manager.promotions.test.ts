@@ -108,7 +108,7 @@ describe('updateFromBackendCart — the new fields', () => {
     const cart = m.getCart(SPONSOR)!
     expect(cart.promotions).toBeUndefined()
     expect(cart.promotionHints).toEqual([
-      { id: '1641234567890', title: 'PARTY25', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 599.5, currency: 'NOK' },
+      { id: '1641234567890', title: 'PARTY25', kind: 'percentage', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 599.5, currency: 'NOK' },
     ])
     expect(cart.items[0]!.promotionId).toBeUndefined()
   })
@@ -169,7 +169,7 @@ describe('asking Commerce about them', () => {
     const m = managerWithCart({ promotionsFor: () => [PARTY25] })
     gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], promotions: [], promotion_hints: HINT })
     await m.refreshFromServer(SPONSOR)
-    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true, shippingDiscounts: true })
     expect(m.getCart(SPONSOR)!.promotionHints?.[0]?.itemsMissing).toBe(1)
   })
 
@@ -196,7 +196,7 @@ describe('asking Commerce about them', () => {
     await m.waitForCartMutations(SPONSOR)
     await vi.waitFor(() => expect(m.getCart(SPONSOR)!.promotions?.[0]?.title).toBe('PARTY25'))
     expect(gql.getCart).toHaveBeenCalledTimes(1)
-    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true, shippingDiscounts: true })
     expect(m.getCart(SPONSOR)!.items.map((i) => i.promotionId)).toEqual(['p', 'p'])
   })
 
@@ -216,7 +216,7 @@ describe('a promotion the bootstrap did not list', () => {
     ;(m.getCart(SPONSOR)!.items[0] as { discount?: number }).discount = 299.75
     gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' })], promotions: APPLIED })
     await m.refreshFromServer(SPONSOR)
-    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true, shippingDiscounts: true })
   })
 
   it('…but not for a discount that is a code\'s', async () => {
@@ -226,7 +226,7 @@ describe('a promotion the bootstrap did not list', () => {
     ;(cart as { discountCode?: string }).discountCode = 'VELKOMMEN10'
     gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, { discount: 119.9 })], discount_code: 'VELKOMMEN10' })
     await m.refreshFromServer(SPONSOR)
-    expect(gql.getCart.mock.calls[0]![2]).toEqual({ discountCode: true })
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ discountCode: true, shippingDiscounts: true })
   })
 })
 
@@ -264,7 +264,7 @@ describe('a cart open past the end of its promotion', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.waitFor(() => expect(gql.getCart).toHaveBeenCalledTimes(1))
-    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true, shippingDiscounts: true })
   })
 
   it('a cart whose promotions have no end sets no timer', () => {
@@ -277,3 +277,28 @@ describe('a cart open past the end of its promotion', () => {
     expect((m as unknown as { promotionExpiryTimer?: unknown }).promotionExpiryTimer).toBeUndefined()
   })
 })
+
+describe('what takes the shipping off (ADR-0045)', () => {
+  it('shipping_discounts become the cart\'s; [] clears them, null leaves them', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, {})],
+      shipping_discounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency_code: 'NOK' }],
+    })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toEqual([{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }])
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: null })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toHaveLength(1)
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: [] })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+  })
+
+  it('a brand with only a free-shipping promotion: GetCart asks for it', async () => {
+    const m = managerWithCart({
+      promotionsFor: () => [{ ...PARTY25, id: 'ff', kind: 'free_shipping', percentage: 0, productIds: [], endsAt: null }],
+    })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true, shippingDiscounts: true })
+  })
+})
+

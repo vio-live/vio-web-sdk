@@ -8,8 +8,16 @@ import {
   discountRowLabel,
   percentText,
   promotionHintLead,
+  freeShippingLabel,
+  percentOffText,
+  promotionActivatedText,
+  promotionAppliesText,
   promotionConditionText,
+  promotionConditions,
+  promotionGivesText,
   promotionMarketText,
+  promotionPillStatus,
+  promotionUntilText,
   promotionPillText,
   promotionRowLabel,
 } from './discount-texts.js'
@@ -94,25 +102,25 @@ describe('what the SDK says about the brand\'s automatic promotion (ADR-0044)', 
   describe('the lead line: what the cart still lacks to unlock it', () => {
     const pct = { percentage: 25 }
     it('units missing, the amount reached: «Legg til én vare til …» (or «N varer til» for more)', () => {
-      expect(promotionHintLead({ ...pct, itemsMissing: 1, amountMissing: 0 }, '0 Kr')).toBe('Legg til én vare til for å låse opp 25 % rabatt')
-      expect(promotionHintLead({ ...pct, itemsMissing: 1, amountMissing: -50 }, '0 Kr')).toBe('Legg til én vare til for å låse opp 25 % rabatt')
-      expect(promotionHintLead({ ...pct, itemsMissing: 2, amountMissing: 0 }, '0 Kr')).toBe('Legg til 2 varer til for å låse opp 25 % rabatt')
+      expect(promotionHintLead({ ...pct, itemsMissing: 1, amountMissing: 0 }, '0 Kr')).toBe('Legg til én vare til for å låse opp 25 % rabatt.')
+      expect(promotionHintLead({ ...pct, itemsMissing: 1, amountMissing: -50 }, '0 Kr')).toBe('Legg til én vare til for å låse opp 25 % rabatt.')
+      expect(promotionHintLead({ ...pct, itemsMissing: 2, amountMissing: 0 }, '0 Kr')).toBe('Legg til 2 varer til for å låse opp 25 % rabatt.')
     })
 
     it('units and amount missing: «Legg til én vare til for minst {rest} …»', () => {
       expect(promotionHintLead({ ...pct, itemsMissing: 1, amountMissing: 199 }, '199 Kr')).toBe(
-        'Legg til én vare til for minst 199 Kr for å låse opp 25 % rabatt',
+        'Legg til én vare til for minst 199 Kr for å låse opp 25 % rabatt.',
       )
       expect(promotionHintLead({ ...pct, itemsMissing: 3, amountMissing: 199 }, '199 Kr')).toBe(
-        'Legg til 3 varer til for minst 199 Kr for å låse opp 25 % rabatt',
+        'Legg til 3 varer til for minst 199 Kr for å låse opp 25 % rabatt.',
       )
     })
 
     it('only the amount missing: «Handle for {rest} til …»', () => {
       expect(promotionHintLead({ ...pct, itemsMissing: 0, amountMissing: 99.5 }, '99,50 Kr')).toBe(
-        'Handle for 99,50 Kr til for å låse opp 25 % rabatt',
+        'Handle for 99,50 Kr til for å låse opp 25 % rabatt.',
       )
-      expect(promotionHintLead({ ...pct, itemsMissing: null, amountMissing: 10 }, '10 Kr')).toBe('Handle for 10 Kr til for å låse opp 25 % rabatt')
+      expect(promotionHintLead({ ...pct, itemsMissing: null, amountMissing: 10 }, '10 Kr')).toBe('Handle for 10 Kr til for å låse opp 25 % rabatt.')
     })
 
     it('nothing missing: no line', () => {
@@ -162,3 +170,38 @@ describe('the promotion\'s conditions and markets', () => {
     expect(discountPaymentText('PROMOTION_MARKET_MISMATCH')).toBe('Kampanjen gjelder ikke for landet bestillingen skal leveres til.')
   })
 })
+
+describe('free shipping, the pill, the banner and the product page\'s block (ADR-0045)', () => {
+  it('a free-shipping hint: «Handle for {rest} til for gratis frakt.»', () => {
+    expect(promotionHintLead({ kind: 'free_shipping', percentage: 0, itemsMissing: 0, amountMissing: 120 }, '120 Kr')).toBe('Handle for 120 Kr til for gratis frakt.')
+  })
+
+  it('the pill: «Tilgjengelig», and «Spar X» only above 500 kr with no line having it', () => {
+    expect(promotionPillStatus(449.75, '449,75 Kr')).toBe('Tilgjengelig')
+    expect(promotionPillStatus(500, '500 Kr')).toBe('Tilgjengelig')
+    expect(promotionPillStatus(500.01, '500,01 Kr')).toBe('Spar 500,01 Kr')
+    expect(promotionPillStatus(900, '900 Kr', true)).toBe('Tilgjengelig')
+  })
+
+  it('the shipping row: «Gratis (KODE)», «Gratis» without a name', () => {
+    expect(freeShippingLabel('FRIFRAKT')).toBe('Gratis (FRIFRAKT)')
+    expect(freeShippingLabel('')).toBe('Gratis')
+  })
+
+  it('the banner: what it gives, until when, on what conditions', () => {
+    expect(promotionGivesText({ percentage: 25 })).toBe('25 % ekstra')
+    expect(promotionGivesText({ kind: 'free_shipping', percentage: 0 })).toBe('Gratis frakt')
+    expect(promotionUntilText('06.12')).toBe('t.o.m. 06.12')
+    expect(promotionConditions({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('ved kjøp av 2 varer for minst 699 Kr')
+  })
+
+  it('the product page with the brand\'s colour: «Rabatten din på 25 % er aktivert», «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «−25%»', () => {
+    expect(promotionActivatedText(25)).toBe('Rabatten din på 25 % er aktivert')
+    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
+    expect(promotionAppliesText({ minQuantity: null, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp over 699 Kr totalt')
+    expect(promotionAppliesText({})).toBeNull()
+    expect(percentOffText(25)).toBe('−25%')
+    expect(percentOffText(12.5)).toBe('−12,5%')
+  })
+})
+

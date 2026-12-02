@@ -33,6 +33,7 @@ import {
   VioProduct as VioProductEl,
   VioProductCarousel as VioProductCarouselEl,
   VioReel as VioReelEl,
+  VioPromotionBanner as VioPromotionBannerEl,
 } from '../ui/elements.js'
 // The wrappers need the classes themselves, so this entry defines all of them at once.
 import {
@@ -58,6 +59,14 @@ export const VioProduct = createComponent({
     onProductAdd: 'vio:product-add',
     onCtaClick: 'vio:cta-click',
   },
+})
+
+/** The brand's live promotion as a campaign header (`<vio-promotion-banner>`, ADR-0045). */
+export const VioPromotionBanner = createComponent({
+  react: React,
+  tagName: 'vio-promotion-banner',
+  elementClass: VioPromotionBannerEl,
+  events: {},
 })
 
 export const VioProductCarousel = createComponent({

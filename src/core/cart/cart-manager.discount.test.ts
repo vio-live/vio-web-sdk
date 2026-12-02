@@ -99,7 +99,8 @@ describe('CartManager.applyDiscountCode', () => {
     expect(gql.applyDiscount).toHaveBeenCalledWith('cart-1', 'GAVE', OPTS)
     // The lines are the server's again — asked together with the code the cart carries.
     expect(gql.getCart).toHaveBeenCalledTimes(1)
-    expect(gql.getCart).toHaveBeenCalledWith('cart-1', OPTS, { discountCode: true })
+    // A code may be a free-shipping one (ADR-0045): what takes the shipping off is asked with it.
+    expect(gql.getCart).toHaveBeenCalledWith('cart-1', OPTS, { discountCode: true, shippingDiscounts: true })
     expect(m.getCart(SPONSOR)?.discountCode).toBe('GAVE')
     expect(m.discountCodeForSponsor(SPONSOR)).toBe('GAVE')
     expect(stored()[String(SPONSOR)]?.discountCode).toBe('GAVE')
@@ -362,7 +363,8 @@ describe('the code the server cart carries', () => {
     m.updateFromBackendCart(SPONSOR, serverCart([JUMPER], { discount_code: 'GAVE' }))
     gql.getCart.mockResolvedValueOnce(serverCart([JUMPER], { discount_code: 'GAVE' }))
     await m.refreshFromServer(SPONSOR)
-    expect(gql.getCart).toHaveBeenCalledWith('cart-1', OPTS, { discountCode: true })
+    // A code may be a free-shipping one (ADR-0045): what takes the shipping off is asked with it.
+    expect(gql.getCart).toHaveBeenCalledWith('cart-1', OPTS, { discountCode: true, shippingDiscounts: true })
     expect(gql.applyDiscount).not.toHaveBeenCalled()
   })
 })

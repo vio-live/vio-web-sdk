@@ -222,7 +222,7 @@ describe('the cart\'s promotions on the wire (snake_case) → the cart state', (
       promotionHintsOf([
         { id: 'p', title: 'PARTY25', percentage: 25, items_missing: 1, amount_missing: null, potential_saving: 449.75, currency_code: 'NOK', ends_at: null },
       ]),
-    ).toEqual([{ id: 'p', title: 'PARTY25', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 449.75, currency: 'NOK' }])
+    ).toEqual([{ id: 'p', title: 'PARTY25', kind: 'percentage', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 449.75, currency: 'NOK' }])
   })
 
   it('an entry without id is left out, and a repeated one counted once; anything that is not a list is none', () => {

@@ -63,6 +63,19 @@ describe('<vio-product> with the brand\'s promotion', () => {
     expect(root.querySelector('.card')!.getAttribute('aria-label')).toContain('PARTY25 899,25 Kr')
   })
 
+  it('the badge in the brand\'s colours (bootstrap badge)', async () => {
+    withPromotions([{ ...PARTY25, badge: { background: '#ff3366', text: '#ffffff' } }])
+    const el = await card(DRESS)
+    expect(el.shadowRoot!.querySelector('.promo-badge')!.getAttribute('style')).toBe('background:#ff3366;color:#ffffff')
+  })
+
+  it('a free-shipping promotion: no badge, no price on the product', async () => {
+    withPromotions([{ ...PARTY25, kind: 'free_shipping', percentage: null }])
+    const el = await card(DRESS)
+    expect(el.shadowRoot!.querySelector('.promo-badge')).toBeNull()
+    expect(text(el.shadowRoot!.querySelector('.price'))).toBe('1 199 Kr')
+  })
+
   it('the shop\'s own «før-pris» above the price is the one struck through', async () => {
     withPromotions([PARTY25])
     const el = await card({ ...DRESS, 'compare-at-amount': '1499' })
@@ -183,6 +196,22 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
       return el
     }
 
+    it('«−25%» beside the struck price', async () => {
+      withPromotions([PARTY25])
+      const el = await openWith()
+      expect(text(el.shadowRoot!.querySelector('.price-row .promo-pct'))).toBe('−25%')
+    })
+
+    it('with the brand\'s badge colour: its block — «Rabatten din på 25 % er aktivert» and the conditions underlined — in place of the plain line', async () => {
+      withPromotions([{ ...PARTY25, badge: { background: '#ff3366', text: '#000000' } }])
+      const el = await openWith()
+      const block = el.shadowRoot!.querySelector<HTMLElement>('.promo-activated')!
+      expect(block.getAttribute('style')).toBe('background:#ff3366;color:#fff')
+      expect(text(block.querySelector('.promo-activated-title'))).toBe('Rabatten din på 25 % er aktivert')
+      expect(text(block.querySelector('.promo-applies u'))).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
+      expect(el.shadowRoot!.querySelector('.promo-condition')).toBeNull()
+    })
+
     it('one unit: badge and price stay, the conditions under the price', async () => {
       withPromotions([PARTY25])
       const el = await openWith()
@@ -296,3 +325,45 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
     expect(row.querySelector('.compare-at, .promo-badge')).toBeNull()
   })
 })
+
+describe('<vio-promotion-banner>', () => {
+  async function banner(attrs: Record<string, string> = { 'sponsor-id': String(SPONSOR) }): Promise<El> {
+    const el = await mount<El>('vio-promotion-banner')
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+    await settle(el)
+    return el
+  }
+
+  it('the title, «25 % ekstra», the last day (Oslo) and the conditions, in the badge colours', async () => {
+    withPromotions([{ ...PARTY25, endsAt: '2026-12-06T23:00:00Z', badge: { background: '#ff3366', text: '#ffffff' } }])
+    const el = await banner()
+    const row = el.shadowRoot!.querySelector<HTMLElement>('.banner')!
+    expect(text(row.querySelector('.title'))).toBe('PARTY25')
+    expect(text(row.querySelector('.gives'))).toBe('25 % ekstra')
+    expect(text(row.querySelector('.details'))).toBe('t.o.m. 06.12 · ved kjøp av 2 varer for minst 699 Kr')
+    expect(row.getAttribute('style')).toBe('background:#ff3366;color:#ffffff')
+  })
+
+  it('free shipping: «Gratis frakt»; no end, no date', async () => {
+    withPromotions([{ ...PARTY25, kind: 'free_shipping', percentage: null, endsAt: null, minQuantity: null, productIds: [] }])
+    const el = await banner()
+    expect(text(el.shadowRoot!.querySelector('.gives'))).toBe('Gratis frakt')
+    expect(text(el.shadowRoot!.querySelector('.details'))).toBe('ved kjøp for minst 699 Kr')
+  })
+
+  it('nothing live: nothing, and it takes no room; it goes when the promotion ends', async () => {
+    withPromotions([])
+    let el = await banner()
+    expect(el.shadowRoot!.querySelector('.banner')).toBeNull()
+    expect(el.hasAttribute('data-empty')).toBe(true)
+    unmountAll()
+
+    withPromotions([{ ...PARTY25, endsAt: new Date(NOW + 60_000).toISOString() }])
+    el = await banner()
+    expect(el.shadowRoot!.querySelector('.banner')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(61_000)
+    await settle(el)
+    expect(el.shadowRoot!.querySelector('.banner')).toBeNull()
+  })
+})
+

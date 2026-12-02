@@ -116,7 +116,13 @@ export interface SponsorCommerceBlock {
 export interface SponsorPromotion {
   id: string
   title: string
-  /** 1–90. */
+  /**
+   * What it gives (ADR-0045): a percentage off the products (`percentage`,
+   * the default) or free shipping for the brand's cart (`free_shipping`: no
+   * badge or price on the products; `percentage` is 0).
+   */
+  kind?: PromotionKind
+  /** 1–90 for `percentage`; 0 for `free_shipping`. */
   percentage: number
   startsAt: string
   /** When it ends; `null` for a discount without an end in the shop (open-ended). */
@@ -129,7 +135,21 @@ export interface SponsorPromotion {
   minSubtotal?: { amount: number; currency: string } | null
   /** ISO countries (upper case) the promotion is for; null/absent: every market; `[]`: none. */
   markets?: string[] | null
+  /** The products of this channel it is for; for `free_shipping` it may be empty (the whole cart). */
   productIds: number[]
+  /** `free_shipping`: above this shipping price it does not apply; null: any. */
+  maxShippingPrice?: { amount: number; currency: string } | null
+  /** The colours the brand gives its badge in its own web (checked CSS colours); null: the SDK's style. */
+  badge?: PromotionBadge | null
+}
+
+/** What a promotion gives: a percentage off, or free shipping (ADR-0045). */
+export type PromotionKind = 'percentage' | 'free_shipping'
+
+/** A promotion's badge colours, as CSS colours (`#rrggbb`, a colour name). */
+export interface PromotionBadge {
+  background: string
+  text: string
 }
 
 /**

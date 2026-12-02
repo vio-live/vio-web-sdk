@@ -18,6 +18,7 @@
  */
 
 import { withGatewayFeature } from './gateway-features.js'
+import { rememberChannelProducts } from '../channel-products.js'
 import { GraphQLClient } from 'graphql-request'
 import { getGlobalCountryCode, getGlobalCurrency, type ImageSize, type Product } from '../types.js'
 
@@ -301,6 +302,8 @@ class ChannelProduct {
   constructor(
     private readonly client: GraphQLClient,
     private readonly source?: ProductSource,
+    /** The channel's commerce key: what it loads is remembered under it (channel-products.ts). */
+    private readonly commerceKey?: string,
   ) {}
 
   /**
@@ -308,6 +311,12 @@ class ChannelProduct {
    * Returns an empty array if no ids are provided.
    */
   async getByIds(options: GetProductsByIdsOptions): Promise<Product[]> {
+    const products = await this.getByIdsNow(options)
+    if (this.commerceKey) rememberChannelProducts(this.commerceKey, products)
+    return products
+  }
+
+  private async getByIdsNow(options: GetProductsByIdsOptions): Promise<Product[]> {
     if (!options.product_ids || options.product_ids.length === 0) return []
 
     const variables = {
@@ -641,8 +650,8 @@ function firstOf(source: Promise<Product[] | null>, api: Promise<Product[]>): Pr
 class Channel {
   readonly product: ChannelProduct
 
-  constructor(client: GraphQLClient, source?: ProductSource) {
-    this.product = new ChannelProduct(client, source)
+  constructor(client: GraphQLClient, source?: ProductSource, commerceKey?: string) {
+    this.product = new ChannelProduct(client, source, commerceKey)
   }
 }
 
@@ -659,7 +668,7 @@ export class CommerceClient {
     this.raw = new GraphQLClient(options.endpoint, {
       headers: { Authorization: options.apiKey },
     })
-    this.channel = new Channel(this.raw, options.productSource)
+    this.channel = new Channel(this.raw, options.productSource, options.apiKey)
   }
 }
 

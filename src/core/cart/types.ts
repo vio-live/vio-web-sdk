@@ -202,6 +202,24 @@ export interface SponsorCartState {
    * lacks units (`itemsMissing`) or amount (`amountMissing`). Absent without any.
    */
   promotionHints?: CartPromotionHint[]
+  /**
+   * What takes the shipping off (ADR-0045): a free-shipping code
+   * (`source: 'CODE'`, with the code unless it is a campaign's) or the
+   * brand's free-shipping promotion (`PROMOTION`, with its title). Absent
+   * without any.
+   */
+  shippingDiscounts?: CartShippingDiscount[]
+}
+
+/** A discount on a cart's shipping (`shipping_discounts[]`). */
+export interface CartShippingDiscount {
+  source: 'CODE' | 'PROMOTION'
+  code?: string
+  promotionId?: string
+  title?: string
+  /** What it takes off the shipping, major units. */
+  amount: number
+  currency?: string
 }
 
 /** A promotion applied to a cart (`promotions[]` of GetCart / GetCheckout). */
@@ -220,6 +238,8 @@ export interface CartPromotion {
 export interface CartPromotionHint {
   id: string
   title: string
+  /** `percentage` (the default) or `free_shipping` (ADR-0045). */
+  kind: 'percentage' | 'free_shipping'
   percentage: number
   /** Units still to add (0: enough units). */
   itemsMissing: number

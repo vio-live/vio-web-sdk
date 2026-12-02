@@ -46,7 +46,8 @@ beforeEach(() => {
   vi.spyOn(manager, 'open').mockImplementation((...args: unknown[]) => {
     // As the manager works it out: the lines' discounts.
     const discount = (cart.items as Array<{ discount?: number }>).reduce((sum, i) => sum + (i.discount ?? 0), 0)
-    manager.state = { sponsorId: args[0], session: 1, currency: 'NOK', subtotal: 1798, ...(discount > 0 ? { discount } : {}) }
+    const subtotal = (cart.items as Array<{ unitPrice: number; quantity: number }>).reduce((sum, i) => sum + i.unitPrice * i.quantity, 0)
+    manager.state = { sponsorId: args[0], session: 1, currency: 'NOK', subtotal, ...(discount > 0 ? { discount } : {}) }
     manager.emit()
     return manager.state
   })
@@ -82,8 +83,8 @@ describe('the checkout with the brand\'s promotion', () => {
       { id: 'p', title: 'PARTY25', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 449.5, currency: 'NOK' },
     ] }
     const el = await open()
-    expect(text(el.shadowRoot!.querySelector('.order-summary .promo-pill'))).toBe('PARTY25 · Spar 449,50 Kr')
-    expect(text(el.shadowRoot!.querySelector('.order-summary .promo-lead'))).toBe('Legg til én vare til for å låse opp 25 % rabatt')
+    expect(text(el.shadowRoot!.querySelector('.order-summary .promo-pill'))).toBe('PARTY25 · Tilgjengelig')
+    expect(text(el.shadowRoot!.querySelector('.order-summary .promo-lead'))).toBe('Legg til én vare til for å låse opp 25 % rabatt.')
     expect(rows(el)).toEqual([])
   })
 
@@ -112,4 +113,22 @@ describe('the checkout with the brand\'s promotion', () => {
     await settle(el)
     expect(text(el.shadowRoot!.querySelector('.payment-error'))).toBe('Kampanjen gjelder bare for levering i Norge.')
   })
+
+  it('free shipping (ADR-0045): the shipping struck through, «Gratis (FRIFRAKT)», and the total without it', async () => {
+    cart = { sponsorId: SPONSOR, currency: 'NOK', items: [{ ...DRESS, discount: undefined, promotionId: undefined }], shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] }
+    const el = await open()
+    const rows = [...el.shadowRoot!.querySelectorAll<HTMLElement>('.order-summary .order-row')]
+    const frakt = rows.find((r) => text(r).startsWith('Frakt'))!
+    expect(text(frakt.querySelector('.shipping-before'))).toBe('49 Kr')
+    expect(text(frakt)).toContain('Gratis (FRIFRAKT)')
+    expect(text(rows.find((r) => r.classList.contains('total')))).toBe('Totalt1 199 Kr')
+  })
+
+  it('a line the promotion is on: its chip in the summary, one unit struck → with it', async () => {
+    const el = await open()
+    const line = el.shadowRoot!.querySelector('.order-summary .order-line')!
+    expect(text(line.querySelector('.promo-chip'))).toBe('PARTY25 −299,75 Kr')
+    expect(text(line.querySelector('.promo-net-price'))).toBe('899,25 Kr')
+  })
 })
+

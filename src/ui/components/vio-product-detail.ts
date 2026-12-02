@@ -19,7 +19,14 @@ import { resolveVippsCartPayment } from '../vipps-cart-payment.js'
 import { Vio } from '../../core/client.js'
 import { cartNetTotal, isGiftOnlyCart } from '../../core/cart/discount.js'
 import { discountReasonOfError } from '../../core/cart/discount-code.js'
-import { DISCOUNT_TEXT, discountPaymentText, promotionConditionText } from '../discount-texts.js'
+import {
+  DISCOUNT_TEXT,
+  discountPaymentText,
+  percentOffText,
+  promotionActivatedText,
+  promotionAppliesText,
+  promotionConditionText,
+} from '../discount-texts.js'
 import { promotionCartTotal, promotionConditionsMet, type PromotionCheck } from '../../core/promotions.js'
 import {
   cartCarriesCode,
@@ -920,6 +927,19 @@ export class VioProductDetail extends LitElement {
       color: var(--vio-color-text-tertiary, #999);
       text-decoration: line-through;
     }
+    /* «−25%» beside the struck price, in the price's colour. */
+    .promo-pct { font-size: 16px; font-weight: 700; color: inherit; }
+    /* The brand's block: its badge colour, white text, the conditions underlined. */
+    .promo-activated {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: var(--vio-radius-md, 4px);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .promo-activated p { margin: 0; }
+    .promo-activated-title { font-weight: 700; }
+    .promo-applies { margin-top: 2px; }
     /* The promotion's conditions, when buying the product as it is does not get it. */
     .promo-condition {
       margin: 4px 0 0;
@@ -3292,9 +3312,25 @@ export class VioProductDetail extends LitElement {
                     p.price.currency_code,
                   )}</span>`
                 : ''}
+              ${promo && showCompare ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(promo.promotion.percentage)}</span>` : ''}
               ${promo ? renderPromotionBadge(promo) : ''}
             </div>`)
-        if (condition) parts.push(html`<p class="promo-condition" part="promotion-condition">${condition}</p>`)
+        // With the brand's badge colour, its own block (as on its web): «Rabatten din på 25 % er
+        // aktivert» and the conditions underlined. Without it, the plain line when this purchase lacks them.
+        const badge = promo?.promotion.badge
+        if (promo && badge) {
+          const minSubtotal = promo.promotion.minSubtotal
+          const applies = promotionAppliesText({
+            minQuantity: promo.promotion.minQuantity,
+            minSubtotal: minSubtotal ? formatPrice(minSubtotal.amount, minSubtotal.currency) : null,
+          })
+          parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:#fff`}>
+              <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage)}</p>
+              ${applies ? html`<p class="promo-applies"><u>${applies}</u></p>` : ''}
+            </div>`)
+        } else if (condition) {
+          parts.push(html`<p class="promo-condition" part="promotion-condition">${condition}</p>`)
+        }
       }
     }
     return html`<div class="headline">

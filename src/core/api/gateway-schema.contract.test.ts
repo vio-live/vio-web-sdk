@@ -14,6 +14,9 @@
  * `TotalsDTO.promotion_discounts` — copied from the gateway's
  * `feature/promociones-marca` at `45c71dc`; plus `GetCheckoutDTO.duplicate_of`,
  * a field of the gateway's code its committed `schema.gql` does not list yet;
+ * and ADR-0045's free shipping — `shipping_discounts` / `ShippingDiscountDTO`,
+ * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — written from the
+ * ADR's contract before the gateway has it: compare when it lands;
  * refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
@@ -39,6 +42,7 @@ import {
   GET_CART_WITH_DISCOUNT_SOURCE_QUERY,
   GET_CHECKOUT_QUERY,
   GET_CHECKOUT_WITH_PROMOTIONS_QUERY,
+  GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY,
   GET_CART_WITH_PROMOTIONS_QUERY,
   cartQueryWith,
   UPDATE_CHECKOUT_MUTATION,
@@ -310,11 +314,19 @@ describe('the gateway schema, validated for real (graphql)', () => {
     }
   })
 
-  it('names the promotion features by the gateway\'s own names (what a refusal would quote)', () => {
-    for (const feature of ['cart_promotions', 'checkout_promotions'] as const) {
-      for (const token of featureTokens(feature)) {
-        if (/^[A-Z]/.test(token)) expect(schema, `type ${token} of ${feature}`).toMatch(new RegExp(`\\ntype ${token} \\{`))
-      }
+  it('free shipping (ADR-0045): GetCart and GetCheckout with what takes the shipping off', () => {
+    accepts(cartQueryWith({ promotions: true, shippingDiscounts: true }), { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, discountSource: true, promotions: true, shippingDiscounts: true }), { cartId: 'c' })
+    accepts(GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY, { checkoutId: 'CHK' })
+    const cart = cartQueryWith({ promotions: true, shippingDiscounts: true })
+    for (const field of ['shipping_discounts', 'kind', 'source', 'promotion_id']) expect(cart).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    expect(GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY).toMatch(/\n\s+shipping_discount\n/)
+  })
+
+  it('names the promotion features by the gateway\'s own field names (what a refusal would quote)', () => {
+    // Fields only: a type would also be named by another feature's refusal («… on type "PromotionHintDTO"»).
+    for (const feature of ['cart_promotions', 'checkout_promotions', 'cart_shipping_discounts', 'checkout_shipping_discounts'] as const) {
+      for (const token of featureTokens(feature)) expect(token, feature).toMatch(/^[a-z_]+$/)
     }
     expect(typeFields('PriceDataDTO').promotion_id).toBe('String')
     expect(typeFields('TotalsDTO').promotion_discounts).toBe('Float')

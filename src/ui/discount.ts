@@ -17,14 +17,17 @@ import { css, html } from 'lit'
 import { formatPrice } from '../core/types.js'
 import { isGiftLine, lineNetTotal } from '../core/cart/discount.js'
 import { lineBeforeTotal, lineSavings } from '../core/cart/savings.js'
-import type { CartPromotion, CartPromotionHint } from '../core/cart/types.js'
-import type { DiscountPart } from '../core/promotions.js'
+import type { CartPromotion, CartPromotionHint, CartShippingDiscount } from '../core/cart/types.js'
+import type { PromotionBadge } from '../core/types.js'
+import { shippingDiscountLabel, type DiscountPart } from '../core/promotions.js'
+import { lineDiscount, netUnitPrice } from '../core/cart/discount.js'
 import {
   DISCOUNT_TEXT,
   discountOnlyNote,
   discountRowLabel,
+  freeShippingLabel,
   promotionHintLead,
-  promotionPillText,
+  promotionPillStatus,
   promotionRowLabel,
 } from './discount-texts.js'
 
@@ -82,6 +85,7 @@ export interface DiscountCarrier {
   discountCode?: string
   discountSource?: string
   promotions?: ReadonlyArray<CartPromotion> | null
+  shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null
   items?: ReadonlyArray<{ discount?: number; promotionId?: string }> | null
 }
 
@@ -102,6 +106,8 @@ export function cartCarriesDiscount(cart: DiscountCarrier | null | undefined): b
   if (!cart) return false
   if (cartCarriesCode(cart)) return true
   if (Array.isArray(cart.promotions) && cart.promotions.length > 0) return true
+  // Free shipping (ADR-0045): the others would charge the shipping.
+  if (Array.isArray(cart.shippingDiscounts) && cart.shippingDiscounts.length > 0) return true
   return Array.isArray(cart.items) && cart.items.some((i) => Number(i?.discount) > 0)
 }
 
@@ -116,6 +122,7 @@ export function cartCarriesDiscount(cart: DiscountCarrier | null | undefined): b
 export function cartDiscountIsPromotion(cart: DiscountCarrier | null | undefined, brandHasPromotions = false): boolean {
   if (!cart || cartCarriesCode(cart)) return false
   if (Array.isArray(cart.promotions) && cart.promotions.length > 0) return true
+  if (Array.isArray(cart.shippingDiscounts) && cart.shippingDiscounts.some((d) => d?.source === 'PROMOTION')) return true
   const items = Array.isArray(cart.items) ? cart.items : []
   if (items.some((i) => !!i?.promotionId && Number(i?.discount) > 0)) return true
   return brandHasPromotions && items.some((i) => Number(i?.discount) > 0)
@@ -177,20 +184,83 @@ export function discountPartRow(part: DiscountPart, currency?: string): { label:
  * save («PARTY25 · Spar 300 Kr»), and the sentence of what to add
  * (`promotionHintLead`). Nothing for a hint that lacks nothing.
  */
-export function renderPromotionHint(hint: CartPromotionHint | null | undefined, fallbackCurrency?: string) {
+export function renderPromotionHint(
+  hint: CartPromotionHint | null | undefined,
+  fallbackCurrency?: string,
+  opts: {
+    /** The brand's badge colours for the pill (bootstrap `badge`), when it has them. */
+    badge?: PromotionBadge | null
+    /** A line of the cart already has this promotion: the pill says «Tilgjengelig», never «Spar X». */
+    onALine?: boolean
+    /** What goes under it (the suggested products). */
+    after?: unknown
+  } = {},
+) {
   if (!hint) return ''
   const currency = hint.currency || fallbackCurrency
   const lead = promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), currency))
   if (!lead) return ''
   const saving = hint.potentialSaving > 0 ? formatPrice(hint.potentialSaving, currency) : ''
+  const status = promotionPillStatus(hint.potentialSaving, saving, opts.onALine)
+  const style = opts.badge ? `background:${opts.badge.background};color:${opts.badge.text}` : ''
   return html`<div class="promo-hint" part="promotion-hint" role="status">
-    <span class="promo-pill" part="promotion-pill"
-      ><svg class="promo-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
+    <span class="promo-pill" part="promotion-pill" style=${style}
+      ><svg class="promo-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label=${DISCOUNT_TEXT.promotionLocked}
         ><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg
-      >${promotionPillText(hint.title, saving)}</span
+      >${hint.title} · ${status}</span
     >
     <p class="promo-lead" part="promotion-lead">${lead}</p>
+    ${opts.after ?? ''}
   </div>`
+}
+
+/**
+ * Under the name of a line the brand's promotion takes something off, as its
+ * own cart shows it: a chip with a tag, the promotion's title and what it
+ * saves on the line («PARTY25 −299,75 Kr»).
+ */
+export function renderPromotionChip(title: string | undefined, line: { unitPrice: number; quantity: number; discount?: number; currency?: string }, fallbackCurrency?: string) {
+  const saving = lineDiscount(line)
+  if (!(saving > 0)) return ''
+  return html`<span class="promo-chip" part="promotion-chip"
+    ><svg class="promo-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
+      ><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg
+    >${title ? `${title} ` : ''}−${formatPrice(saving, line.currency || fallbackCurrency)}</span
+  >`
+}
+
+/**
+ * The price of a line the brand's promotion is on: one unit's list price
+ * struck through, then what one unit costs with it, in the promotion's
+ * colour — as the brand's own cart shows it. The units are beside it.
+ */
+export function renderPromotionLinePrice(line: PricedLine, fallbackCurrency?: string) {
+  const currency = line.currency || fallbackCurrency
+  return html`<span class="list-price" part="line-list-price"><span class="vh">${DISCOUNT_TEXT.listPrice} </span><s>${formatPrice(line.unitPrice, currency)}</s></span>
+    <span class="net-price promo-net-price" part="line-net-price">${formatPrice(netUnitPrice(line), currency)}</span>`
+}
+
+/**
+ * The shipping row with what takes it off (ADR-0045): `null` without any;
+ * else the price before, when known (struck through), and what is paid —
+ * «Gratis (FRIFRAKT)» when nothing is, the price less the discount when it
+ * is only part of it. `after`: the shipping that is paid (0 when free).
+ */
+export function shippingDiscountView(
+  shipping: number | null,
+  discounts: ReadonlyArray<CartShippingDiscount> | null | undefined,
+  currency?: string,
+): { before?: string; value: string; after: number } | null {
+  const list = Array.isArray(discounts) ? discounts : []
+  const off = Math.round(list.reduce((sum, d) => sum + (Number(d?.amount) || 0), 0) * 100) / 100
+  if (!(off > 0)) return null
+  const names = [...new Set(list.map((d) => shippingDiscountLabel(d)).filter(Boolean))]
+  const name = names.length === 1 ? names[0] : ''
+  if (shipping !== null && shipping - off > 0.004) {
+    const after = Math.round((shipping - off) * 100) / 100
+    return { before: formatPrice(shipping, currency), value: formatPrice(after, currency), after }
+  }
+  return { ...(shipping !== null && shipping > 0 ? { before: formatPrice(shipping, currency) } : {}), value: freeShippingLabel(name), after: 0 }
 }
 
 /** Styles of the promotion's hint (pill and sentence); add to the component's own. */
@@ -215,6 +285,23 @@ export const promotionHintStyles = css`
     line-height: 1.3;
   }
   .promo-lock { width: 13px; height: 13px; flex: 0 0 auto; }
+  .promo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 2px 0 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--vio-promo-chip-bg, var(--vio-color-surface-muted, #f2f2f2));
+    color: var(--vio-promo-chip-color, var(--vio-color-text, #0a0a0a));
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .promo-tag { width: 12px; height: 12px; flex: 0 0 auto; }
+  /* What one unit costs with the promotion: the brand's red. */
+  .promo-net-price { color: var(--vio-promo-price-color, var(--vio-color-accent, #c14a3b)); }
+  .shipping-before { margin-right: 6px; color: var(--vio-color-text-tertiary, #999); }
   .promo-lead {
     margin: 0;
     font-size: 13px;

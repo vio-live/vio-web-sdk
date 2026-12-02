@@ -818,7 +818,8 @@ export class CheckoutManager extends EventTarget {
       .join('|')
     const applied = (cart?.promotions ?? []).map((p) => `${p.id}:${p.saving}`).join(',')
     const hints = (cart?.promotionHints ?? []).map((h) => `${h.id}:${h.itemsMissing}:${h.amountMissing}:${h.potentialSaving}`).join(',')
-    return applied || hints ? `${lines}#${applied}#${hints}` : lines
+    const shipping = (cart?.shippingDiscounts ?? []).map((d) => `${d.source}:${d.code ?? d.promotionId ?? ''}:${d.amount}`).join(',')
+    return applied || hints || shipping ? `${lines}#${applied}#${hints}#${shipping}` : lines
   }
 
   /** What the discount code of the sponsor's cart takes off its lines; 0 without one. */

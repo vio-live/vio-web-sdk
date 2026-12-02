@@ -254,6 +254,11 @@ type CartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 """
@@ -681,6 +686,11 @@ type CreateCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type CreateCheckoutDTO {
@@ -761,6 +771,11 @@ type CreateCheckoutDTO {
   Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type CreateItemToCartDTO {
@@ -803,6 +818,11 @@ type CreateItemToCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 input DataUpdateShippingsBySupplier {
@@ -1089,6 +1109,11 @@ type GetCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type GetCategoryDTO {
@@ -1205,6 +1230,11 @@ type GetCheckoutDTO {
   Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type GetDiscountByIdDTO {
@@ -2761,6 +2791,11 @@ type RemoveItemToCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type RemoveProductsCacheArgsDTO {
@@ -2943,6 +2978,9 @@ type TotalsDTO {
 
   """The part of discounts that comes from the brand promotions."""
   promotion_discounts: Float
+
+  """The part of discounts that takes the shipping off; total already subtracts it."""
+  shipping_discount: Float
 }
 
 type UpdateCartDTO {
@@ -2985,6 +3023,11 @@ type UpdateCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateCheckoutDTO {
@@ -3065,6 +3108,11 @@ type UpdateCheckoutDTO {
   Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateDiscountDTO {
@@ -3136,6 +3184,11 @@ type UpdateItemToCartDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateShippingsBySupplierDTO {
@@ -3178,6 +3231,11 @@ type UpdateShippingsBySupplierDTO {
   Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
   """
   promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type Variant {
@@ -3315,4 +3373,26 @@ type PromotionHintDTO {
 
   """Title of the promotion, as the brand named it."""
   title: String!
+
+  """percentage (default) or free_shipping."""
+  kind: String
+}
+type ShippingDiscountDTO {
+  """Amount taken off the shipping, major units."""
+  amount: Float!
+
+  """A free-shipping code, when source is CODE (null for a campaign's)."""
+  code: String
+
+  """Currency code of amount (ISO 4217)."""
+  currency_code: String
+
+  """The promotion, when source is PROMOTION."""
+  promotion_id: String
+
+  """CODE or PROMOTION."""
+  source: String!
+
+  """The promotion's title, when source is PROMOTION."""
+  title: String
 }

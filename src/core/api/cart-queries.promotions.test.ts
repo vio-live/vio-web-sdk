@@ -12,6 +12,7 @@ import {
   GET_CART_WITH_PROMOTIONS_QUERY,
   GET_CHECKOUT_QUERY,
   GET_CHECKOUT_WITH_PROMOTIONS_QUERY,
+  GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY,
   cartQueryWith,
   getCart,
   getCheckout,
@@ -115,10 +116,11 @@ describe('GetCart and the brand\'s promotions', () => {
 })
 
 describe('GetCheckout and the brand\'s promotions (the receipt)', () => {
-  it('asks the promotions it was paid with, and what they took off', async () => {
+  it('asks the promotions it was paid with, and what they and its shipping discount took off', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response({ data: { Checkout: { GetCheckout: { id: 'CHK' } } } }))
     await expect(getCheckout('CHK', OPTS)).resolves.toEqual({ id: 'CHK' })
-    expect(sent(fetchMock).query).toBe(GET_CHECKOUT_WITH_PROMOTIONS_QUERY)
+    expect(sent(fetchMock).query).toBe(GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY)
+    for (const field of ['shipping_discounts {', 'shipping_discount\n']) expect(sent(fetchMock).query).toContain(field)
     for (const field of ['promotions {', 'promotion_discounts', 'promotion_id']) expect(sent(fetchMock).query).toContain(field)
   })
 
@@ -136,3 +138,36 @@ describe('GetCheckout and the brand\'s promotions (the receipt)', () => {
     expect(gatewayHas('cart_promotions')).toBe(true)
   })
 })
+
+describe('GetCart and what takes the shipping off (ADR-0045)', () => {
+  it('asked with a code or a promotion in play: shipping_discounts, and each hint\'s kind', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response({ data: { Cart: { GetCart: CART } } }))
+    await getCart('cart-1', OPTS, { promotions: true, shippingDiscounts: true })
+    expect(sent(fetchMock).query).toBe(cartQueryWith({ promotions: true, shippingDiscounts: true }))
+    expect(sent(fetchMock).query).toContain('shipping_discounts {')
+    expect(sent(fetchMock).query).toMatch(/promotion_hints \{[^}]*\n\s+kind\n/)
+  })
+
+  it('a gateway with the promotions but not free shipping refuses `kind` on PromotionHintDTO: only free shipping goes, the promotions stay', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(refusal('kind', 'PromotionHintDTO'))
+      .mockImplementation(async () => response({ data: { Cart: { GetCart: CART } } }))
+    await getCart('cart-1', OPTS, { promotions: true, shippingDiscounts: true })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sent(fetchMock, 1).query).toBe(GET_CART_WITH_PROMOTIONS_QUERY)
+    expect(gatewayHas('cart_shipping_discounts')).toBe(false)
+    expect(gatewayHas('cart_promotions')).toBe(true)
+  })
+
+  it('GetCheckout: refused for shipping_discount, the promotions stay', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(refusal('shipping_discount', 'TotalsDTO'))
+      .mockImplementation(async () => response({ data: { Checkout: { GetCheckout: { id: 'CHK' } } } }))
+    await getCheckout('CHK', OPTS)
+    expect(sent(fetchMock, 1).query).toBe(GET_CHECKOUT_WITH_PROMOTIONS_QUERY)
+    expect(gatewayHas('checkout_promotions')).toBe(true)
+  })
+})
+

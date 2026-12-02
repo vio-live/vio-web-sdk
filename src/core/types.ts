@@ -115,6 +115,11 @@ export interface SponsorCommerceBlock {
    * switched on per brand in Vio; `null` / absent is off — prices as always.
    * Read through `priceDisplayOf` (core/price-display.ts).
    */
+  /**
+   * The campaign shows the brand's live promotion as a header (ADR-0047): a
+   * `<vio-promotion-banner>` first in the page's `[data-vio-campaign]`.
+   */
+  promotionBanner?: boolean
   priceDisplay?: {
     enabled: boolean
     originalLabel?: string | null

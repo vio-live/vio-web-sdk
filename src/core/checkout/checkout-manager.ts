@@ -805,11 +805,20 @@ export class CheckoutManager extends EventTarget {
     }
   }
 
-  /** The open checkout's lines as a signature, to tell a real change from an echo. */
+  /**
+   * The open checkout's lines as a signature, to tell a real change from an
+   * echo — the brand's promotions included (applied, and what the cart is
+   * close to): the summary says them, and they can change without a line
+   * changing (the cart read again).
+   */
   private cartSignature(sponsorId: number): string {
-    return (this.cartManager.getCart(sponsorId)?.items ?? [])
-      .map((i) => `${i.productId}:${i.variantId ?? ''}:${i.quantity}:${i.unitPrice}${i.discount ? `:-${i.discount}` : ''}`)
+    const cart = this.cartManager.getCart(sponsorId)
+    const lines = (cart?.items ?? [])
+      .map((i) => `${i.productId}:${i.variantId ?? ''}:${i.quantity}:${i.unitPrice}${i.discount ? `:-${i.discount}` : ''}${i.promotionId ? `:p${i.promotionId}` : ''}`)
       .join('|')
+    const applied = (cart?.promotions ?? []).map((p) => `${p.id}:${p.saving}`).join(',')
+    const hints = (cart?.promotionHints ?? []).map((h) => `${h.id}:${h.itemsMissing}:${h.amountMissing}:${h.potentialSaving}`).join(',')
+    return applied || hints ? `${lines}#${applied}#${hints}` : lines
   }
 
   /** What the discount code of the sponsor's cart takes off its lines; 0 without one. */

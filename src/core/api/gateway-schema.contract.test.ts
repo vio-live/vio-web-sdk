@@ -8,8 +8,13 @@
  * from #30 at `133bd2a`, plus the discount-by-campaign contract: `campaign_id`
  * on ApplyDiscount, `code` optional on both discount mutations, and
  * `discount_source` on the carts and checkouts; and `Image.sizes` with its
- * `ImageSizes` type, vio-live/graphql#49; refresh it when the gateway
- * changes). A name that
+ * `ImageSizes` type, vio-live/graphql#49; and the brand's promotions of
+ * ADR-0044 — `promotions` / `promotion_hints` on the carts and checkouts,
+ * `AppliedPromotionDTO`, `PromotionHintDTO`, `PriceDataDTO.promotion_id`,
+ * `TotalsDTO.promotion_discounts` — copied from the gateway's
+ * `feature/promociones-marca` at `45c71dc`; plus `GetCheckoutDTO.duplicate_of`,
+ * a field of the gateway's code its committed `schema.gql` does not list yet;
+ * refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
  */
@@ -33,6 +38,9 @@ import {
   GET_CART_WITH_DISCOUNT_CODE_QUERY,
   GET_CART_WITH_DISCOUNT_SOURCE_QUERY,
   GET_CHECKOUT_QUERY,
+  GET_CHECKOUT_WITH_PROMOTIONS_QUERY,
+  GET_CART_WITH_PROMOTIONS_QUERY,
+  cartQueryWith,
   UPDATE_CHECKOUT_MUTATION,
   UPDATE_CHECKOUT_WITH_ATTRIBUTION_MUTATION,
   UPDATE_ITEM_MUTATION,
@@ -282,6 +290,38 @@ describe('the gateway schema, validated for real (graphql)', () => {
     accepts(GET_CART_WITH_DISCOUNT_SOURCE_QUERY, { cartId: 'c' })
     accepts(GET_CART_WITH_DISCOUNT_CODE_QUERY, { cartId: 'c' })
     accepts(GET_CART_QUERY, { cartId: 'c' })
+  })
+
+  it('GetCart with the brand\'s promotions (applied, close, per line), alone and with the discount fields', () => {
+    accepts(GET_CART_WITH_PROMOTIONS_QUERY, { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, discountSource: true, promotions: true }), { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, promotions: true }), { cartId: 'c' })
+    for (const field of ['promotions', 'promotion_hints', 'promotion_id', 'items_missing', 'amount_missing', 'potential_saving', 'saving']) {
+      expect(GET_CART_WITH_PROMOTIONS_QUERY).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    }
+  })
+
+  it('GetCheckout with the promotions it was paid with — and the query a gateway without them gets', () => {
+    accepts(GET_CHECKOUT_WITH_PROMOTIONS_QUERY, { checkoutId: 'CHK' })
+    accepts(GET_CHECKOUT_QUERY, { checkoutId: 'CHK' })
+    expect(GET_CHECKOUT_QUERY).not.toMatch(/promotion/)
+    for (const field of ['promotions', 'promotion_discounts', 'promotion_id']) {
+      expect(GET_CHECKOUT_WITH_PROMOTIONS_QUERY).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    }
+  })
+
+  it('names the promotion features by the gateway\'s own names (what a refusal would quote)', () => {
+    for (const feature of ['cart_promotions', 'checkout_promotions'] as const) {
+      for (const token of featureTokens(feature)) {
+        if (/^[A-Z]/.test(token)) expect(schema, `type ${token} of ${feature}`).toMatch(new RegExp(`\\ntype ${token} \\{`))
+      }
+    }
+    expect(typeFields('PriceDataDTO').promotion_id).toBe('String')
+    expect(typeFields('TotalsDTO').promotion_discounts).toBe('Float')
+    for (const dto of ['GetCartDTO', 'CartDTO', 'GetCheckoutDTO']) {
+      expect(typeFields(dto).promotions, dto).toBe('[AppliedPromotionDTO!]')
+      expect(typeFields(dto).promotion_hints, dto).toBe('[PromotionHintDTO!]')
+    }
   })
 
   it('GetProductsByIds with the size variants of every image (Image.sizes) — and the query a gateway without them gets', () => {

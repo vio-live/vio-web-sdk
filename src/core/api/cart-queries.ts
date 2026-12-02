@@ -297,12 +297,25 @@ export const UPDATE_ITEM_MUTATION = updateItemMutation(false)
 export const UPDATE_ITEM_WITH_ORIGIN_MUTATION = updateItemMutation(true)
 
 /**
+ * The brand's automatic promotions on a cart or checkout (ADR-0044): those
+ * applied (`promotions`) and, for a cart, those it is close to
+ * (`promotion_hints`), at `indent`.
+ */
+const promotionsSelection = (indent: string, withHints: boolean): string =>
+  `\n${indent}promotions {\n${indent}  id\n${indent}  title\n${indent}  percentage\n${indent}  saving\n${indent}  currency_code\n${indent}  ends_at\n${indent}}` +
+  (withHints
+    ? `\n${indent}promotion_hints {\n${indent}  id\n${indent}  title\n${indent}  percentage\n${indent}  items_missing\n${indent}  amount_missing\n${indent}  potential_saving\n${indent}  currency_code\n${indent}  ends_at\n${indent}}`
+    : '')
+
+/**
  * With `discount_code` — the discount code the cart carries (gateway-features
  * `cart_discount_code`) — and `discount_source` — `CAMPAIGN` for a
  * campaign's code, whose text Commerce does not send (`cart_discount_source`)
- * — or without them, as before discounts.
+ * — or without them, as before discounts. `withPromotions`: also the brand's
+ * promotions — applied, close, and which one each line's discount comes from
+ * (`cart_promotions`).
  */
-const getCartQuery = (withDiscountCode: boolean, withDiscountSource = false) => `
+const getCartQuery = (withDiscountCode: boolean, withDiscountSource = false, withPromotions = false) => `
 query GetCart($cartId: String!) {
   Cart {
     GetCart(cart_id: $cartId) {
@@ -338,7 +351,7 @@ query GetCart($cartId: String!) {
           compare_at_incl_taxes
           amount_incl_taxes
           tax_amount
-          tax_rate
+          tax_rate${withPromotions ? '\n          promotion_id' : ''}
         }
         shipping {
           id
@@ -369,7 +382,7 @@ query GetCart($cartId: String!) {
       subtotal
       shipping
       currency
-      available_shipping_countries${withDiscountCode ? '\n      discount_code' : ''}${withDiscountSource ? '\n      discount_source' : ''}
+      available_shipping_countries${withDiscountCode ? '\n      discount_code' : ''}${withDiscountSource ? '\n      discount_source' : ''}${withPromotions ? promotionsSelection('      ', true) : ''}
     }
   }
 }
@@ -379,6 +392,13 @@ export const GET_CART_QUERY = getCartQuery(false)
 export const GET_CART_WITH_DISCOUNT_CODE_QUERY = getCartQuery(true)
 /** `GetCart` that also asks which discount the cart carries, and whose — only sent for a cart with a code in play. */
 export const GET_CART_WITH_DISCOUNT_SOURCE_QUERY = getCartQuery(true, true)
+/** `GetCart` that also asks the brand's promotions (applied, close, per line) — only sent for a cart whose brand has some. */
+export const GET_CART_WITH_PROMOTIONS_QUERY = getCartQuery(false, false, true)
+
+/** The `GetCart` document for what is asked of it (the exported constants are three of these). */
+export function cartQueryWith(fields: { discountCode?: boolean; discountSource?: boolean; promotions?: boolean }): string {
+  return getCartQuery(!!fields.discountCode, !!fields.discountSource, !!fields.promotions)
+}
 
 export const GET_LINE_ITEMS_BY_SUPPLIER_QUERY = `
 query GetLineItemsBySupplier($cartId: String!) {
@@ -797,7 +817,13 @@ export const UPDATE_CHECKOUT_MUTATION = updateCheckoutMutation(false)
 /** `UpdateCheckout` with the checkout's `attribution` (`CheckoutAttributionInput`). */
 export const UPDATE_CHECKOUT_WITH_ATTRIBUTION_MUTATION = updateCheckoutMutation(true)
 
-export const GET_CHECKOUT_QUERY = `
+/**
+ * `GetCheckout` — the checkout a receipt is read from. `withPromotions`: also
+ * the brand's promotions it was paid with (`promotions`,
+ * `totals.promotion_discounts`, `price.promotion_id` on its lines —
+ * gateway-features `checkout_promotions`).
+ */
+const getCheckoutQuery = (withPromotions: boolean) => `
 query GetCheckout($checkoutId: String!) {
   Checkout {
     GetCheckout(checkout_id: $checkoutId) {
@@ -884,7 +910,7 @@ query GetCheckout($checkoutId: String!) {
             compare_at_incl_taxes
             amount_incl_taxes
             tax_amount
-            tax_rate
+            tax_rate${withPromotions ? '\n            promotion_id' : ''}
           }
           shipping {
             id
@@ -924,12 +950,16 @@ query GetCheckout($checkoutId: String!) {
         total
         taxes
         tax_rate
-        discounts
-      }
+        discounts${withPromotions ? '\n        promotion_discounts' : ''}
+      }${withPromotions ? promotionsSelection('      ', false) : ''}
     }
   }
 }
-`;
+`
+export const GET_CHECKOUT_QUERY = getCheckoutQuery(false)
+/** `GetCheckout` with the brand's promotions the checkout carries. */
+export const GET_CHECKOUT_WITH_PROMOTIONS_QUERY = getCheckoutQuery(true)
+
 
 export const GET_AVAILABLE_PAYMENT_METHODS_QUERY = `
 query Config {
@@ -1282,22 +1312,27 @@ export async function updateItem(
  * campaign's code) — asked only for a cart with a code in play, so a page
  * without discounts sends exactly the query it always did; a gateway that
  * predates a field gets the query without it, once per page load — see
- * gateway-features.
+ * gateway-features. With `extra.promotions` (a cart whose brand has live
+ * promotions, ADR-0044) it also asks which promotions the cart got, which it
+ * is close to and which one each line's discount comes from — or not, for a
+ * gateway that predates them (`cart_promotions`).
  */
 export async function getCart(
   cartId: string,
   options?: CartQueryOptions,
-  extra: { discountCode?: boolean } = {},
+  extra: { discountCode?: boolean; promotions?: boolean } = {},
 ): Promise<any> {
-  const json = extra.discountCode
-    ? await withGatewayFeature('cart_discount_source', (withSource) =>
-        withSource
-          ? executeCartGraphQL(GET_CART_WITH_DISCOUNT_SOURCE_QUERY, { cartId }, options)
-          : withGatewayFeature('cart_discount_code', (supported) =>
-              executeCartGraphQL(supported ? GET_CART_WITH_DISCOUNT_CODE_QUERY : GET_CART_QUERY, { cartId }, options),
-            ),
-      )
-    : await executeCartGraphQL(GET_CART_QUERY, { cartId }, options)
+  const read = (promotions: boolean) =>
+    extra.discountCode
+      ? withGatewayFeature('cart_discount_source', (discountSource) =>
+          discountSource
+            ? executeCartGraphQL(cartQueryWith({ discountCode: true, discountSource: true, promotions }), { cartId }, options)
+            : withGatewayFeature('cart_discount_code', (discountCode) =>
+                executeCartGraphQL(cartQueryWith({ discountCode, promotions }), { cartId }, options),
+              ),
+        )
+      : executeCartGraphQL(cartQueryWith({ promotions }), { cartId }, options)
+  const json = extra.promotions ? await withGatewayFeature('cart_promotions', read) : await read(false)
   return json?.data?.Cart?.GetCart
 }
 
@@ -1532,8 +1567,15 @@ export async function updateCheckout(
   return json?.data?.Checkout?.UpdateCheckout
 }
 
+/**
+ * `GetCheckout`, with the brand's promotions it carries (ADR-0044) — or
+ * without them, once per page load, for a gateway that predates them
+ * (`checkout_promotions`).
+ */
 export async function getCheckout(checkoutId: string, options?: CartQueryOptions): Promise<any> {
-  const json = await executeCartGraphQL(GET_CHECKOUT_QUERY, { checkoutId }, options)
+  const json = await withGatewayFeature('checkout_promotions', (supported) =>
+    executeCartGraphQL(supported ? GET_CHECKOUT_WITH_PROMOTIONS_QUERY : GET_CHECKOUT_QUERY, { checkoutId }, options),
+  )
   return json?.data?.Checkout?.GetCheckout
 }
 

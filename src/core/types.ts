@@ -96,6 +96,37 @@ export interface SponsorCommerceBlock {
    * codes (`sponsorTakesDiscounts`).
    */
   discountMethods?: string[]
+  /**
+   * The brand's own automatic promotions that are live in its shop (ADR-0044):
+   * Commerce applies them in the cart by itself, no code typed. Only those
+   * Commerce can apply, and only for a brand one of whose ways to pay takes
+   * discounts. Absent from a Commerce that predates them. Read through
+   * `sponsorPromotionsOf` (core/promotions.ts), which drops what is malformed.
+   */
+  promotions?: SponsorPromotion[]
+}
+
+/**
+ * One automatic promotion of a brand, as the bootstrap sends it
+ * (`commerce.promotions`): its title (what the brand calls it — «PARTY25»),
+ * the percentage it takes off each unit, when it is live (`[startsAt,
+ * endsAt)`, ISO instants) and the conditions Commerce checks in the cart.
+ * `productIds` are the products of this channel it applies to.
+ */
+export interface SponsorPromotion {
+  id: string
+  title: string
+  /** 1–90. */
+  percentage: number
+  startsAt: string
+  endsAt: string
+  /** Units of the qualifying products the cart must hold; null/absent: no minimum. */
+  minQuantity?: number | null
+  /** What those lines must add up to (major units, list prices), in that currency; null: no minimum. */
+  minSubtotal?: { amount: number; currency: string } | null
+  /** ISO countries (upper case) the promotion is for; null/absent: every market. */
+  markets?: string[] | null
+  productIds: number[]
 }
 
 /**

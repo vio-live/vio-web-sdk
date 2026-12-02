@@ -99,8 +99,11 @@ import type {
   ManifestLocation,
   ManifestResult,
   Sponsor,
+  SponsorPromotion,
   SurfacePrivacyMode,
 } from './types.js'
+import { getGlobalCountryCode } from './types.js'
+import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -354,6 +357,7 @@ class VioFacade {
         campaignDiscount: (sponsorId) => this.campaignDiscountOf(created, sponsorId),
         campaignDiscountNow: (sponsorId, campaignId) => this.campaignDiscountNowOf(created, sponsorId, campaignId),
         discountAllowed: (sponsorId, channelId) => this.discountAllowedOf(created, sponsorId, channelId),
+        promotionsFor: (sponsorId, channelId) => this.promotionsOf(created, sponsorId, channelId),
       })
       // Only the current connection's events reach the page's listeners.
       for (const type of ['change', 'error']) {
@@ -415,6 +419,22 @@ class VioFacade {
       if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
       const block = this.sponsorCommerce(sponsorId, channelId ? { channelId, retired: true } : {})
       return sponsorTakesDiscounts(block?.commerce)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * The brand's automatic promotions on a sponsor's selling block — the
+   * cart's channel's, else the one of the page's campaign (ADR-0044).
+   * `undefined` — not yet — before the bootstrap, or for a manager of
+   * another connection.
+   */
+  private promotionsOf(manager: CartManager, sponsorId: number, channelId?: string): SponsorPromotion[] | undefined {
+    try {
+      if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
+      const block = this.sponsorCommerce(sponsorId, channelId ? { channelId, retired: true } : {})
+      return sponsorPromotionsOf(block?.commerce?.promotions)
     } catch {
       return undefined
     }
@@ -815,6 +835,52 @@ class VioFacade {
       return sponsorCommerceIn(this.cachedBootstrap, id, { campaignId }) ?? null
     } catch {
       return null
+    }
+  }
+
+  /**
+   * The brand's automatic promotion a product shows now (ADR-0044): of the
+   * sponsor's selling block — chosen as `sponsorCommerce` chooses it (`ctx`:
+   * the campaign in context, or the cart's channel) — the live one
+   * (`[startsAt, endsAt)` by this browser's clock) whose products include
+   * `productId`, for the page's market (`markets`) and, when given, the
+   * product's currency; the largest percentage when there are several.
+   * `null` before the bootstrap or when none. What the cards and the product
+   * page draw their badge and promotion price from — a host drawing its own
+   * cards asks the same, and works the price out with `promotionUnitPrice`.
+   * Never throws.
+   */
+  livePromotion(
+    sponsorId: number | string | null | undefined,
+    productId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { currency?: string; now?: number } = {},
+  ): SponsorPromotion | null {
+    try {
+      const block = this.sponsorCommerce(sponsorId, ctx)
+      const promotions = sponsorPromotionsOf(block?.commerce?.promotions)
+      if (promotions.length === 0) return null
+      return livePromotionFor(promotions, productId, {
+        now: ctx.now,
+        country: getGlobalCountryCode(),
+        currency: ctx.currency,
+      })
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The promotions of a sponsor's selling block as the bootstrap lists them
+   * (checked — see `sponsorPromotionsOf`), live or not; `[]` without any.
+   */
+  sponsorPromotions(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): SponsorPromotion[] {
+    try {
+      return sponsorPromotionsOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.promotions)
+    } catch {
+      return []
     }
   }
 

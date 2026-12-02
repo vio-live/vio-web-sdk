@@ -104,6 +104,21 @@ describe('discountReasonOfError — a payment Commerce would not start', () => {
     )
   })
 
+  it('the brand\'s promotion (ADR-0044): changed at the payment, or not for the way chosen — by code (Vipps) or in the text (the others)', () => {
+    expect(discountReasonOfError(gatewayError([{ message: 'The promotion changed; check the cart again', extensions: { code: 'PROMOTION_CHANGED' } }]))).toBe(
+      'PROMOTION_CHANGED',
+    )
+    expect(
+      discountReasonOfError(gatewayError([{ message: 'Payment Vipps not initialize: x', extensions: { code: 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED' } }])),
+    ).toBe('PROMOTION_PAYMENT_METHOD_UNSUPPORTED')
+    expect(discountReasonOfError('Payment Klarna not initialize: the promotion takes Vipps only [PROMOTION_PAYMENT_METHOD_UNSUPPORTED]')).toBe(
+      'PROMOTION_PAYMENT_METHOD_UNSUPPORTED',
+    )
+    expect(DISCOUNT_PAYMENT_REASONS).toEqual(expect.arrayContaining(['PROMOTION_CHANGED', 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED']))
+    // Not taken for the code's own word, nor the other way round.
+    expect(discountReasonOf('DISCOUNT_PAYMENT_METHOD_UNSUPPORTED')).toBe('DISCOUNT_PAYMENT_METHOD_UNSUPPORTED')
+  })
+
   it('a code that is not about the discount, and anything that is no error: none', () => {
     expect(discountReasonOfError(gatewayError([{ message: 'Payment Vipps not initialize: 503', extensions: { code: 'INTERNAL_SERVER_ERROR' } }]))).toBeUndefined()
     for (const other of [null, undefined, 42, {}, new Error('offline'), { graphql: { errors: null } }, { graphql: { errors: [null] } }]) {

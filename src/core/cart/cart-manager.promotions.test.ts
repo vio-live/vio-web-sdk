@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+/**
+ * The brand's promotions in the cart state (ADR-0044): what GetCart says of
+ * them — applied (`promotions`), close (`promotion_hints`), per line
+ * (`price.promotion_id`) — becomes the sponsor's cart; an answer that does not
+ * name them (a mutation's, or an older Commerce: null) says nothing about
+ * them. A cart whose brand has live promotions asks for them, also after
+ * every change of its lines.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const gql = vi.hoisted(() => ({
+  getCartGraphQLOptions: vi.fn(async () => ({ sponsorResolved: true })),
+  createCart: vi.fn(async () => ({ cart_id: 'cart-1', line_items: [] })),
+  addItem: vi.fn(),
+  updateItem: vi.fn(),
+  deleteItem: vi.fn(),
+  getCart: vi.fn(),
+}))
+
+vi.mock('../api/cart-queries.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...gql,
+}))
+
+import { CartManager } from './cart-manager.js'
+import { ensureLocalStorage } from './storage.testutil.js'
+import type { Product, SponsorPromotion } from '../types.js'
+
+const SPONSOR = 1323
+
+const PARTY25: SponsorPromotion = {
+  id: '1641234567890',
+  title: 'PARTY25',
+  percentage: 25,
+  startsAt: '2026-12-01T23:00:00Z',
+  endsAt: '2099-12-07T01:00:00Z',
+  minQuantity: 2,
+  minSubtotal: { amount: 699, currency: 'NOK' },
+  markets: ['NO'],
+  productIds: [422163, 422164],
+}
+
+const line = (id: string, productId: number, price: Record<string, unknown>, quantity = 1) => ({
+  id,
+  product_id: productId,
+  title: `Dress ${productId}`,
+  quantity,
+  price: { amount: 959.2, amount_incl_taxes: 1199, currency_code: 'NOK', ...price },
+})
+
+const PRODUCT = (id: number) =>
+  ({ id, title: `Dress ${id}`, brand: 'Villoid', price: { amount: 959.2, amount_incl_taxes: 1199, currency_code: 'NOK' }, images: [], variants: [], options: [] }) as unknown as Product
+
+const APPLIED = [{ id: '1641234567890', title: 'PARTY25', percentage: 25, saving: 599.5, currency_code: 'NOK', ends_at: '2099-12-07T01:00:00Z' }]
+const HINT = [{ id: '1641234567890', title: 'PARTY25', percentage: 25, items_missing: 1, amount_missing: 0, potential_saving: 599.5, currency_code: 'NOK', ends_at: null }]
+
+/** A cart manager whose sponsor already has a backend cart with one line. */
+function managerWithCart(hooks: ConstructorParameters<typeof CartManager>[1] = {}) {
+  const m = new CartManager('', hooks)
+  // Seed a cart as a page reload would find it.
+  ;(m as unknown as { cartsBySponsor: Map<number, unknown> }).cartsBySponsor.set(SPONSOR, {
+    sponsorId: SPONSOR,
+    cartId: 'cart-1',
+    currency: 'NOK',
+    items: [
+      { id: 'l1', cartItemId: 'l1', productId: 422163, sponsorId: SPONSOR, brand: 'Villoid', name: 'Dress', unitPrice: 1199, currency: 'NOK', imageUrl: '', quantity: 1 },
+    ],
+  })
+  return m
+}
+
+beforeEach(() => {
+  ensureLocalStorage().clear()
+  gql.getCartGraphQLOptions.mockReset().mockImplementation(async () => ({ sponsorResolved: true }))
+  gql.createCart.mockReset().mockImplementation(async () => ({ cart_id: 'cart-1', line_items: [] }))
+  for (const fn of [gql.addItem, gql.updateItem, gql.deleteItem, gql.getCart]) fn.mockReset()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('updateFromBackendCart — the new fields', () => {
+  it('applied promotions, close ones and each line\'s promotion become the cart\'s', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, {
+      cart_id: 'cart-1',
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: '1641234567890' }), line('l2', 422164, { discount: 299.75, promotion_id: 1641234567890 })],
+      promotions: APPLIED,
+      promotion_hints: [],
+    })
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.promotions).toEqual([
+      { id: '1641234567890', title: 'PARTY25', percentage: 25, saving: 599.5, currency: 'NOK', endsAt: '2099-12-07T01:00:00Z' },
+    ])
+    expect(cart.promotionHints).toBeUndefined()
+    expect(cart.items.map((i) => [i.discount, i.promotionId])).toEqual([
+      [299.75, '1641234567890'],
+      [299.75, '1641234567890'],
+    ])
+  })
+
+  it('a hint: what the cart still lacks', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, { promotion_id: null })], promotions: [], promotion_hints: HINT })
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.promotions).toBeUndefined()
+    expect(cart.promotionHints).toEqual([
+      { id: '1641234567890', title: 'PARTY25', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 599.5, currency: 'NOK' },
+    ])
+    expect(cart.items[0]!.promotionId).toBeUndefined()
+  })
+
+  it('an answer that does not name them (a mutation\'s) keeps them, and a line keeps its promotion while it has a discount', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' }), line('l2', 422164, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p' }],
+    })
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 449.63 }, 2), line('l2', 422164, { discount: 299.75 })],
+    })
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.promotions?.map((p) => p.id)).toEqual(['p'])
+    expect(cart.items.map((i) => i.promotionId)).toEqual(['p', 'p'])
+  })
+
+  it('…but once no line takes anything off, no promotion is on (and a line without a discount has none)', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' }), line('l2', 422164, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p' }],
+    })
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, { discount: 0 })] })
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.promotions).toBeUndefined()
+    expect(cart.items[0]!.promotionId).toBeUndefined()
+  })
+
+  it('null — an older Commerce, or one that could not say — leaves what the cart knew; [] clears it', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], promotion_hints: HINT })
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], promotions: null, promotion_hints: null })
+    expect(m.getCart(SPONSOR)!.promotionHints).toHaveLength(1)
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], promotions: [], promotion_hints: [] })
+    expect(m.getCart(SPONSOR)!.promotionHints).toBeUndefined()
+  })
+
+  it('they are kept with the cart (a reload of the page finds them)', () => {
+    const m = managerWithCart()
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], promotion_hints: HINT })
+    const again = new CartManager('')
+    expect(again.getCart(SPONSOR)?.promotionHints?.[0]?.title).toBe('PARTY25')
+  })
+})
+
+describe('asking Commerce about them', () => {
+  it('a brand without promotions: GetCart as it always was', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart).toHaveBeenCalledTimes(1)
+    expect(gql.getCart.mock.calls[0]!.length).toBe(2)
+  })
+
+  it('a brand with a promotion not over: GetCart asks for them, and the answer lands on the cart', async () => {
+    const m = managerWithCart({ promotionsFor: () => [PARTY25] })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], promotions: [], promotion_hints: HINT })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(m.getCart(SPONSOR)!.promotionHints?.[0]?.itemsMissing).toBe(1)
+  })
+
+  it('a promotion that ended is not asked about', async () => {
+    const m = managerWithCart({ promotionsFor: () => [{ ...PARTY25, endsAt: '2020-01-01T00:00:00Z' }] })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]!.length).toBe(2)
+  })
+
+  it('after a change of the lines: one GetCart for what the promotion makes of them (the mutation\'s answer does not say)', async () => {
+    const m = managerWithCart({ promotionsFor: () => [PARTY25] })
+    gql.addItem.mockResolvedValueOnce({
+      cart_id: 'cart-1',
+      line_items: [line('l1', 422163, { discount: 299.75 }), line('l2', 422164, { discount: 299.75 })],
+    })
+    gql.getCart.mockResolvedValue({
+      cart_id: 'cart-1',
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' }), line('l2', 422164, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p' }],
+      promotion_hints: [],
+    })
+    m.addProduct({ product: PRODUCT(422164), sponsorId: SPONSOR })
+    await m.waitForCartMutations(SPONSOR)
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.promotions?.[0]?.title).toBe('PARTY25'))
+    expect(gql.getCart).toHaveBeenCalledTimes(1)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+    expect(m.getCart(SPONSOR)!.items.map((i) => i.promotionId)).toEqual(['p', 'p'])
+  })
+
+  it('a brand without promotions: no extra GetCart after a change', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    gql.addItem.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {}), line('l2', 422164, {})] })
+    m.addProduct({ product: PRODUCT(422164), sponsorId: SPONSOR })
+    await m.waitForCartMutations(SPONSOR)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(gql.getCart).not.toHaveBeenCalled()
+  })
+})

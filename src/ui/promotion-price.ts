@@ -189,14 +189,19 @@ export function brandHasPromotions(cart: { sponsorId: number; channelId?: string
  * `markets`, on the cart's channel when it has one) — what a payment refused
  * for the market names. `[]` when not known, or when one is for every market.
  */
-export function brandPromotionMarkets(cart: { sponsorId: number; channelId?: string } | null | undefined): string[] {
+export function brandPromotionMarkets(
+  cart: { sponsorId: number; channelId?: string } | null | undefined,
+  kind?: 'percentage' | 'free_shipping',
+): string[] {
   if (!cart) return []
   try {
     const facade = Vio as unknown as { sponsorPromotions?: typeof Vio.sponsorPromotions }
     if (typeof facade.sponsorPromotions !== 'function') return []
     const ctx = cart.channelId ? { channelId: cart.channelId, retired: true } : {}
     const now = Date.now()
-    const live = facade.sponsorPromotions.call(Vio, cart.sponsorId, ctx).filter((p) => isPromotionNotOver(p, now))
+    const live = facade.sponsorPromotions
+      .call(Vio, cart.sponsorId, ctx)
+      .filter((p) => isPromotionNotOver(p, now) && (!kind || (p.kind ?? 'percentage') === kind))
     if (live.some((p) => !Array.isArray(p.markets))) return []
     return [...new Set(live.flatMap((p) => p.markets ?? []))]
   } catch {
@@ -223,3 +228,21 @@ export function brandPromotionById(
     return null
   }
 }
+
+/**
+ * What a payment refused for the market says (ADR-0044/0045): free shipping's
+ * words («Gratis frakt gjelder bare for …») when the cart's discount is only
+ * free shipping, the promotion's otherwise — with the countries of that kind
+ * of the brand's promotions, when the page knows them.
+ */
+export function marketRefusalContext(
+  cart: { sponsorId: number; channelId?: string; promotions?: ReadonlyArray<unknown>; shippingDiscounts?: ReadonlyArray<unknown>; items?: ReadonlyArray<{ promotionId?: string }> } | null | undefined,
+): { markets: string[]; freeShipping: boolean } {
+  const freeShipping =
+    !!cart &&
+    (cart.shippingDiscounts?.length ?? 0) > 0 &&
+    !(cart.promotions?.length ?? 0) &&
+    !(cart.items ?? []).some((i) => !!i?.promotionId)
+  return { markets: brandPromotionMarkets(cart, freeShipping ? 'free_shipping' : 'percentage'), freeShipping }
+}
+

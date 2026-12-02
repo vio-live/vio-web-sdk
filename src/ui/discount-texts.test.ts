@@ -196,10 +196,11 @@ describe('free shipping, the pill, the banner and the product page\'s block (ADR
     expect(promotionConditions({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('ved kjøp av 2 varer for minst 699 Kr')
   })
 
-  it('the product page with the brand\'s colour: «Rabatten din på 25 % er aktivert», «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «−25%»', () => {
+  it('the product page with the brand\'s colour: «Rabatten din på 25 % er aktivert», «Gjelder ved kjøp av 2 varer for minst 699 Kr», «−25%»', () => {
     expect(promotionActivatedText(25)).toBe('Rabatten din på 25 % er aktivert')
-    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
-    expect(promotionAppliesText({ minQuantity: null, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp over 699 Kr totalt')
+    // «minst»: the amount counts once it is reached.
+    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp av 2 varer for minst 699 Kr')
+    expect(promotionAppliesText({ minQuantity: null, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp for minst 699 Kr')
     expect(promotionAppliesText({})).toBeNull()
     expect(percentOffText(25)).toBe('−25%')
     expect(percentOffText(12.5)).toBe('−12,5%')

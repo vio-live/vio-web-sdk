@@ -54,7 +54,7 @@ import {
   type OfferedMethod,
 } from '../discount.js'
 import { cartDiscountParts, mergeDiscountParts, promotionHintsToShow } from '../../core/promotions.js'
-import { brandHasPromotions, brandPromotionById, brandPromotionMarkets } from '../promotion-price.js'
+import { brandHasPromotions, brandPromotionById, marketRefusalContext } from '../promotion-price.js'
 import { onlyVariantId, promotionSuggestionStyles, renderPromotionSuggestions, suggestionsFor } from '../promotion-suggestions.js'
 import type { Product } from '../../core/types.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
@@ -968,7 +968,7 @@ export class VioCart extends LitElement {
         this.paymentNotice = discountPaymentText(reason, {
           promotion: cartDiscountIsPromotion(cart, brandHasPromotions(cart)),
           vippsOnly: false,
-          markets: brandPromotionMarkets(cart),
+          ...marketRefusalContext(cart),
         })
         return
       }
@@ -1447,18 +1447,23 @@ export class VioCart extends LitElement {
   /** «Frakt» (the chosen or cheapest rate) and «Totalt» with it; «Beregnes i kassen» when unknown. */
   private renderShippingRows() {
     const rate = this.shippingAcrossSponsors
-    // What takes the shipping off (ADR-0045): the price before struck through, «Gratis (KODE)».
-    const discounted = shippingDiscountView(
-      rate,
-      [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
-      this.primaryCurrency,
-    )
-    const shipping = discounted ? (rate === null ? 0 : discounted.after) : rate
     // A «from» price until a rate is chosen among several — the shopper picks
     // it in Vipps or in the next step, and the note says so.
-    const from = shipping !== null && shipping > 0 && [...this.carts.values()].some(
+    const from = rate !== null && rate > 0 && [...this.carts.values()].some(
       (cart) => cart.items.length > 0 && cartShippingIsFrom(cart.items, cart.currency),
     )
+    // What takes the shipping off (ADR-0045) — only for a known rate: the price
+    // before struck through and «Gratis (KODE)» when it covers it. An unknown
+    // rate stays «Beregnes i kassen», a «from» price stays one (which rate is
+    // chosen, and whether a cap covers it, is not known yet).
+    const discounted = from
+      ? null
+      : shippingDiscountView(
+          rate,
+          [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
+          this.primaryCurrency,
+        )
+    const shipping = discounted ? discounted.after : rate
     const fra = from ? 'fra ' : ''
     return html`
       <div class="shipping-row" part="cart-shipping">

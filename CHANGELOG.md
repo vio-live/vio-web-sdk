@@ -37,6 +37,12 @@ and *when*, and links there.
   pay that take discounts are on, as with a discounted cart — and the line under Vipps («Betaler hele handlekurven ·
   n varer · total») says the total with the promotion, as Commerce will charge it (no amount when it cannot be
   worked out).
+- Review fixes: a free-shipping discount is dropped from the cart as soon as a change's answer does not say it (lines,
+  shipping) and the cart is read again — a cap the new rate is above never shows a total too low; «Gratis» only for a
+  known rate the discount covers («Beregnes i kassen» and «fra» stay); the product page's «−X%» is against the price
+  struck beside it; the lowest-price line is hidden when the difference rounds to 0 and struck only when above the main
+  price; the banner says a free-shipping cap; the free-shipping market refusal says «Gratis frakt gjelder …»;
+  GetCheckout asks the discount fields only when a discount may be on the checkout.
 - Back from Vipps with an address outside the countries of the brand's promotion or free shipping (Vipps' status
   `PROMOTION_MARKET_MISMATCH`: no order, the reservation released), the checkout says «Kampanjen gjelder bare for
   levering i Norge.» (or the general sentence) instead of a failed payment, and the cart stays.

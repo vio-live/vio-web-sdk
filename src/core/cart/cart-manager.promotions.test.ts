@@ -16,6 +16,7 @@ const gql = vi.hoisted(() => ({
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
   getCart: vi.fn(),
+  updateShippingsBySupplier: vi.fn(),
 }))
 
 vi.mock('../api/cart-queries.js', async (importOriginal) => ({
@@ -74,7 +75,7 @@ beforeEach(() => {
   ensureLocalStorage().clear()
   gql.getCartGraphQLOptions.mockReset().mockImplementation(async () => ({ sponsorResolved: true }))
   gql.createCart.mockReset().mockImplementation(async () => ({ cart_id: 'cart-1', line_items: [] }))
-  for (const fn of [gql.addItem, gql.updateItem, gql.deleteItem, gql.getCart]) fn.mockReset()
+  for (const fn of [gql.addItem, gql.updateItem, gql.deleteItem, gql.getCart, gql.updateShippingsBySupplier]) fn.mockReset()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
@@ -279,17 +280,73 @@ describe('a cart open past the end of its promotion', () => {
 })
 
 describe('what takes the shipping off (ADR-0045)', () => {
-  it('shipping_discounts become the cart\'s; [] clears them, null leaves them', () => {
+  it('shipping_discounts become the cart\'s; [] clears them', () => {
     const m = managerWithCart()
     m.updateFromBackendCart(SPONSOR, {
       line_items: [line('l1', 422163, {})],
       shipping_discounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency_code: 'NOK' }],
     })
     expect(m.getCart(SPONSOR)!.shippingDiscounts).toEqual([{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }])
-    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: null })
-    expect(m.getCart(SPONSOR)!.shippingDiscounts).toHaveLength(1)
     m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: [] })
     expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+  })
+
+  it('an answer about the cart that does not name them (null, or absent — a mutation\'s) drops them until the cart is read again', () => {
+    const m = managerWithCart()
+    const withFree = () =>
+      m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49 }] })
+    withFree()
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: null })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+    withFree()
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})] })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+  })
+
+  it('FRIFRAKT capped at 99 kr: from 49 kr pickup to 149 kr home delivery — dropped at once, the cart read again, no free shipping left', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    ;(m.getCart(SPONSOR) as { discountCode?: string }).discountCode = 'FRIFRAKT'
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, {})],
+      shipping_discounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency_code: 'NOK' }],
+    })
+    gql.updateShippingsBySupplier.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], discount_code: 'FRIFRAKT', shipping_discounts: [] })
+    await m.updateShippingsBySupplier(SPONSOR, [{ shipping_id: 'home', supplier_id: 9 }])
+    // Never «Gratis» for the 149 kr rate while the cart is being read again.
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+    await vi.waitFor(() => expect(gql.getCart).toHaveBeenCalledTimes(1))
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ discountCode: true, shippingDiscounts: true })
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined())
+    expect(m.getCart(SPONSOR)!.discountCode).toBe('FRIFRAKT')
+  })
+
+  it('…and back to a rate under the cap: the code\'s cart is read again after a shipping change, and the free shipping is back', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    ;(m.getCart(SPONSOR) as { discountCode?: string }).discountCode = 'FRIFRAKT'
+    gql.updateShippingsBySupplier.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+    gql.getCart.mockResolvedValueOnce({
+      cart_id: 'cart-1',
+      line_items: [line('l1', 422163, {})],
+      discount_code: 'FRIFRAKT',
+      shipping_discounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency_code: 'NOK' }],
+    })
+    await m.updateShippingsBySupplier(SPONSOR, [{ shipping_id: 'pickup', supplier_id: 9 }])
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.shippingDiscounts?.[0]?.amount).toBe(49))
+  })
+
+  it('a line change on a cart with free shipping: dropped by the mutation\'s answer, read again', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, {})],
+      shipping_discounts: [{ source: 'PROMOTION', promotion_id: 'ff', title: 'FRIFRAKT', amount: 49 }],
+    })
+    gql.addItem.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {}), line('l2', 422164, {})] })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {}), line('l2', 422164, {})], shipping_discounts: [{ source: 'PROMOTION', promotion_id: 'ff', title: 'FRIFRAKT', amount: 49 }] })
+    m.addProduct({ product: PRODUCT(422164), sponsorId: SPONSOR })
+    await m.waitForCartMutations(SPONSOR)
+    await vi.waitFor(() => expect(gql.getCart).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.shippingDiscounts?.[0]?.title).toBe('FRIFRAKT'))
   })
 
   it('a brand with only a free-shipping promotion: GetCart asks for it', async () => {

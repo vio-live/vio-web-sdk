@@ -992,7 +992,8 @@ export class CheckoutManager extends EventTarget {
     if (!kept || kept.cartId !== cartId || kept.href !== href) return null
     let checkout: any
     try {
-      checkout = await gqlGetCheckout(kept.checkoutId, opts)
+      // Only whether it is still open: no discounts asked.
+      checkout = await gqlGetCheckout(kept.checkoutId, opts, { discounts: false })
     } catch {
       return null
     }
@@ -1163,7 +1164,40 @@ export class CheckoutManager extends EventTarget {
 
   async getCheckout(checkoutId: string, sponsorId?: number): Promise<any> {
     const opts = await this.gqlOptions(sponsorId ?? this.sponsorIdOfCheckout(checkoutId) ?? this.state?.sponsorId, checkoutId)
-    return gqlGetCheckout(checkoutId, opts)
+    const spId = sponsorId ?? this.sponsorIdOfCheckout(checkoutId) ?? this.state?.sponsorId
+    return gqlGetCheckout(checkoutId, opts, { discounts: this.discountsMayBeOn(spId) })
+  }
+
+  /**
+   * A discount may be on a checkout of this sponsor — so GetCheckout asks for
+   * the promotions and the shipping discounts: its cart carries a code, a
+   * promotion, a shipping discount or a discounted line; or its selling block
+   * has promotions or ways to pay that take discounts (a cart already cleared,
+   * a return in another tab). Without a sponsor: asked, as before.
+   */
+  private discountsMayBeOn(sponsorId: number | undefined): boolean {
+    if (!sponsorId) return true
+    try {
+      const cart = (this.cartManager as Partial<CartManager>).getCart?.call(this.cartManager, sponsorId)
+      if (
+        cart &&
+        (cart.discountCode ||
+          cart.discountSource === 'CAMPAIGN' ||
+          cart.promotions?.length ||
+          cart.shippingDiscounts?.length ||
+          cart.items.some((i) => (i.discount ?? 0) > 0))
+      ) {
+        return true
+      }
+      const facade = (globalThis as { __VIO_FACADE__?: { sponsorCommerce?: (id: number, ctx?: object) => unknown } }).__VIO_FACADE__
+      const block = facade?.sponsorCommerce?.(sponsorId, {}) as { commerce?: { promotions?: unknown; discountMethods?: unknown } } | null | undefined
+      if (!block) return true
+      const promotions = block.commerce?.promotions
+      const methods = block.commerce?.discountMethods
+      return (Array.isArray(promotions) && promotions.length > 0) || !Array.isArray(methods) || methods.length > 0
+    } catch {
+      return true
+    }
   }
 
   /**
@@ -1406,6 +1440,10 @@ export class CheckoutManager extends EventTarget {
     if (updated) {
       this.cartManager.updateFromBackendCart(spId, updated)
     }
+    // Another rate: what a free-shipping code or promotion takes off it is read
+    // again (ADR-0045) — the answer above does not say it. A stub without it (tests) skips.
+    const manager = this.cartManager as Partial<CartManager>
+    if (typeof manager.shippingChanged === 'function') manager.shippingChanged.call(this.cartManager, spId)
     return updated
   }
 

@@ -184,6 +184,41 @@ describe('ADR-0045 in the cart', () => {
     expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt 1 199 Kr')
   })
 
+  it('a rate not known yet: «Beregnes i kassen» stays, and no total counts the shipping as 0', async () => {
+    const el = await cart([DRESS], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt Beregnes i kassen')
+    expect(el.shadowRoot!.querySelector('.total-row')).toBeNull()
+  })
+
+  it('several rates and none chosen: the «fra» price stays — never «Gratis» for a rate not chosen yet', async () => {
+    const two = { ...DRESS, availableShippings: [rate(49), { ...rate(149), id: 'home' }] }
+    const el = await cart([two], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt fra 49 Kr')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt fra 1 248 Kr')
+  })
+
+  it('a campaign\'s free-shipping code (its text never shown): just «Gratis»', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(49) }], {
+      discountSource: 'CAMPAIGN',
+      shippingDiscounts: [{ source: 'CODE', title: 'Gratis frakt', amount: 49, currency: 'NOK' }],
+    })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt 49 KrGratis')
+  })
+
+  it('Vipps refused for the market with only free shipping on the cart: «Gratis frakt gjelder …»', async () => {
+    vi.spyOn(Vio, 'sponsorPromotions').mockReturnValue([
+      { id: 'ff', title: 'FRIFRAKT', kind: 'free_shipping', percentage: 0, startsAt: '2026-01-01T00:00:00Z', endsAt: null, markets: ['NO'], productIds: [] },
+    ] as any)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true as any)
+    vi.spyOn(Vio.checkout, 'startVippsExpress').mockRejectedValue(
+      Object.assign(new Error('x'), { graphql: { hasData: false, errors: [{ message: 'x', extensions: { code: 'PROMOTION_MARKET_MISMATCH' } }] } }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const el = await cart([{ ...DRESS, shipping: rate(49) }], { shippingDiscounts: [{ source: 'PROMOTION', promotionId: 'ff', title: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    el.onVipps()
+    await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Gratis frakt gjelder bare for levering i Norge.'))
+  })
+
   it('a free-shipping hint: «Handle for {rest} til for gratis frakt.», beside the percentage one', async () => {
     const el = await cart([DRESS], {
       promotionHints: [

@@ -99,6 +99,8 @@ export const DISCOUNT_TEXT = {
   promotionChanged: 'Kampanjen er endret – prisene er oppdatert.',
   /** Commerce refused the payment: the promotion is not for the country the order goes to, and it is not known which it is for («… bare for levering i Norge.» when it is). */
   promotionMarketMismatch: 'Kampanjen gjelder ikke for landet bestillingen skal leveres til.',
+  /** The same for free shipping (a code's or a promotion's). */
+  freeShippingMarketMismatch: 'Gratis frakt gjelder ikke for landet bestillingen skal leveres til.',
   /** In the pill over a brand's lines, after the promotion's title, until it would save more than 500 kr («PARTY25 · Tilgjengelig»), as the brand's own cart says it. */
   promotionAvailable: 'Tilgjengelig',
   /** Read out for the padlock in that pill. */
@@ -209,9 +211,15 @@ export function freeShippingLabel(name?: string | null): string {
   return shown ? `${DISCOUNT_TEXT.shippingFree} (${shown})` : DISCOUNT_TEXT.shippingFree
 }
 
-/** What a promotion gives, in the campaign banner: «25 % ekstra», or «Gratis frakt». */
-export function promotionGivesText(promotion: { kind?: string; percentage: number }): string {
-  return promotion.kind === 'free_shipping' ? DISCOUNT_TEXT.freeShipping : `${percentText(promotion.percentage)} ekstra`
+/**
+ * What a promotion gives, in the campaign banner: «25 % ekstra», or «Gratis
+ * frakt» — «Gratis frakt på levering opptil 99 Kr» when it only covers a
+ * shipping up to a price (`maxShipping`, already formatted).
+ */
+export function promotionGivesText(promotion: { kind?: string; percentage: number }, maxShipping?: string | null): string {
+  if (promotion.kind !== 'free_shipping') return `${percentText(promotion.percentage)} ekstra`
+  const cap = typeof maxShipping === 'string' ? maxShipping.trim() : ''
+  return cap ? `${DISCOUNT_TEXT.freeShipping} på levering opptil ${cap}` : DISCOUNT_TEXT.freeShipping
 }
 
 /**
@@ -239,20 +247,17 @@ export function promotionActivatedText(percentage: number): string {
 }
 
 /**
- * Under it, underlined, the brand's own wording of the conditions:
- * «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «… av 2 varer», «Gjelder
- * ved kjøp over 699 Kr totalt»; `null` without any. `minSubtotal` formatted.
+ * Under it, underlined, the conditions — «minst»: the amount counts when it
+ * is reached, not only above it: «Gjelder ved kjøp av 2 varer for minst
+ * 699 Kr», «… av 2 varer», «Gjelder ved kjøp for minst 699 Kr»; `null`
+ * without any. `minSubtotal` formatted.
  */
 export function promotionAppliesText(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
-  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
-  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
-  if (units && amount) return `Gjelder ved kjøp av ${units} varer over ${amount} totalt`
-  if (units) return `Gjelder ved kjøp av ${units} varer`
-  if (amount) return `Gjelder ved kjøp over ${amount} totalt`
-  return null
+  const phrase = promotionConditions(conditions)
+  return phrase ? `Gjelder ${phrase}` : null
 }
 
-/** Beside the struck price on the product page: «−25%». */
+/** Beside the struck price on the product page: «−25%» — the reduction against THAT struck price (`percentage` already worked out from the two). */
 export function percentOffText(percentage: number): string {
   const n = Math.round(Number(percentage) * 100) / 100
   return Number.isFinite(n) && n > 0 ? `−${String(n).replace('.', ',')}%` : ''
@@ -306,10 +311,12 @@ function namesList(names: string[]): string {
  * the order goes to: «Kampanjen gjelder bare for levering i Norge.» from its
  * `markets` (ISO codes); the general sentence when they are not known.
  */
-export function promotionMarketText(markets?: ReadonlyArray<string> | null): string {
+export function promotionMarketText(markets?: ReadonlyArray<string> | null, ctx: { freeShipping?: boolean } = {}): string {
   const names = [...new Set((markets ?? []).map(countryName).filter(Boolean))]
-  if (names.length === 0) return DISCOUNT_TEXT.promotionMarketMismatch
-  return `Kampanjen gjelder bare for levering i ${namesList(names)}.`
+  // Free shipping (ADR-0045): «Gratis frakt gjelder bare for levering i Norge.»
+  const what = ctx.freeShipping ? 'Gratis frakt' : 'Kampanjen'
+  if (names.length === 0) return ctx.freeShipping ? DISCOUNT_TEXT.freeShippingMarketMismatch : DISCOUNT_TEXT.promotionMarketMismatch
+  return `${what} gjelder bare for levering i ${namesList(names)}.`
 }
 
 /** The row's label: «Rabatt», or «Rabatt (KODE)» when the code is known. */
@@ -358,13 +365,13 @@ export function couponReasonText(reason: string | null | undefined): string {
  */
 export function discountPaymentText(
   reason: DiscountReason,
-  ctx: { promotion?: boolean; vippsOnly?: boolean; markets?: ReadonlyArray<string> | null } = {},
+  ctx: { promotion?: boolean; vippsOnly?: boolean; markets?: ReadonlyArray<string> | null; freeShipping?: boolean } = {},
 ): string {
   switch (reason) {
     case 'PROMOTION_CHANGED':
       return DISCOUNT_TEXT.promotionChanged
     case 'PROMOTION_MARKET_MISMATCH':
-      return promotionMarketText(ctx.markets)
+      return promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
     case 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED':
       return ctx.vippsOnly ? DISCOUNT_TEXT.promotionVippsOnlyPayment : DISCOUNT_TEXT.promotionMethodTakesNoDiscount
     case 'GIFT_MAX_ONE_UNIT':

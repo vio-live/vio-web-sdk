@@ -241,7 +241,8 @@ export function renderPromotionLinePrice(line: PricedLine, fallbackCurrency?: st
 }
 
 /**
- * The shipping row with what takes it off (ADR-0045): `null` without any;
+ * The shipping row with what takes it off (ADR-0045): `null` without any,
+ * or when the rate is not known (`shipping` null);
  * else the price before, when known (struck through), and what is paid —
  * «Gratis (FRIFRAKT)» when nothing is, the price less the discount when it
  * is only part of it. `after`: the shipping that is paid (0 when free).
@@ -251,16 +252,18 @@ export function shippingDiscountView(
   discounts: ReadonlyArray<CartShippingDiscount> | null | undefined,
   currency?: string,
 ): { before?: string; value: string; after: number } | null {
+  // Not known yet: «Beregnes i kassen» stays — never «Gratis» for a rate nobody chose.
+  if (shipping === null) return null
   const list = Array.isArray(discounts) ? discounts : []
   const off = Math.round(list.reduce((sum, d) => sum + (Number(d?.amount) || 0), 0) * 100) / 100
   if (!(off > 0)) return null
   const names = [...new Set(list.map((d) => shippingDiscountLabel(d)).filter(Boolean))]
   const name = names.length === 1 ? names[0] : ''
-  if (shipping !== null && shipping - off > 0.004) {
+  if (shipping - off > 0.004) {
     const after = Math.round((shipping - off) * 100) / 100
     return { before: formatPrice(shipping, currency), value: formatPrice(after, currency), after }
   }
-  return { ...(shipping !== null && shipping > 0 ? { before: formatPrice(shipping, currency) } : {}), value: freeShippingLabel(name), after: 0 }
+  return { ...(shipping > 0 ? { before: formatPrice(shipping, currency) } : {}), value: freeShippingLabel(name), after: 0 }
 }
 
 /** Styles of the promotion's hint (pill and sentence); add to the component's own. */

@@ -115,7 +115,10 @@ export class VioPromotionBanner extends LitElement {
       const details = [last ? promotionUntilText(last) : '', conditions ?? ''].filter(Boolean).join(' · ')
       return html`<div class="banner" part="banner" style=${badgeStyle(promotion.badge)}>
         <span class="title" part="title">${promotion.title}</span>
-        <span class="gives" part="gives">${promotionGivesText(promotion)}</span>
+        <span class="gives" part="gives">${promotionGivesText(
+          promotion,
+          promotion.maxShippingPrice ? formatPrice(promotion.maxShippingPrice.amount, promotion.maxShippingPrice.currency) : null,
+        )}</span>
         ${details ? html`<span class="details" part="details">${details}</span>` : ''}
       </div>`
     })

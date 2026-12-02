@@ -171,3 +171,12 @@ describe('GetCart and what takes the shipping off (ADR-0045)', () => {
   })
 })
 
+describe('GetCheckout for a brand no discount can be on', () => {
+  it('extra.discounts false: the checkout as always — an old gateway is never sent a field it refuses', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response({ data: { Checkout: { GetCheckout: { id: 'CHK' } } } }))
+    await getCheckout('CHK', OPTS, { discounts: false })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sent(fetchMock).query).toBe(GET_CHECKOUT_QUERY)
+  })
+})
+

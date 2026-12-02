@@ -109,6 +109,16 @@ describe('the cart\'s shipping discounts and hints, ADR-0045', () => {
     expect(shippingDiscountLabel({ source: 'CODE' })).toBe('')
   })
 
+  it('a percentage hint without a percentage is dropped; a free-shipping one never needs one', () => {
+    expect(
+      promotionHintsOf([
+        { id: 'a', title: 'A', percentage: 0, items_missing: 1, amount_missing: 0, potential_saving: 1 },
+        { id: 'b', title: 'B', percentage: null, items_missing: 1, amount_missing: 0, potential_saving: 1 },
+        { id: 'c', title: 'C', kind: 'free_shipping', percentage: null, items_missing: 0, amount_missing: 50, potential_saving: 49 },
+      ]).map((h) => h.id),
+    ).toEqual(['c'])
+  })
+
   it('hints keep their kind (percentage by default); one of each is shown', () => {
     const hints = promotionHintsOf([
       { id: 'a', title: 'PARTY25', percentage: 25, items_missing: 1, amount_missing: 0, potential_saving: 300 },

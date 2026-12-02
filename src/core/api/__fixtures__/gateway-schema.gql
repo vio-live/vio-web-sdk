@@ -3336,8 +3336,13 @@ type AppliedPromotionDTO {
   """Identifier of the promotion in the brand shop."""
   id: String!
 
-  """Percentage the promotion takes off (1-90)."""
-  percentage: Float!
+  """
+  percentage or free_shipping. Null from a shopcart that does not tell it: a percentage.
+  """
+  kind: String
+
+  """Percentage the promotion takes off (1-90); null for a free shipping."""
+  percentage: Float
 
   """
   What the promotion takes off the cart, all its lines together: major units, on the same base as price.discount of the lines.
@@ -3368,34 +3373,46 @@ type PromotionHintDTO {
   """
   items_missing: Int
 
-  """Percentage the promotion would take off (1-90)."""
-  percentage: Float!
+  """
+  percentage or free_shipping. Null from a shopcart that does not tell it: a percentage.
+  """
+  kind: String
+
+  """
+  Percentage the promotion would take off (1-90); null for a free shipping.
+  """
+  percentage: Float
 
   """What the promotion would take off the cart once unlocked, major units."""
   potential_saving: Float
 
   """Title of the promotion, as the brand named it."""
   title: String!
-
-  """percentage (default) or free_shipping."""
-  kind: String
 }
 type ShippingDiscountDTO {
-  """Amount taken off the shipping, major units."""
+  """
+  Shipping it takes off: major units, taxes included. The shipping price of the lines stays at list price.
+  """
   amount: Float!
 
-  """A free-shipping code, when source is CODE (null for a campaign's)."""
+  """
+  The discount code, when it comes from a code the shopper typed; null for a promotion and for a code applied by campaign.
+  """
   code: String
 
   """Currency code of amount (ISO 4217)."""
   currency_code: String
 
-  """The promotion, when source is PROMOTION."""
+  """The id of the brand promotion it comes from, when it comes from one."""
   promotion_id: String
 
-  """CODE or PROMOTION."""
+  """
+  Where it comes from: CODE (a discount code) or PROMOTION (a brand promotion).
+  """
   source: String!
 
-  """The promotion's title, when source is PROMOTION."""
+  """
+  Title of the code or of the promotion, to show next to the free shipping.
+  """
   title: String
 }

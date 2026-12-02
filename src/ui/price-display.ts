@@ -13,8 +13,9 @@ import { DISCOUNT_TEXT, priceOffText } from './discount-texts.js'
 
 function referenceLine(label: string, ref: PriceReference, currency: string | undefined, part: string) {
   const amount = ref.saveType === 'amount' ? formatPrice(Math.abs(ref.off), currency) : undefined
+  const price = formatPrice(ref.price, currency)
   return html`<span class="price-ref" part=${part}
-    >${label}: <s>${formatPrice(ref.price, currency)}</s> <span class="price-ref-off">${priceOffText(ref, amount)}</span></span
+    >${label}: ${ref.struck ? html`<s>${price}</s>` : price} <span class="price-ref-off">${priceOffText(ref, amount)}</span></span
   >`
 }
 

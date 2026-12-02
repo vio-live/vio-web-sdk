@@ -1026,6 +1026,14 @@ export class CartManager extends EventTarget {
       const shipping = shippingDiscountsOf(backendCart.shipping_discounts)
       if (shipping.length > 0) cart.shippingDiscounts = shipping
       else delete cart.shippingDiscounts
+      this.shippingRereadPending.delete(sponsorId)
+    } else if (cart.shippingDiscounts?.length && Array.isArray(backendCart.line_items)) {
+      // An answer about the cart that does not say what takes the shipping
+      // off (a mutation's, a shipping change's): what was known may be wrong
+      // now — a cap the new rate is above, a minimum no longer reached. Not
+      // shown until the cart is read again (`syncPromotions`), which this asks for.
+      delete cart.shippingDiscounts
+      this.shippingRereadPending.add(sponsorId)
     }
 
     // Lines the shopper removed while their AddItem was still in flight: they
@@ -1647,6 +1655,33 @@ export class CartManager extends EventTarget {
   /** The promotion read in flight per sponsor, and the sponsors that changed again while it was (`syncPromotions`). */
   private promotionSyncs = new Map<number, Promise<void>>()
   private promotionSyncAgain = new Set<number>()
+  /** Sponsors whose shipping discount was dropped by an answer that did not name it: read again. */
+  private shippingRereadPending = new Set<number>()
+
+  /**
+   * The cart is to be read again after a change of its lines: a promotion is
+   * in play, or a shipping discount was dropped by the change's answer (a
+   * free-shipping code's included). `withCode`: after a change of its
+   * shipping, a cart that carries a code too — a free-shipping code's amount
+   * follows the rate (its cap). Not after every change of a code's cart: the
+   * read runs the code's own reconciliation, which follows its own reads.
+   */
+  private rereadAfterChange(sponsorId: number, withCode = false): boolean {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if (this.shippingRereadPending.has(sponsorId) || (cart?.shippingDiscounts?.length ?? 0) > 0) return true
+    if (withCode && cart && (cart.discountCode || cart.discountSource === 'CAMPAIGN')) return true
+    return this.promotionsInPlay(sponsorId)
+  }
+
+  /**
+   * The shipping chosen for a sponsor's cart changed (`UpdateShippingsBySupplier`,
+   * whose answer does not say what takes the shipping off): the cart is read
+   * again when a code, a promotion or a shipping discount is in play — a
+   * free-shipping cap may not cover the new rate (ADR-0045). Never throws.
+   */
+  shippingChanged(sponsorId: number): void {
+    this.syncPromotions(sponsorId, true)
+  }
 
   /**
    * After the lines of a cart whose brand has promotions changed: GetCart,
@@ -1656,8 +1691,8 @@ export class CartManager extends EventTarget {
    * (a change while it is out asks for one more after it); an answer that a
    * change overtook is dropped (that change asks again). Never throws.
    */
-  private syncPromotions(sponsorId: number): void {
-    if (!this.promotionsInPlay(sponsorId)) return
+  private syncPromotions(sponsorId: number, withCode = false): void {
+    if (!this.rereadAfterChange(sponsorId, withCode)) return
     if (this.promotionSyncs.has(sponsorId)) {
       this.promotionSyncAgain.add(sponsorId)
       return
@@ -1800,6 +1835,8 @@ export class CartManager extends EventTarget {
     if (resCart && Array.isArray(resCart.line_items)) {
       this.updateFromBackendCart(sponsorId, resCart)
     }
+    // Another rate: what a free-shipping code or promotion takes off it is read again.
+    this.shippingChanged(sponsorId)
     return resCart
   }
 

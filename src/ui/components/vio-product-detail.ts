@@ -43,7 +43,7 @@ import {
 import {
   PromotionTimer,
   brandHasPromotions,
-  brandPromotionMarkets,
+  marketRefusalContext,
   productPromotionView,
   promotionPriceStyles,
   renderPromotionBadge,
@@ -2715,7 +2715,7 @@ export class VioProductDetail extends LitElement {
           discountPaymentText(reason, {
             promotion: this.discountIsPromotion(),
             vippsOnly: discountTakersAreVippsOnly(this.offeredMethodInfo),
-            markets: brandPromotionMarkets(cart ?? { sponsorId: this.sponsorId }),
+            ...marketRefusalContext(cart ?? { sponsorId: this.sponsorId }),
           }),
         )
         return
@@ -3329,7 +3329,9 @@ export class VioProductDetail extends LitElement {
                     p.price.currency_code,
                   )}</span>`
                 : ''}
-              ${promo && showCompare ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(promo.promotion.percentage)}</span>` : ''}
+              ${promo && showCompare && compare !== null
+                ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(Math.round((1 - shownPrice / compare) * 100))}</span>`
+                : ''}
               ${promo ? renderPromotionBadge(promo) : ''}
             </div>`)
         this.pushPromotionBlock(parts, promo, condition)
@@ -3379,7 +3381,7 @@ export class VioProductDetail extends LitElement {
         minQuantity: promo.promotion.minQuantity,
         minSubtotal: minSubtotal ? formatPrice(minSubtotal.amount, minSubtotal.currency) : null,
       })
-      parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:#fff`}>
+      parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:${badge.text}`}>
           <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage)}</p>
           ${applies ? html`<p class="promo-applies"><u>${applies}</u></p>` : ''}
         </div>`)

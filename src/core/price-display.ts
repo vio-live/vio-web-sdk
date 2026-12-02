@@ -11,8 +11,10 @@
  *   is above the main price (X = round((main / compare-at − 1) × 100), or the
  *   difference in kroner with `saveType: 'amount'`);
  * - «Siste laveste pris: <s>laveste</s> −Y %» with `showLowest`, when the
- *   product has its lowest price of the last 30 days (`lowest_price`) and it
- *   is not the compare-at price;
+ *   product has its lowest price of the last 30 days (`lowest_price`), it
+ *   is not the compare-at price and the difference does not round to 0 —
+ *   struck through only when it is above the main price (at or under it, it
+ *   is shown as it is, with the signed difference: «+5 %»);
  * - an info button with «Varens veiledende pris og vår laveste pris siste 30
  *   dager» (the two are the same) or «Varens veiledende pris», with `infoNote`.
  *
@@ -61,6 +63,8 @@ export interface PriceReference {
   /** As a signed percentage (−25) or amount (−300), by the brand's `saveType`. */
   off: number
   saveType: 'percent' | 'amount'
+  /** Struck through: only a reference price above the main price (a lowest price at or under it is shown as it is). */
+  struck: boolean
 }
 
 /** What a product shows with the brand's price display. */
@@ -78,7 +82,7 @@ const cents = (n: number): number => Math.round(n * 100) / 100
 
 function reference(main: number, ref: number, saveType: 'percent' | 'amount'): PriceReference {
   const off = saveType === 'amount' ? cents(main - ref) : Math.round((main / ref - 1) * 100)
-  return { price: ref, off, saveType }
+  return { price: ref, off, saveType, struck: ref > main }
 }
 
 /**
@@ -103,7 +107,9 @@ export function priceDisplayView(
     view.reduced = true
   }
   if (config.showLowest && lowest !== undefined && lowest > 0 && cents(lowest) !== cents(compareAt ?? NaN)) {
-    view.lowest = reference(main, lowest, config.saveType)
+    // As the brand's theme: no line when the difference rounds to nothing.
+    const line = reference(main, lowest, config.saveType)
+    if (line.off !== 0) view.lowest = line
   }
   if (config.infoNote && (view.original || view.lowest)) {
     view.note = lowest !== undefined && compareAt !== undefined && cents(lowest) === cents(compareAt) ? 'both' : 'original'

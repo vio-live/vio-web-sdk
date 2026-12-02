@@ -202,13 +202,23 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
       expect(text(el.shadowRoot!.querySelector('.price-row .promo-pct'))).toBe('−25%')
     })
 
+    it('the percent is against the price it sits beside: a «før-pris» of 1 500 struck → −40 %, not the promotion\'s 25 %', async () => {
+      withPromotions([PARTY25])
+      const el = await open()
+      el.product = { ...el.product, price: { ...el.product.price, compare_at_incl_taxes: 1500 } }
+      await settle(el)
+      expect(text(el.shadowRoot!.querySelector('.price-row .compare-at'))).toBe('Ordinær pris 1 500 Kr')
+      expect(text(el.shadowRoot!.querySelector('.price-row .promo-pct'))).toBe('−40%')
+    })
+
     it('with the brand\'s badge colour: its block — «Rabatten din på 25 % er aktivert» and the conditions underlined — in place of the plain line', async () => {
       withPromotions([{ ...PARTY25, badge: { background: '#ff3366', text: '#000000' } }])
       const el = await openWith()
       const block = el.shadowRoot!.querySelector<HTMLElement>('.promo-activated')!
-      expect(block.getAttribute('style')).toBe('background:#ff3366;color:#fff')
+      // The brand's own text colour on its badge colour.
+      expect(block.getAttribute('style')).toBe('background:#ff3366;color:#000000')
       expect(text(block.querySelector('.promo-activated-title'))).toBe('Rabatten din på 25 % er aktivert')
-      expect(text(block.querySelector('.promo-applies u'))).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
+      expect(text(block.querySelector('.promo-applies u'))).toBe('Gjelder ved kjøp av 2 varer for minst 699 Kr')
       expect(el.shadowRoot!.querySelector('.promo-condition')).toBeNull()
     })
 
@@ -343,6 +353,12 @@ describe('<vio-promotion-banner>', () => {
     expect(text(row.querySelector('.gives'))).toBe('25 % ekstra')
     expect(text(row.querySelector('.details'))).toBe('t.o.m. 06.12 · ved kjøp av 2 varer for minst 699 Kr')
     expect(row.getAttribute('style')).toBe('background:#ff3366;color:#ffffff')
+  })
+
+  it('free shipping with a cap: «Gratis frakt på levering opptil 99 Kr»', async () => {
+    withPromotions([{ ...PARTY25, kind: 'free_shipping', percentage: null, endsAt: null, minQuantity: null, productIds: [], maxShippingPrice: { amount: 99, currency: 'NOK' } }])
+    const el = await banner()
+    expect(text(el.shadowRoot!.querySelector('.gives'))).toBe('Gratis frakt på levering opptil 99 Kr')
   })
 
   it('free shipping: «Gratis frakt»; no end, no date', async () => {

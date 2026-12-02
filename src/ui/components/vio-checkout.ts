@@ -87,7 +87,7 @@ import {
 } from '../discount.js'
 import { DISCOUNT_TEXT, discountPaymentText, freeShippingLabel, promotionMarketText, promotionRowLabel } from '../discount-texts.js'
 import { cartDiscountParts, promotionHintsToShow } from '../../core/promotions.js'
-import { brandHasPromotions, brandPromotionById, brandPromotionMarkets } from '../promotion-price.js'
+import { brandHasPromotions, brandPromotionById, marketRefusalContext } from '../promotion-price.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 import { receiptFromCheckout } from '../../core/checkout/checkout-receipt.js'
 import { checkoutSponsorOf, rememberedCheckoutSponsor, type CheckoutSponsor } from '../../core/sponsor-identity.js'
@@ -1310,7 +1310,8 @@ export class VioCheckout extends LitElement {
       // No order, nothing charged (the reservation was released): why, with the
       // countries the brand's promotion is for — the cart stays as it was.
       const cart = sponsorId > 0 ? Vio.cart.getCart(sponsorId) : undefined
-      this.paymentError = promotionMarketText(sponsorId > 0 ? brandPromotionMarkets(cart ?? { sponsorId }) : [])
+      const ctx = sponsorId > 0 ? marketRefusalContext(cart ?? { sponsorId }) : { markets: [], freeShipping: false }
+      this.paymentError = promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
       this.open = true
       returnCancelled({ method: vioMethod, sponsorId, source: 'checkout', checkoutId })
     } else if (outcome === 'failed') {
@@ -2171,9 +2172,10 @@ export class VioCheckout extends LitElement {
   private get paymentErrorShown(): string | null {
     const text = this.paymentError
     // Refused for the market: the countries the brand's promotion is for, when the page knows them.
-    if (text === DISCOUNT_TEXT.promotionMarketMismatch) {
+    if (text === DISCOUNT_TEXT.promotionMarketMismatch || text === DISCOUNT_TEXT.freeShippingMarketMismatch) {
       const id = this.checkoutState?.sponsorId
-      return promotionMarketText(id ? brandPromotionMarkets(Vio.cart.getCart(id) ?? { sponsorId: id }) : [])
+      const ctx = id ? marketRefusalContext(Vio.cart.getCart(id) ?? { sponsorId: id }) : { markets: [], freeShipping: false }
+      return promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
     }
     if (!text || !this.discountOnCart) return text
     // Refused for the way to pay with only the brand's promotion on the cart:

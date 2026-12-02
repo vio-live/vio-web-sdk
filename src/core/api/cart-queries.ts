@@ -1586,17 +1586,26 @@ export async function updateCheckout(
 }
 
 /**
- * `GetCheckout`, with the brand's promotions it carries (ADR-0044) and what
- * took its shipping off (ADR-0045) — or without them, once per page load,
- * for a gateway that predates them (`checkout_promotions`,
- * `checkout_shipping_discounts`).
+ * `GetCheckout`. With `extra.discounts` (the default: a checkout a discount may
+ * be on — a code, a promotion, a shipping discount) also the brand's
+ * promotions it carries (ADR-0044) and what took its shipping off (ADR-0045)
+ * — or without them, once per page load, for a gateway that predates them
+ * (`checkout_promotions`, `checkout_shipping_discounts`). Without it, the
+ * checkout as it always was: a brand without discounts never sends a field
+ * an old gateway would refuse.
  */
-export async function getCheckout(checkoutId: string, options?: CartQueryOptions): Promise<any> {
-  const json = await withGatewayFeature('checkout_shipping_discounts', (shipping) =>
-    withGatewayFeature('checkout_promotions', (promotions) =>
-      executeCartGraphQL(getCheckoutQuery(promotions, shipping && promotions), { checkoutId }, options),
-    ),
-  )
+export async function getCheckout(
+  checkoutId: string,
+  options?: CartQueryOptions,
+  extra: { discounts?: boolean } = { discounts: true },
+): Promise<any> {
+  const json = extra.discounts
+    ? await withGatewayFeature('checkout_shipping_discounts', (shipping) =>
+        withGatewayFeature('checkout_promotions', (promotions) =>
+          executeCartGraphQL(getCheckoutQuery(promotions, shipping && promotions), { checkoutId }, options),
+        ),
+      )
+    : await executeCartGraphQL(GET_CHECKOUT_QUERY, { checkoutId }, options)
   return json?.data?.Checkout?.GetCheckout
 }
 

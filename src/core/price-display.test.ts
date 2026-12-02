@@ -27,13 +27,20 @@ describe('priceDisplayOf — off unless the brand switched it on', () => {
 describe('priceDisplayView — the Hedvig Mini Dress as villoid.no shows it', () => {
   const config = priceDisplayOf(ON)!
 
-  it('with PARTY25 live: the promotion\'s price, «Opprinnelig» −25 %, the lowest equal to it is not repeated', () => {
+  it('with PARTY25 live: the promotion\'s price, «Opprinnelig» −25 % struck; the lowest equal to it (0 %) is not shown — as the brand\'s theme', () => {
     const view = priceDisplayView(config, { unitPrice: 1199, promotionPrice: 899.25, compareAt: 1199, lowest: 899.25 })!
     expect(view.main).toBe(899.25)
     expect(view.reduced).toBe(true)
-    expect(view.original).toEqual({ price: 1199, off: -25, saveType: 'percent' })
-    expect(view.lowest).toEqual({ price: 899.25, off: 0, saveType: 'percent' })
+    expect(view.original).toEqual({ price: 1199, off: -25, saveType: 'percent', struck: true })
+    expect(view.lowest).toBeUndefined()
     expect(view.note).toBe('original')
+  })
+
+  it('a lowest price under the main price: shown as it is (not struck), with the signed difference', () => {
+    const view = priceDisplayView(config, { unitPrice: 999, compareAt: 1299, lowest: 899 })!
+    expect(view.lowest).toEqual({ price: 899, off: 11, saveType: 'percent', struck: false })
+    // A difference that rounds to nothing: no line.
+    expect(priceDisplayView(config, { unitPrice: 999, compareAt: 1299, lowest: 1001 })!.lowest).toBeUndefined()
   })
 
   it('no promotion, compare-at equal to the price (as the brand keeps it on every product): no «Opprinnelig» line, not red', () => {
@@ -47,11 +54,11 @@ describe('priceDisplayView — the Hedvig Mini Dress as villoid.no shows it', ()
 
   it('in kroner with saveType amount', () => {
     const view = priceDisplayView(priceDisplayOf({ ...ON, saveType: 'amount' }), { unitPrice: 699, compareAt: 999 })!
-    expect(view.original).toEqual({ price: 999, off: -300, saveType: 'amount' })
+    expect(view.original).toEqual({ price: 999, off: -300, saveType: 'amount', struck: true })
   })
 
   it('the lowest of 30 days: shown when it differs from the compare-at price; with the note «both» when they are the same', () => {
-    expect(priceDisplayView(config, { unitPrice: 699, compareAt: 999, lowest: 799 })!.lowest).toEqual({ price: 799, off: -13, saveType: 'percent' })
+    expect(priceDisplayView(config, { unitPrice: 699, compareAt: 999, lowest: 799 })!.lowest).toEqual({ price: 799, off: -13, saveType: 'percent', struck: true })
     const same = priceDisplayView(config, { unitPrice: 699, compareAt: 999, lowest: 999 })!
     expect(same.lowest).toBeUndefined()
     expect(same.note).toBe('both')

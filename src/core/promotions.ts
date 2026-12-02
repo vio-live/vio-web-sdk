@@ -420,6 +420,8 @@ export function promotionHintsOf(raw: unknown): CartPromotionHint[] {
     const h = entry as Record<string, unknown>
     const id = promotionIdOf(h.id)
     if (!id || out.some((x) => x.id === id)) continue
+    // A percentage hint without a percentage says nothing to unlock.
+    if (promotionKindOf(h.kind) !== 'free_shipping' && !((num(h.percentage) ?? 0) > 0)) continue
     const items = num(h.items_missing)
     const amount = num(h.amount_missing)
     const saving = num(h.potential_saving)
@@ -465,9 +467,13 @@ export function shippingDiscountsOf(raw: unknown): CartShippingDiscount[] {
   return out
 }
 
-/** What a shipping discount is called on the row: the code, else the promotion's title (none for a campaign's code). */
+/**
+ * What a shipping discount is called on the row: a code's code — none for a
+ * campaign's code, whose text the page never shows (just «Gratis», never its
+ * description) — or a promotion's title.
+ */
 export function shippingDiscountLabel(discount: Pick<CartShippingDiscount, 'source' | 'code' | 'title'>): string {
-  return (discount.source === 'PROMOTION' ? discount.title || discount.code : discount.code || discount.title) || ''
+  return (discount.source === 'PROMOTION' ? discount.title || discount.code : discount.code) || ''
 }
 
 /**

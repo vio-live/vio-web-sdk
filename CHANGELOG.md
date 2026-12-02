@@ -34,7 +34,9 @@ and *when*, and links there.
   as it is, against `minQuantity`, `maxQuantity` and `minSubtotal`). When it does not, the badge and price stay with
   its conditions under them («Kampanjepris ved kjøp av 2 varer for minst 699 Kr») and «Kjøp nå med Vipps» / Apple Pay
   add to the cart and open the checkout instead of paying the list price in one tap. When it does, only the ways to
-  pay that take discounts are on, as with a discounted cart.
+  pay that take discounts are on, as with a discounted cart — and the line under Vipps («Betaler hele handlekurven ·
+  n varer · total») says the total with the promotion, as Commerce will charge it (no amount when it cannot be
+  worked out).
 - A cart that shows a promotion is read again when the promotion ends, and when the tab comes back into view after
   it ended.
 - Promotions without an end (`endsAt: null`) are accepted; `markets: []` applies nowhere (`null`: everywhere);

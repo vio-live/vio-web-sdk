@@ -240,6 +240,44 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
       expect(el.discountOff('klarna')).toBe(true)
     })
 
+    describe('the note under Vipps, which pays the whole cart', () => {
+      const topLine = (extra: Record<string, unknown> = {}) => ({
+        id: 't', productId: 422164, sponsorId: SPONSOR, brand: 'Villoid', name: 'Top', quantity: 1, unitPrice: 599, currency: 'NOK', imageUrl: '', ...extra,
+      })
+      const withCart = (...items: unknown[]) =>
+        vi.spyOn(Vio.cart, 'getCart').mockReturnValue({ sponsorId: SPONSOR, currency: 'NOK', items } as any)
+      const note = (el: HTMLElement) => text(el.shadowRoot!.querySelector('.vipps-note-cart'))
+
+      it('this purchase unlocks the promotion: the total with it, as Commerce will charge it', async () => {
+        withPromotions([{ ...PARTY25, productIds: [422163, 422164] }])
+        withCart(topLine())
+        const el = await openWith()
+        // 599 × 75 % + 1 199 × 75 % = 449,25 + 899,25.
+        expect(note(el)).toBe('Betaler hele handlekurven · 2 varer · 1 348,50 Kr')
+      })
+
+      it('the promotion is on the cart already: the server\'s amount for its lines, the promotion\'s price for this one', async () => {
+        withPromotions([{ ...PARTY25, productIds: [422163, 422164] }])
+        withCart(topLine({ discount: 149.75, promotionId: '1641234567890' }))
+        const el = await openWith()
+        expect(note(el)).toBe('Betaler hele handlekurven · 2 varer · 1 348,50 Kr')
+      })
+
+      it('it cannot be worked out (a line in another currency): no amount rather than a wrong one', async () => {
+        withPromotions([{ ...PARTY25, productIds: [422163, 422164], minSubtotal: null }])
+        withCart(topLine({ currency: 'SEK' }))
+        const el = await openWith()
+        expect(note(el)).toBe('Betaler hele handlekurven · 2 varer')
+      })
+
+      it('this purchase does not get it: the list prices, as before', async () => {
+        withPromotions([{ ...PARTY25, productIds: [422163, 422164], minQuantity: 3 }])
+        withCart(topLine())
+        const el = await openWith()
+        expect(note(el)).toBe('Betaler hele handlekurven · 2 varer · 1 798 Kr')
+      })
+    })
+
     it('more units than the promotion takes (maxQuantity): no promotion price at all', async () => {
       withPromotions([{ ...PARTY25, maxQuantity: 3 }])
       const el = await openWith()

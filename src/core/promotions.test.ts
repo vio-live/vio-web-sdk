@@ -15,6 +15,7 @@ import {
   msUntilPromotionChange,
   promotionHintsOf,
   promotionPrices,
+  promotionCartTotal,
   promotionConditionsMet,
   promotionUnitPrice,
   sponsorPromotionsOf,
@@ -313,5 +314,31 @@ describe('promotionConditionsMet — does this purchase, with the brand\'s cart,
   it('without conditions one unit is enough', () => {
     expect(promotionConditionsMet({ ...PARTY25, minQuantity: null, minSubtotal: null, maxQuantity: null }, [dress(1)]).met).toBe(true)
     expect(promotionConditionsMet({ ...PARTY25, minQuantity: null, minSubtotal: null }, [dress(0)]).met).toBe(false)
+  })
+})
+
+describe('promotionCartTotal — what Vipps will charge once the promotion is on', () => {
+  const top = { productId: 422164, quantity: 1, unitPrice: 599, currency: 'NOK' }
+  const dress = { productId: 422163, quantity: 1, unitPrice: 1199, currency: 'NOK' }
+
+  it('each line of the promotion\'s products at its price per unit, rounded as Commerce rounds it', () => {
+    // 599 × 75 % = 449,25 and 1 199 × 75 % = 899,25.
+    expect(promotionCartTotal([top, dress], PARTY25, 'NOK')).toBe(1348.5)
+    // Per unit, then times the units: 0,05 Kr at 50 % is 0,02 each.
+    expect(promotionCartTotal([{ productId: 422163, quantity: 3, unitPrice: 0.05 }], { productIds: [422163], percentage: 50 })).toBe(0.06)
+  })
+
+  it('other lines at what they cost now (their discount counted)', () => {
+    const other = { productId: 1, quantity: 2, unitPrice: 100, discount: 20, currency: 'NOK' }
+    expect(promotionCartTotal([other, dress], PARTY25, 'NOK')).toBe(180 + 899.25)
+  })
+
+  it('a line Commerce already takes more off (a code) keeps its own amount; one the promotion is on keeps the server\'s', () => {
+    expect(promotionCartTotal([{ ...top, discount: 300 }, dress], PARTY25, 'NOK')).toBe(299 + 899.25)
+    expect(promotionCartTotal([{ ...top, discount: 149.75 }, dress], PARTY25, 'NOK')).toBe(1348.5)
+  })
+
+  it('lines in another currency: no total rather than a wrong one', () => {
+    expect(promotionCartTotal([{ ...top, currency: 'SEK' }, dress], PARTY25, 'NOK')).toBeNull()
   })
 })

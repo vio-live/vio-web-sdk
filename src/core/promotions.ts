@@ -443,3 +443,45 @@ export function mergeDiscountParts(lists: ReadonlyArray<ReadonlyArray<DiscountPa
   }
   return out
 }
+
+/** A line of the cart a promotion's total is estimated for: what PromotionLine has, plus what Commerce already takes off it. */
+export interface PromotionCartLine extends PromotionLine {
+  /** What Commerce already takes off the whole line (a code's, or the promotion's once applied); 0 or absent without. */
+  discount?: number
+}
+
+/**
+ * What the brand's cart will cost once Commerce applies the promotion to it —
+ * for a purchase that meets it, before Commerce has said (ADR-0044): each
+ * line of the promotion's products at the promotion's price per unit, rounded
+ * to the øre as Commerce rounds it (`promotionUnitPrice`) — or what Commerce
+ * already takes off that line when that is more (per line the larger of a
+ * code and a promotion wins; a line the promotion is on already keeps the
+ * server's own amount) — and every other line at what it costs now. `null`
+ * when the lines are not all in one currency: no total rather than a wrong one.
+ */
+export function promotionCartTotal(
+  lines: ReadonlyArray<PromotionCartLine>,
+  promotion: Pick<SponsorPromotion, 'productIds' | 'percentage'>,
+  currency?: string,
+): number | null {
+  const money = text(currency).toUpperCase()
+  const ids = Array.isArray(promotion.productIds) ? promotion.productIds : []
+  let totalMinor = 0
+  for (const line of lines) {
+    const lineCurrency = text(line?.currency).toUpperCase()
+    if (money && lineCurrency && lineCurrency !== money) return null
+    const qty = num(line?.quantity) ?? 0
+    const unit = num(line?.unitPrice) ?? 0
+    if (!(qty > 0) || !(unit > 0)) continue
+    const listMinor = Math.round(unit * 100) * qty
+    const hadMinor = Math.min(listMinor, Math.max(0, Math.round((num(line.discount) ?? 0) * 100)))
+    let offMinor = hadMinor
+    if (ids.includes(Number(line.productId))) {
+      const perUnitOff = Math.round(unit * 100) - Math.round(promotionUnitPrice(unit, promotion.percentage) * 100)
+      offMinor = Math.max(hadMinor, perUnitOff * qty)
+    }
+    totalMinor += listMinor - offMinor
+  }
+  return totalMinor / 100
+}

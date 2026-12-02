@@ -64,6 +64,7 @@ import { BottomSheet } from '../bottom-sheet.js'
 import { errorText, friendlyPaymentError, paymentErrorText, withoutOtherMethodHint, CART_PAID_MESSAGE } from '../checkout-errors.js'
 import { isCheckoutSuperseded } from '../../core/checkout/checkout-manager.js'
 import { isGiftOnlyCart } from '../../core/cart/discount.js'
+import { discountReasonOfError } from '../../core/cart/discount-code.js'
 import {
   cartCarriesDiscount,
   cartDiscountIsPromotion,
@@ -1224,7 +1225,7 @@ export class VioCheckout extends LitElement {
   private async pollVippsStatus(
     checkoutId: string,
     sponsorId: number,
-  ): Promise<{ outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled'; sawStatus: boolean }> {
+  ): Promise<{ outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled' | 'market'; sawStatus: boolean }> {
     let sawStatus = false
     for (let attempt = 0; attempt < VioCheckout.VIPPS_STATUS_MAX_ATTEMPTS; attempt++) {
       if (attempt > 0) {
@@ -1247,10 +1248,16 @@ export class VioCheckout extends LitElement {
         sawStatus = true
         // The cart was paid through another checkout (another tab): not a failure.
         if (vippsStatus?.duplicate_of) return { outcome: 'duplicate', sawStatus }
+        // The address Vipps handed over is outside the countries of the brand's
+        // promotion or free shipping (ADR-0044/0045): Commerce released the
+        // reservation and made no order — said as such, the cart kept.
+        if (state === 'PROMOTION_MARKET_MISMATCH') return { outcome: 'market', sawStatus }
         if (state === 'AUTHORIZED') return { outcome: 'paid', sawStatus }
         if (state === 'CREATED') continue
         return { outcome: 'failed', sawStatus }
       } catch (err) {
+        // The same refusal as a coded error of the status call: as above.
+        if (discountReasonOfError(err) === 'PROMOTION_MARKET_MISMATCH') return { outcome: 'market', sawStatus: true }
         if (typeof console !== 'undefined') {
           console.warn('[VioCheckout] GetVippsStatus attempt failed:', err)
         }
@@ -1267,7 +1274,7 @@ export class VioCheckout extends LitElement {
    * is the GetCheckout answer that said "paid", when there was one: the
    * receipt is read from it instead of asking again. */
   private applyReturnOutcome(
-    outcome: 'paid' | 'failed' | 'pending' | 'duplicate',
+    outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'market',
     sawStatus: boolean,
     vioMethod: string,
     sponsorId: number,
@@ -1299,6 +1306,13 @@ export class VioCheckout extends LitElement {
     } else if (outcome === 'duplicate') {
       this.paymentError = CART_PAID_MESSAGE
       this.open = true
+    } else if (outcome === 'market') {
+      // No order, nothing charged (the reservation was released): why, with the
+      // countries the brand's promotion is for — the cart stays as it was.
+      const cart = sponsorId > 0 ? Vio.cart.getCart(sponsorId) : undefined
+      this.paymentError = promotionMarketText(sponsorId > 0 ? brandPromotionMarkets(cart ?? { sponsorId }) : [])
+      this.open = true
+      returnCancelled({ method: vioMethod, sponsorId, source: 'checkout', checkoutId })
     } else if (outcome === 'failed') {
       this.paymentError = 'Betalingen ble avbrutt eller feilet. Vennligst prøv igjen.'
       this.open = true

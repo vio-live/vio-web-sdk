@@ -37,6 +37,9 @@ and *when*, and links there.
   pay that take discounts are on, as with a discounted cart — and the line under Vipps («Betaler hele handlekurven ·
   n varer · total») says the total with the promotion, as Commerce will charge it (no amount when it cannot be
   worked out).
+- Back from Vipps with an address outside the countries of the brand's promotion or free shipping (Vipps' status
+  `PROMOTION_MARKET_MISMATCH`: no order, the reservation released), the checkout says «Kampanjen gjelder bare for
+  levering i Norge.» (or the general sentence) instead of a failed payment, and the cart stays.
 - A cart that shows a promotion is read again when the promotion ends, and when the tab comes back into view after
   it ended.
 - **Free shipping (ADR-0045)**: a free-shipping code or the brand's free-shipping promotion strikes the shipping

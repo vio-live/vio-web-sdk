@@ -15,9 +15,9 @@
  * `feature/promociones-marca` at `45c71dc`; plus `GetCheckoutDTO.duplicate_of`,
  * a field of the gateway's code its committed `schema.gql` does not list yet;
  * and ADR-0045's free shipping — `shipping_discounts` / `ShippingDiscountDTO`,
- * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — written from the
- * ADR's contract before the gateway has it: compare when it lands; likewise
- * ADR-0046's `Product.lowest_price`;
+ * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — and ADR-0046's
+ * `Product.lowest_price`: written from the ADRs, and checked against the
+ * gateway's `feature/promociones-marca` at `47a029e` (the same names);
  * refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.

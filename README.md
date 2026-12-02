@@ -1730,6 +1730,51 @@ for a brand that shows it (gateway feature `product_lowest_price`). Cart lines a
 `::part(price-main)`, `price-original`, `price-lowest`, `price-info`, `price-note`.
 `Vio.priceDisplay(sponsorId)`, `priceDisplayView()` for a host's own cards.
 
+## Automatic promotions on host pages (ADR-0047)
+
+A host that renders its own product cards (server-side, not `<vio-product>`) gets the brand's
+promotion on them with a few attributes and no code — what is shown is managed per campaign in
+Vio's dashboard (apply the brand's promotions, the campaign banner, the price before and after).
+
+| Attribute | On | What it does |
+|---|---|---|
+| `data-vio-product-id="422163"` | the card | the Vio product |
+| `data-vio-sponsor-id="1323"` | the card | its brand |
+| `data-vio-campaign-id="5"` | the card (optional) | the campaign whose channel sells it; else the nearest `[data-vio-campaign]`, else the page's |
+| `data-vio-price` | the element with the price, inside the card | its content is replaced by the promotion's price (or the brand's before-and-after, ADR-0046) |
+| `data-vio-badge-slot` | an element inside the card (optional) | where the badge goes; else first in the card |
+| `data-vio-price-amount`, `data-vio-compare-at-amount`, `data-vio-lowest-price-amount` | the card (optional) | the prices as numbers, for a product the page has not loaded (the CDN snapshot usually has them) |
+| `data-vio-campaign="5"` | the article's container | the campaign banner goes first in it, when the campaign shows one |
+
+**Replit (Mote & Livsstil):** add `data-vio-product-id` and `data-vio-sponsor-id` on each
+`.seo-product-card`, and `data-vio-price` on its `.price`:
+
+```html
+<article class="seo-product-card" data-vio-product-id="422163" data-vio-sponsor-id="1323">
+  …
+  <p class="price" data-vio-price>1 199 kr</p>
+</article>
+```
+
+The articles already carry `data-vio-campaign="<id>"`. Nothing else.
+
+- **What the card gets**, while a promotion of that brand that includes the product is live: the
+  badge (`.vio-promo-badge`, in the brand's colours when it has them) and, in `[data-vio-price]`,
+  the price with the promotion and the price before struck — or the brand's «Opprinnelig» /
+  «Siste laveste pris» lines when its price display is on. The prices come from the CDN snapshot
+  or the products the SDK loaded; without them, from the card's own `data-vio-*-amount`; else
+  only the badge is shown.
+- **What the server rendered stays** until the SDK has loaded, when there is nothing to show, and
+  comes back when the promotion ends (while the page is open).
+- **Cards added later** (infinite scroll, a client render) are decorated as they come
+  (`MutationObserver`). Decorating is idempotent.
+- **The banner**: when the campaign's brand has the banner on (`commerce.promotionBanner`), one
+  `<vio-promotion-banner sponsor-id campaign-id>` goes first in `[data-vio-campaign="<id>"]`
+  while a promotion is live; it goes when the flag is turned off or the promotion ends.
+- **A page without these attributes**: nothing happens — not even a bootstrap request.
+- Styling: `.vio-promo-badge`, `.vio-promo-prices`, `.vio-promo-price`, `.vio-promo-before`,
+  `.vio-price-main`, `.vio-price-ref`; `--vio-promo-badge-bg`, `--vio-promo-price-color`.
+
 ## Headless / SSR
 
 The root and `/core` entries export the framework-agnostic core with **no DOM side-effects** — SSR-safe and **tree-shakeable** (importing one helper pulls only that helper, ~0.5 kB):

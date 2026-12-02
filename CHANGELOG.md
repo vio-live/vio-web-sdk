@@ -37,6 +37,11 @@ and *when*, and links there.
   pay that take discounts are on, as with a discounted cart — and the line under Vipps («Betaler hele handlekurven ·
   n varer · total») says the total with the promotion, as Commerce will charge it (no amount when it cannot be
   worked out).
+- **Automatic promotions on host pages (ADR-0047)**: a host's own cards with `data-vio-product-id` and
+  `data-vio-sponsor-id` get the promotion's badge and price (in `[data-vio-price]`, the brand's before-and-after when it
+  is on), cards added later included; `[data-vio-campaign="<id>"]` gets the campaign banner when the campaign's brand
+  has `commerce.promotionBanner`. Nothing on a page without the attributes. See
+  [README → Automatic promotions on host pages](README.md#automatic-promotions-on-host-pages-adr-0047).
 - Review fixes: a free-shipping discount is dropped from the cart as soon as a change's answer does not say it (lines,
   shipping) and the cart is read again — a cap the new rate is above never shows a total too low; «Gratis» only for a
   known rate the discount covers («Beregnes i kassen» and «fra» stay); the product page's «−X%» is against the price
@@ -74,6 +79,8 @@ and *when*, and links there.
 - **Backends first**: the badge needs `commerce.promotions` in the bootstrap (campaigns), the cart rows need the
   gateway's `promotions` / `promotion_hints` / `price.promotion_id` (graphql) and shopcart applying them. Without
   them nothing shows and nothing changes.
+- **Replit**: add `data-vio-product-id` and `data-vio-sponsor-id` on `.seo-product-card` and `data-vio-price` on its
+  `.price` (README → Automatic promotions on host pages); the rest is managed in Vio's dashboard per campaign.
 - A host that draws its own `<vio-product>` cards sets `price-amount` (and `compare-at-amount`, `price-currency`) to
   show the promotion; server-rendered cards that do not use the element need their own badge (`Vio.livePromotion` +
   `promotionUnitPrice`).

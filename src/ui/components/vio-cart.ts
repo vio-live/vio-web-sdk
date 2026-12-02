@@ -51,7 +51,7 @@ import {
   type OfferedMethod,
 } from '../discount.js'
 import { bestPromotionHint, cartDiscountParts, mergeDiscountParts } from '../../core/promotions.js'
-import { brandHasPromotions } from '../promotion-price.js'
+import { brandHasPromotions, brandPromotionMarkets } from '../promotion-price.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 
@@ -962,6 +962,7 @@ export class VioCart extends LitElement {
         this.paymentNotice = discountPaymentText(reason, {
           promotion: cartDiscountIsPromotion(cart, brandHasPromotions(cart)),
           vippsOnly: false,
+          markets: brandPromotionMarkets(cart),
         })
         return
       }

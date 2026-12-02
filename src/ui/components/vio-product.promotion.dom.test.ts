@@ -110,7 +110,7 @@ describe('<vio-product> with the brand\'s promotion', () => {
 
   it('…and a render after the end does not show it either (cached page, no timer)', async () => {
     withPromotions([PARTY25])
-    vi.setSystemTime(Date.parse(PARTY25.endsAt))
+    vi.setSystemTime(Date.parse(PARTY25.endsAt!))
     const el = await card(DRESS)
     expect(el.shadowRoot!.querySelector('.promo-badge')).toBeNull()
   })
@@ -122,6 +122,7 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
     brand: 'Villoid',
     title: 'Hedvig Mini Dress',
     price: { amount: 959.2, amount_incl_taxes: 1199, currency_code: 'NOK' },
+    quantity: 10,
     images: [],
     variants: [],
     options: [],
@@ -151,6 +152,102 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
     expect(text(row.querySelector('.price'))).toBe('Kampanjepris 899,25 Kr')
     expect(text(row.querySelector('.compare-at'))).toBe('Ordinær pris 1 199 Kr')
     expect(text(row.querySelector('.promo-badge'))).toBe('Kampanje PARTY25')
+  })
+
+  describe('does THIS purchase get it (PARTY25: 2 units, at least 699 Kr)', () => {
+    const VIPPS = { name: 'Vipps', config: [{ name: 'discounts', value: true }] }
+    const KLARNA = { name: 'Klarna', config: [{ name: 'discounts', value: false }] }
+    let added: ReturnType<typeof vi.fn>
+    let opened: CustomEvent[]
+    const onOpen = (e: Event) => opened.push(e as CustomEvent)
+
+    beforeEach(() => {
+      added = vi.fn()
+      opened = []
+      vi.spyOn(Vio.cart, 'addProduct').mockImplementation(added as any)
+      vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true)
+      vi.spyOn(Vio.checkout, 'prepareApplePayFor').mockResolvedValue({ available: false, show: async () => {} } as any)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      document.addEventListener('vio:checkout-open', onOpen)
+    })
+    afterEach(() => {
+      document.removeEventListener('vio:checkout-open', onOpen)
+      document.querySelectorAll('.vio-redirect-overlay').forEach((n) => n.remove())
+    })
+
+    async function openWith(methods: unknown[] = [VIPPS, KLARNA]) {
+      const el = await open()
+      el.availableMethods = (methods as Array<{ name: string }>).map((m) => m.name)
+      el.offeredMethodInfo = methods
+      await settle(el)
+      return el
+    }
+
+    it('one unit: badge and price stay, the conditions under the price', async () => {
+      withPromotions([PARTY25])
+      const el = await openWith()
+      expect(text(el.shadowRoot!.querySelector('.promo-badge'))).toBe('Kampanje PARTY25')
+      expect(text(el.shadowRoot!.querySelector('.promo-condition'))).toBe('Kampanjepris ved kjøp av 2 varer for minst 699 Kr')
+    })
+
+    it('one unit: «Kjøp nå med Vipps» does not go straight to Vipps at the list price — the product goes in the cart and the checkout opens', async () => {
+      withPromotions([PARTY25])
+      const express = vi.spyOn(Vio.checkout, 'startVippsExpress').mockResolvedValue({ payment_url: 'https://vipps.test' } as any)
+      const el = await openWith()
+      expect(el.vippsGoesStraightToApp()).toBe(false)
+      el.buyWithVipps()
+      await settle(el)
+      expect(express).not.toHaveBeenCalled()
+      expect(added).toHaveBeenCalledTimes(1)
+      expect(opened.map((e) => e.detail.paymentMethod)).toEqual(['vipps'])
+    })
+
+    it('one unit: the Apple Pay sheet (list price) does not open — the checkout does', async () => {
+      withPromotions([PARTY25])
+      const el = await openWith([VIPPS, { name: 'Apple Pay', config: [{ name: 'discounts', value: false }] }])
+      const show = vi.fn()
+      el.applePayHandle = { show }
+      el.applePayAmount = 1199
+      el.buyWithApplePay()
+      expect(show).not.toHaveBeenCalled()
+      expect(opened.map((e) => e.detail.paymentMethod)).toEqual(['apple-pay'])
+    })
+
+    it('two units: no conditions line; Klarna off with the promotion\'s note; Vipps Express goes on', async () => {
+      withPromotions([PARTY25])
+      const express = vi.spyOn(Vio.checkout, 'startVippsExpress').mockResolvedValue({ payment_url: 'https://vipps.test' } as any)
+      const el = await openWith()
+      el.quantity = 2
+      await settle(el)
+      expect(el.shadowRoot!.querySelector('.promo-condition')).toBeNull()
+      expect(el.discountOff('klarna')).toBe(true)
+      expect(el.discountOff('vipps')).toBe(false)
+      expect(text(el.shadowRoot!.querySelector('.vipps-only-note'))).toBe('Med kampanjerabatt kan du bare betale med Vipps.')
+      el.buyWithVipps()
+      await vi.waitFor(() => expect(express).toHaveBeenCalledTimes(1))
+      expect(opened).toEqual([])
+    })
+
+    it('one unit with a qualifying line already in the brand\'s cart: it gets it (the cart\'s lines count)', async () => {
+      withPromotions([{ ...PARTY25, productIds: [422163, 422164] }])
+      vi.spyOn(Vio.cart, 'getCart').mockReturnValue({
+        sponsorId: SPONSOR,
+        currency: 'NOK',
+        items: [{ id: 't', productId: 422164, sponsorId: SPONSOR, brand: 'Villoid', name: 'Top', quantity: 1, unitPrice: 599, currency: 'NOK', imageUrl: '' }],
+      } as any)
+      const el = await openWith()
+      expect(el.shadowRoot!.querySelector('.promo-condition')).toBeNull()
+      expect(el.discountOff('klarna')).toBe(true)
+    })
+
+    it('more units than the promotion takes (maxQuantity): no promotion price at all', async () => {
+      withPromotions([{ ...PARTY25, maxQuantity: 3 }])
+      const el = await openWith()
+      el.quantity = 4
+      await settle(el)
+      expect(el.shadowRoot!.querySelector('.promo-badge')).toBeNull()
+      expect(text(el.shadowRoot!.querySelector('.price-row .price'))).toBe('1 199 Kr')
+    })
   })
 
   it('without a promotion the row is the one it always was', async () => {

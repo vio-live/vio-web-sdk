@@ -135,4 +135,28 @@ describe('the ways to pay with the promotion on', () => {
     await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Kampanjen er endret – prisene er oppdatert.'))
     expect(opened).not.toHaveBeenCalled()
   })
+
+  it('Vipps refused for the market: said on the cart with the countries it is for — the checkout does not open', async () => {
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({
+      id: SPONSOR,
+      name: 'Villoid',
+      commerce: {
+        apiKey: 'k',
+        promotions: [{ id: 'p', title: 'PARTY25', percentage: 25, startsAt: '2026-01-01T00:00:00Z', endsAt: null, markets: ['NO'], productIds: [422163] }],
+      },
+    } as any)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true as any)
+    vi.spyOn(Vio.checkout, 'startVippsExpress').mockRejectedValue(
+      Object.assign(new Error('Payment Vipps not initialize: not for this market'), {
+        graphql: { hasData: false, errors: [{ message: 'not for this market', extensions: { code: 'PROMOTION_MARKET_MISMATCH' } }] },
+      }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const opened = vi.fn()
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }, { ...TOP, discount: 149.75, promotionId: 'p' }], { promotions: APPLIED })
+    el.addEventListener('vio:checkout-open', opened)
+    el.onVipps()
+    await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Kampanjen gjelder bare for levering i Norge.'))
+    expect(opened).not.toHaveBeenCalled()
+  })
 })

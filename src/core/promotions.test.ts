@@ -15,6 +15,7 @@ import {
   msUntilPromotionChange,
   promotionHintsOf,
   promotionPrices,
+  promotionConditionsMet,
   promotionUnitPrice,
   sponsorPromotionsOf,
 } from './promotions.js'
@@ -30,6 +31,7 @@ const PARTY25 = {
   startsAt: '2026-12-01T23:00:00Z',
   endsAt: '2026-12-07T01:00:00Z',
   minQuantity: 2,
+  maxQuantity: 80,
   minSubtotal: { amount: 699, currency: 'NOK' },
   markets: ['NO'],
   productIds: [422163, 422164],
@@ -50,9 +52,21 @@ describe('sponsorPromotionsOf — the bootstrap block\'s promotions, checked', (
     expect(p!.productIds).toEqual([422163, 422164])
   })
 
-  it('no minimum and every market come out as null', () => {
-    const [p] = sponsorPromotionsOf([{ ...PARTY25, minQuantity: null, minSubtotal: null, markets: null }])
-    expect(p).toMatchObject({ minQuantity: null, minSubtotal: null, markets: null })
+  it('no minimum, no maximum and every market come out as null', () => {
+    const [p] = sponsorPromotionsOf([{ ...PARTY25, minQuantity: null, maxQuantity: undefined, minSubtotal: null, markets: null }])
+    expect(p).toMatchObject({ minQuantity: null, maxQuantity: null, minSubtotal: null, markets: null })
+  })
+
+  it('an open-ended discount (endsAt null or absent) is kept, with no end', () => {
+    const [a] = sponsorPromotionsOf([{ ...PARTY25, endsAt: null }])
+    expect(a?.endsAt).toBeNull()
+    const { endsAt: _drop, ...noEnd } = PARTY25
+    expect(sponsorPromotionsOf([noEnd])[0]?.endsAt).toBeNull()
+  })
+
+  it('markets: [] is nowhere, kept as it is (null is everywhere)', () => {
+    expect(sponsorPromotionsOf([{ ...PARTY25, markets: [] }])[0]?.markets).toEqual([])
+    expect(sponsorPromotionsOf([{ ...PARTY25, markets: ['', ' '] }])[0]?.markets).toEqual([])
   })
 
   it('drops — never guesses — a promotion without id, title, a 1–90 percentage, valid instants or products', () => {
@@ -85,7 +99,15 @@ describe('isPromotionLive — [startsAt, endsAt) by the browser\'s clock', () =>
 
   it('an instant that does not parse is never live', () => {
     expect(isPromotionLive({ startsAt: 'x', endsAt: PARTY25.endsAt }, START + 1)).toBe(false)
-    expect(isPromotionLive({ startsAt: PARTY25.startsAt, endsAt: '' }, START + 1)).toBe(false)
+    expect(isPromotionLive({ startsAt: PARTY25.startsAt, endsAt: 'later' }, START + 1)).toBe(false)
+  })
+
+  it('no end: live from the start on, never over', () => {
+    const open = { startsAt: PARTY25.startsAt, endsAt: null }
+    expect(isPromotionLive(open, START - 1)).toBe(false)
+    expect(isPromotionLive(open, END + 365 * 86_400_000)).toBe(true)
+    expect(isPromotionNotOver(open, END + 365 * 86_400_000)).toBe(true)
+    expect(msUntilPromotionChange(sponsorPromotionsOf([{ ...PARTY25, endsAt: null }]), 422163, START + 1)).toBeNull()
   })
 
   it('not over: before the end, started or not', () => {
@@ -114,6 +136,15 @@ describe('livePromotionFor — the promotion a product shows now', () => {
     expect(livePromotionFor(list, 422163, { now, country: 'NO' })?.id).toBe(PARTY25.id)
     expect(livePromotionFor(list, 422163, { now, currency: 'SEK' })).toBeNull()
     expect(livePromotionFor(list, 422163, { now, currency: 'nok' })?.id).toBe(PARTY25.id)
+  })
+
+  it('markets: [] applies nowhere', () => {
+    expect(livePromotionFor(sponsorPromotionsOf([{ ...PARTY25, markets: [] }]), 422163, { now, country: 'NO' })).toBeNull()
+  })
+
+  it('more units at once than its maxQuantity: not shown', () => {
+    expect(livePromotionFor(list, 422163, { now, quantity: 80 })?.id).toBe(PARTY25.id)
+    expect(livePromotionFor(list, 422163, { now, quantity: 81 })).toBeNull()
   })
 
   it('a promotion for every market applies anywhere', () => {
@@ -246,5 +277,41 @@ describe('cartDiscountParts — the rows of what a cart\'s discounts take off', 
     expect(mergeDiscountParts([[{ kind: 'code', amount: 1, code: 'A' }], [{ kind: 'code', amount: 1, code: 'B' }]])).toEqual([
       { kind: 'code', amount: 2 },
     ])
+  })
+})
+
+describe('promotionConditionsMet — does this purchase, with the brand\'s cart, get the promotion', () => {
+  const dress = (quantity: number, extra: Record<string, unknown> = {}) => ({ productId: 422163, quantity, unitPrice: 349, currency: 'NOK', ...extra })
+
+  it('one dress at 349 Kr: one unit and 350 Kr short of PARTY25 (2 units, 699 Kr)', () => {
+    expect(promotionConditionsMet(PARTY25, [dress(1)])).toEqual({ met: false, itemsMissing: 1, amountMissing: 350, overMax: false })
+  })
+
+  it('two units but under the amount: still not', () => {
+    expect(promotionConditionsMet(PARTY25, [dress(2)])).toMatchObject({ met: false, itemsMissing: 0, amountMissing: 1 })
+  })
+
+  it('the cart\'s lines count too: one in the cart and one more bought now', () => {
+    const top = { productId: 422164, quantity: 1, unitPrice: 599, currency: 'NOK' }
+    expect(promotionConditionsMet(PARTY25, [top, dress(1)]).met).toBe(true)
+  })
+
+  it('lines of other products, or in another currency, do not count', () => {
+    expect(promotionConditionsMet(PARTY25, [dress(1), { productId: 1, quantity: 5, unitPrice: 999 }]).met).toBe(false)
+    // Two units, but the one in SEK adds no amount: 349 of 699 Kr.
+    expect(promotionConditionsMet(PARTY25, [dress(1), dress(1, { unitPrice: 700, currency: 'SEK' })])).toMatchObject({
+      met: false,
+      itemsMissing: 0,
+      amountMissing: 350,
+    })
+  })
+
+  it('more units than it takes (maxQuantity): not met', () => {
+    expect(promotionConditionsMet(PARTY25, [dress(81)])).toMatchObject({ met: false, overMax: true })
+  })
+
+  it('without conditions one unit is enough', () => {
+    expect(promotionConditionsMet({ ...PARTY25, minQuantity: null, minSubtotal: null, maxQuantity: null }, [dress(1)]).met).toBe(true)
+    expect(promotionConditionsMet({ ...PARTY25, minQuantity: null, minSubtotal: null }, [dress(0)]).met).toBe(false)
   })
 })

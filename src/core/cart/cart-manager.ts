@@ -537,6 +537,8 @@ export class CartManager extends EventTarget {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('storage', this.onStorage)
     }
+    // A cart kept with a promotion that ends while the page is open is read again then.
+    this.armPromotionExpiry()
   }
 
   /** The page's connection is (or is no longer) this one; see `active`. */
@@ -1613,11 +1615,14 @@ export class CartManager extends EventTarget {
   /**
    * The brand's promotions are in play for this sponsor's cart: its selling
    * block has one that is not over (`hooks.promotionsFor`), or the cart was
-   * told of some — so the next read also says when they are gone.
+   * told of some — so the next read also says when they are gone — or a line
+   * has a discount and the cart no code: a promotion the bootstrap did not
+   * list (its shop did not answer in time, more products than it lists).
    */
   private promotionsInPlay(sponsorId: number): boolean {
     const cart = this.cartsBySponsor.get(sponsorId)
     if (cart?.promotions?.length || cart?.promotionHints?.length) return true
+    if (cart && !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && cart.items.some((i) => (i.discount ?? 0) > 0)) return true
     if (!this.hooks.promotionsFor) return false
     try {
       const list = this.hooks.promotionsFor(sponsorId, cart?.channelId)
@@ -2829,7 +2834,71 @@ export class CartManager extends EventTarget {
       itemCount: this.itemCount,
     }
     this.dispatchEvent(new CustomEvent<CartChangeDetail>('change', { detail }))
+    this.armPromotionExpiry()
   }
+
+  // MARK: - The end of a promotion on an open cart (ADR-0044)
+
+  private promotionExpiryTimer: ReturnType<typeof setTimeout> | undefined
+  private promotionVisibilityHooked = false
+
+  /**
+   * A cart that shows a promotion (applied, or close) is read again when it
+   * ends — the totals on screen must be the ones paid — so a timer waits for
+   * the earliest end among the carts' promotions (a second after it, for a
+   * clock a little behind Commerce's), and a tab that comes back into view
+   * reads again the carts whose promotion ended while it was hidden (a
+   * background tab's timers are throttled). Armed on every change; nothing
+   * without promotions.
+   */
+  private armPromotionExpiry(): void {
+    if (this.promotionExpiryTimer !== undefined) clearTimeout(this.promotionExpiryTimer)
+    this.promotionExpiryTimer = undefined
+    const now = Date.now()
+    let any = false
+    let next: number | undefined
+    for (const cart of this.cartsBySponsor.values()) {
+      for (const at of promotionEndsOf(cart)) {
+        any = true
+        if (at > now && (next === undefined || at < next)) next = at
+      }
+    }
+    if (!any) return
+    this.hookPromotionVisibility()
+    if (next === undefined || next - now > 2_147_000_000) return
+    this.promotionExpiryTimer = setTimeout(() => {
+      this.promotionExpiryTimer = undefined
+      this.rereadEndedPromotions()
+    }, next - now + 1_000)
+  }
+
+  /** The carts whose promotion (applied or close) has ended: read again (GetCart), then the timer for the next end. */
+  private rereadEndedPromotions(): void {
+    const now = Date.now()
+    for (const [sponsorId, cart] of this.cartsBySponsor) {
+      if (promotionEndsOf(cart).some((at) => at <= now)) this.syncPromotions(sponsorId)
+    }
+    this.armPromotionExpiry()
+  }
+
+  /** `visibilitychange`, once per manager and only once a cart shows a promotion with an end. */
+  private hookPromotionVisibility(): void {
+    if (this.promotionVisibilityHooked || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+    this.promotionVisibilityHooked = true
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.rereadEndedPromotions()
+    })
+  }
+}
+
+/** When the promotions a cart shows end (applied and close ones), as instants; open-ended ones have none. */
+function promotionEndsOf(cart: SponsorCartState): number[] {
+  const out: number[] = []
+  for (const p of [...(cart.promotions ?? []), ...(cart.promotionHints ?? [])]) {
+    const at = p?.endsAt ? Date.parse(p.endsAt) : NaN
+    if (Number.isFinite(at)) out.push(at)
+  }
+  return out
 }
 
 // ── Origins (where each unit of a line came from) ───────────────────────────

@@ -102,6 +102,8 @@ export const COUPON_REASONS = [
  *   take discounts (only the methods that do may pay for a cart with a code);
  * - `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` — the same for a cart with the
  *   brand's automatic promotion on it (ADR-0044);
+ * - `PROMOTION_MARKET_MISMATCH` — the promotion is not for the country the
+ *   order is delivered to (its `markets`);
  * - `PROMOTION_CHANGED` — the brand's promotion, checked again with fresh
  *   data right before charging, gives another total than the cart showed (it
  *   changed, ended, or its shop could not be asked): nothing was charged, and
@@ -113,6 +115,7 @@ export const DISCOUNT_PAYMENT_REASONS = [
   'DISCOUNT_UNAVAILABLE',
   'DISCOUNT_PAYMENT_METHOD_UNSUPPORTED',
   'PROMOTION_PAYMENT_METHOD_UNSUPPORTED',
+  'PROMOTION_MARKET_MISMATCH',
   'PROMOTION_CHANGED',
 ] as const
 

@@ -54,10 +54,12 @@ function instantOf(value: unknown): number | undefined {
 
 /**
  * The promotions of a selling block (`commerce.promotions`), each checked:
- * an id, a title, a percentage of 1–90, both instants parseable and the end
- * after the start, and the products as positive integers. One that is not
- * all that is dropped — a badge is never shown on a guess. `[]` for anything
- * that is not a list.
+ * an id, a title, a percentage of 1–90, a start that parses and an end that
+ * parses and is after it — or no end at all (`null`: an open-ended discount
+ * in the shop) — and the products as positive integers. One that is not all
+ * that is dropped — a badge is never shown on a guess. `markets: []` is kept
+ * as it is: nowhere (as the campaigns service and shopcart read it); `null`
+ * or absent is every market. `[]` for anything that is not a list.
  */
 export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
   if (!Array.isArray(raw)) return []
@@ -72,12 +74,15 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
     const endsAt = text(p.endsAt)
     const start = instantOf(startsAt)
     const end = instantOf(endsAt)
-    if (!id || !title || percentage === undefined || start === undefined || end === undefined || !(end > start)) continue
+    // An end that is there must parse and come after the start; none at all is open-ended.
+    const endOk = endsAt === '' ? p.endsAt === null || p.endsAt === undefined : end !== undefined && end > (start ?? Infinity)
+    if (!id || !title || percentage === undefined || start === undefined || !endOk) continue
     const productIds = Array.isArray(p.productIds)
       ? [...new Set(p.productIds.map((x) => num(x)).filter((x): x is number => x !== undefined && Number.isInteger(x) && x > 0))]
       : []
     if (productIds.length === 0) continue
     const minQuantity = num(p.minQuantity)
+    const maxQuantity = num(p.maxQuantity)
     const sub = p.minSubtotal as { amount?: unknown; currency?: unknown } | null | undefined
     const subAmount = num(sub?.amount)
     const subCurrency = text(sub?.currency).toUpperCase()
@@ -89,25 +94,37 @@ export function sponsorPromotionsOf(raw: unknown): SponsorPromotion[] {
       title,
       percentage,
       startsAt,
-      endsAt,
+      endsAt: endsAt || null,
       minQuantity: minQuantity !== undefined && minQuantity > 0 ? Math.floor(minQuantity) : null,
+      maxQuantity: maxQuantity !== undefined && maxQuantity > 0 ? Math.floor(maxQuantity) : null,
       minSubtotal: subAmount !== undefined && subAmount > 0 && subCurrency ? { amount: subAmount, currency: subCurrency } : null,
-      markets: markets && markets.length > 0 ? markets : null,
+      markets,
       productIds,
     })
   }
   return out
 }
 
-/** Live now: `startsAt ≤ now < endsAt` (by this browser's clock). An instant that does not parse is never live. */
-export function isPromotionLive(promotion: Pick<SponsorPromotion, 'startsAt' | 'endsAt'>, now: number = Date.now()): boolean {
-  const start = instantOf(promotion?.startsAt)
-  const end = instantOf(promotion?.endsAt)
-  return start !== undefined && end !== undefined && start <= now && now < end
+/** No end: `endsAt` null, absent or empty — an open-ended discount in the shop. */
+function openEnded(endsAt: unknown): boolean {
+  return endsAt === null || endsAt === undefined || (typeof endsAt === 'string' && endsAt.trim() === '')
 }
 
-/** Not over yet (`now < endsAt`): it may still be applied — what decides whether the cart asks Commerce about promotions. */
+/**
+ * Live now: `startsAt ≤ now < endsAt` (by this browser's clock), or from
+ * `startsAt` on when it has no end. An instant that does not parse is never live.
+ */
+export function isPromotionLive(promotion: Pick<SponsorPromotion, 'startsAt' | 'endsAt'>, now: number = Date.now()): boolean {
+  const start = instantOf(promotion?.startsAt)
+  if (start === undefined || start > now) return false
+  if (openEnded(promotion?.endsAt)) return true
+  const end = instantOf(promotion?.endsAt)
+  return end !== undefined && now < end
+}
+
+/** Not over yet (`now < endsAt`, or no end): it may still be applied — what decides whether the cart asks Commerce about promotions. */
 export function isPromotionNotOver(promotion: Pick<SponsorPromotion, 'endsAt'>, now: number = Date.now()): boolean {
+  if (openEnded(promotion?.endsAt)) return true
   const end = instantOf(promotion?.endsAt)
   return end !== undefined && now < end
 }
@@ -119,14 +136,25 @@ export interface PromotionContext {
   country?: string
   /** The product's currency; a promotion whose minimum is in another one is not applied by Commerce. */
   currency?: string
+  /** Units bought at once (the product page's quantity): above the promotion's `maxQuantity` it is not shown. */
+  quantity?: number
 }
 
-/** Whether Commerce would apply the promotion to a cart of this market and currency (ADR-0044 → shopcart). */
+/**
+ * Whether Commerce would apply the promotion to a cart of this market and
+ * currency, for this many units (ADR-0044 → shopcart). `markets: []` is
+ * nowhere; `null` every market.
+ */
 function appliesIn(promotion: SponsorPromotion, ctx: PromotionContext): boolean {
-  const country = text(ctx.country).toUpperCase()
-  if (promotion.markets && promotion.markets.length > 0 && country && !promotion.markets.includes(country)) return false
+  if (Array.isArray(promotion.markets)) {
+    if (promotion.markets.length === 0) return false
+    const country = text(ctx.country).toUpperCase()
+    if (country && !promotion.markets.includes(country)) return false
+  }
   const currency = text(ctx.currency).toUpperCase()
   if (promotion.minSubtotal && currency && promotion.minSubtotal.currency !== currency) return false
+  const quantity = num(ctx.quantity)
+  if (quantity !== undefined && promotion.maxQuantity && quantity > promotion.maxQuantity) return false
   return true
 }
 
@@ -175,6 +203,54 @@ export function msUntilPromotionChange(
   if (next === null) return null
   const ms = next - now
   return ms <= 2_147_000_000 ? ms : null
+}
+
+/** A line as the promotion's conditions count it: its product, units and list price of one unit. */
+export interface PromotionLine {
+  productId: number
+  quantity: number
+  /** List price of one unit, taxes included. */
+  unitPrice: number
+  currency?: string
+}
+
+/** What a purchase lacks to get a promotion (`met`: nothing), and whether it buys more units than it takes. */
+export interface PromotionCheck {
+  met: boolean
+  itemsMissing: number
+  amountMissing: number
+  overMax: boolean
+}
+
+/**
+ * Whether these lines — the brand's cart as it is plus what is about to be
+ * bought — meet the promotion's conditions, counted as Commerce counts them
+ * (ADR-0044 → shopcart): the lines of its products (`productIds`), their
+ * units against `minQuantity` (at least one) and `maxQuantity`, their list
+ * prices in the minimum's currency against `minSubtotal`. A line in another
+ * currency counts no amount. What the page knows of the products is the
+ * channel's products the promotion is for: an estimate of Commerce's own
+ * check, which decides in the cart.
+ */
+export function promotionConditionsMet(
+  promotion: Pick<SponsorPromotion, 'productIds' | 'minQuantity' | 'maxQuantity' | 'minSubtotal'>,
+  lines: ReadonlyArray<PromotionLine>,
+): PromotionCheck {
+  const ids = Array.isArray(promotion.productIds) ? promotion.productIds : []
+  const currency = promotion.minSubtotal?.currency
+  let units = 0
+  let amount = 0
+  for (const line of lines) {
+    const qty = num(line?.quantity) ?? 0
+    if (!(qty > 0) || !ids.includes(Number(line.productId))) continue
+    units += qty
+    const unit = num(line.unitPrice) ?? 0
+    if (!currency || !line.currency || text(line.currency).toUpperCase() === currency) amount += unit * qty
+  }
+  const itemsMissing = Math.max(0, Math.max(1, promotion.minQuantity ?? 1) - units)
+  const amountMissing = promotion.minSubtotal ? Math.max(0, Math.round((promotion.minSubtotal.amount - amount) * 100) / 100) : 0
+  const overMax = !!promotion.maxQuantity && units > promotion.maxQuantity
+  return { met: itemsMissing === 0 && amountMissing <= 0 && !overMax, itemsMissing, amountMissing, overMax }
 }
 
 /**

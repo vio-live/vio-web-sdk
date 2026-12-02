@@ -100,4 +100,16 @@ describe('the checkout with the brand\'s promotion', () => {
     await settle(el)
     expect(text(el.shadowRoot!.querySelector('.payment-error'))).toBe(DISCOUNT_TEXT.promotionVippsOnlyPayment)
   })
+
+  it('a payment refused for the market: the countries the brand\'s promotion is for', async () => {
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({
+      id: SPONSOR,
+      name: 'Villoid',
+      commerce: { apiKey: 'k', promotions: [{ id: 'p', title: 'PARTY25', percentage: 25, startsAt: '2026-01-01T00:00:00Z', endsAt: null, markets: ['NO'], productIds: [422163] }] },
+    } as any)
+    const el = await open()
+    el.paymentError = DISCOUNT_TEXT.promotionMarketMismatch
+    await settle(el)
+    expect(text(el.shadowRoot!.querySelector('.payment-error'))).toBe('Kampanjen gjelder bare for levering i Norge.')
+  })
 })

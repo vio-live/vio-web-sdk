@@ -114,7 +114,12 @@ describe('discountReasonOfError — a payment Commerce would not start', () => {
     expect(discountReasonOfError('Payment Klarna not initialize: the promotion takes Vipps only [PROMOTION_PAYMENT_METHOD_UNSUPPORTED]')).toBe(
       'PROMOTION_PAYMENT_METHOD_UNSUPPORTED',
     )
-    expect(DISCOUNT_PAYMENT_REASONS).toEqual(expect.arrayContaining(['PROMOTION_CHANGED', 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED']))
+    expect(discountReasonOfError(gatewayError([{ message: 'Not for this market', extensions: { code: 'PROMOTION_MARKET_MISMATCH' } }]))).toBe(
+      'PROMOTION_MARKET_MISMATCH',
+    )
+    expect(DISCOUNT_PAYMENT_REASONS).toEqual(
+      expect.arrayContaining(['PROMOTION_CHANGED', 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED', 'PROMOTION_MARKET_MISMATCH']),
+    )
     // Not taken for the code's own word, nor the other way round.
     expect(discountReasonOf('DISCOUNT_PAYMENT_METHOD_UNSUPPORTED')).toBe('DISCOUNT_PAYMENT_METHOD_UNSUPPORTED')
   })

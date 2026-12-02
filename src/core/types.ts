@@ -119,12 +119,15 @@ export interface SponsorPromotion {
   /** 1–90. */
   percentage: number
   startsAt: string
-  endsAt: string
+  /** When it ends; `null` for a discount without an end in the shop (open-ended). */
+  endsAt: string | null
   /** Units of the qualifying products the cart must hold; null/absent: no minimum. */
   minQuantity?: number | null
+  /** The most units it takes (the shop's upper bound); null/absent: no maximum. */
+  maxQuantity?: number | null
   /** What those lines must add up to (major units, list prices), in that currency; null: no minimum. */
   minSubtotal?: { amount: number; currency: string } | null
-  /** ISO countries (upper case) the promotion is for; null/absent: every market. */
+  /** ISO countries (upper case) the promotion is for; null/absent: every market; `[]`: none. */
   markets?: string[] | null
   productIds: number[]
 }

@@ -209,3 +209,71 @@ describe('asking Commerce about them', () => {
     expect(gql.getCart).not.toHaveBeenCalled()
   })
 })
+
+describe('a promotion the bootstrap did not list', () => {
+  it('a discounted line and no code: GetCart asks for the promotions all the same', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    ;(m.getCart(SPONSOR)!.items[0] as { discount?: number }).discount = 299.75
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' })], promotions: APPLIED })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+  })
+
+  it('…but not for a discount that is a code\'s', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    const cart = m.getCart(SPONSOR)!
+    ;(cart.items[0] as { discount?: number }).discount = 119.9
+    ;(cart as { discountCode?: string }).discountCode = 'VELKOMMEN10'
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, { discount: 119.9 })], discount_code: 'VELKOMMEN10' })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ discountCode: true })
+  })
+})
+
+describe('a cart open past the end of its promotion', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is read again a moment after the earliest end, so the totals on screen are the ones paid', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const now = Date.parse('2026-12-07T00:59:00Z')
+    vi.setSystemTime(now)
+    const m = managerWithCart({ promotionsFor: () => [] })
+    gql.getCart.mockResolvedValue({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], promotions: [], promotion_hints: [] })
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' }), line('l2', 422164, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p', ends_at: '2026-12-07T01:00:00Z' }],
+    })
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(gql.getCart).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.waitFor(() => expect(gql.getCart).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.promotions).toBeUndefined())
+  })
+
+  it('a tab that comes back after the end reads it again', async () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p', ends_at: new Date(Date.now() + 3_600_000).toISOString() }],
+    })
+    gql.getCart.mockResolvedValue({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], promotions: [] })
+    // Hidden for two hours: the promotion ended meanwhile.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 3_600_000)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(gql.getCart).toHaveBeenCalledTimes(1))
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ promotions: true })
+  })
+
+  it('a cart whose promotions have no end sets no timer', () => {
+    const m = managerWithCart({ promotionsFor: () => [] })
+    m.updateFromBackendCart(SPONSOR, {
+      line_items: [line('l1', 422163, { discount: 299.75, promotion_id: 'p' })],
+      promotions: [{ ...APPLIED[0], id: 'p', ends_at: null }],
+    })
+    expect(m.getCart(SPONSOR)!.promotions).toHaveLength(1)
+    expect((m as unknown as { promotionExpiryTimer?: unknown }).promotionExpiryTimer).toBeUndefined()
+  })
+})

@@ -8,6 +8,8 @@ import {
   discountRowLabel,
   percentText,
   promotionHintLead,
+  promotionConditionText,
+  promotionMarketText,
   promotionPillText,
   promotionRowLabel,
 } from './discount-texts.js'
@@ -140,5 +142,23 @@ describe('what the SDK says about the brand\'s automatic promotion (ADR-0044)', 
     // …and with a code, the code's («fjern rabatten»), as before.
     expect(discountPaymentText('DISCOUNT_PAYMENT_METHOD_UNSUPPORTED')).toBe(DISCOUNT_TEXT.methodTakesNoDiscount)
     for (const text of [DISCOUNT_TEXT.promotionMethodTakesNoDiscount, DISCOUNT_TEXT.promotionVippsOnlyPayment]) expect(text).not.toMatch(/fjern/i)
+  })
+})
+
+describe('the promotion\'s conditions and markets', () => {
+  it('under the product\'s price when this purchase does not get it: only the conditions it has', () => {
+    expect(promotionConditionText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Kampanjepris ved kjøp av 2 varer for minst 699 Kr')
+    expect(promotionConditionText({ minQuantity: 3, minSubtotal: null })).toBe('Kampanjepris ved kjøp av 3 varer')
+    expect(promotionConditionText({ minQuantity: 1, minSubtotal: '500 Kr' })).toBe('Kampanjepris ved kjøp for minst 500 Kr')
+    expect(promotionConditionText({ minQuantity: null, minSubtotal: '' })).toBeNull()
+  })
+
+  it('a payment refused for the market names the countries it is for', () => {
+    expect(promotionMarketText(['NO'])).toBe('Kampanjen gjelder bare for levering i Norge.')
+    expect(promotionMarketText(['no', 'SE'])).toBe('Kampanjen gjelder bare for levering i Norge og Sverige.')
+    expect(promotionMarketText(['NO', 'SE', 'DK'])).toBe('Kampanjen gjelder bare for levering i Norge, Sverige og Danmark.')
+    expect(promotionMarketText([])).toBe(DISCOUNT_TEXT.promotionMarketMismatch)
+    expect(discountPaymentText('PROMOTION_MARKET_MISMATCH', { markets: ['NO'] })).toBe('Kampanjen gjelder bare for levering i Norge.')
+    expect(discountPaymentText('PROMOTION_MARKET_MISMATCH')).toBe('Kampanjen gjelder ikke for landet bestillingen skal leveres til.')
   })
 })

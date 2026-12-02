@@ -97,6 +97,8 @@ export const DISCOUNT_TEXT = {
   promotionMethodTakesNoDiscount: 'Kampanjerabatten kan ikke brukes med denne betalingsmåten. Velg en annen betalingsmåte.',
   /** The promotion was checked again right before charging and gives another total (changed, ended): nothing was charged, the cart was read again. */
   promotionChanged: 'Kampanjen er endret – prisene er oppdatert.',
+  /** Commerce refused the payment: the promotion is not for the country the order goes to, and it is not known which it is for («… bare for levering i Norge.» when it is). */
+  promotionMarketMismatch: 'Kampanjen gjelder ikke for landet bestillingen skal leveres til.',
 } as const
 
 /** The promotion's row label: «Kampanje (TITTEL)», or «Kampanje» when its title is not known. */
@@ -157,6 +159,53 @@ export function discountOnlyNote(ctx: { promotion?: boolean; vippsOnly?: boolean
   return ctx.vippsOnly === false ? DISCOUNT_TEXT.promotionMethodsOnly : DISCOUNT_TEXT.promotionVippsOnly
 }
 
+/**
+ * Under the promotion's price on the product page, when buying it as it is
+ * would not get it (ADR-0044): its conditions, only those it has —
+ * «Kampanjepris ved kjøp av 2 varer for minst 699 Kr», «… av 2 varer»,
+ * «… for minst 699 Kr». `minSubtotal` already formatted. `null` without
+ * conditions (one unit is enough).
+ */
+export function promotionConditionText(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
+  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
+  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
+  if (units && amount) return `Kampanjepris ved kjøp av ${units} varer for minst ${amount}`
+  if (units) return `Kampanjepris ved kjøp av ${units} varer`
+  if (amount) return `Kampanjepris ved kjøp for minst ${amount}`
+  return null
+}
+
+/** The bokmål names of the countries the SDK sells to; any other through `Intl.DisplayNames`, else its code. */
+const COUNTRY_NAMES: Readonly<Record<string, string>> = { NO: 'Norge', SE: 'Sverige', DK: 'Danmark', FI: 'Finland' }
+
+function countryName(code: string): string {
+  const iso = String(code ?? '').trim().toUpperCase()
+  if (!iso) return ''
+  if (COUNTRY_NAMES[iso]) return COUNTRY_NAMES[iso]!
+  try {
+    return new Intl.DisplayNames(['nb'], { type: 'region' }).of(iso) ?? iso
+  } catch {
+    return iso
+  }
+}
+
+/** «Norge», «Norge og Sverige», «Norge, Sverige og Danmark». */
+function namesList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} og ${names[names.length - 1]}`
+}
+
+/**
+ * Commerce refused the payment because the promotion is not for the country
+ * the order goes to: «Kampanjen gjelder bare for levering i Norge.» from its
+ * `markets` (ISO codes); the general sentence when they are not known.
+ */
+export function promotionMarketText(markets?: ReadonlyArray<string> | null): string {
+  const names = [...new Set((markets ?? []).map(countryName).filter(Boolean))]
+  if (names.length === 0) return DISCOUNT_TEXT.promotionMarketMismatch
+  return `Kampanjen gjelder bare for levering i ${namesList(names)}.`
+}
+
 /** The row's label: «Rabatt», or «Rabatt (KODE)» when the code is known. */
 export function discountRowLabel(code?: string | null): string {
   const shown = typeof code === 'string' ? code.trim() : ''
@@ -198,12 +247,18 @@ export function couponReasonText(reason: string | null | undefined): string {
  * by then (`CartManager.discountRefusedAtPayment`): the sentence says why,
  * and that the cart is ready for another try. `ctx.promotion`: the cart's
  * discount is only the brand's promotion (it cannot be removed);
- * `ctx.vippsOnly`: Vipps is the way to pay that takes it.
+ * `ctx.vippsOnly`: Vipps is the way to pay that takes it; `ctx.markets`: the
+ * countries the brand's promotions are for (the market's refusal names them).
  */
-export function discountPaymentText(reason: DiscountReason, ctx: { promotion?: boolean; vippsOnly?: boolean } = {}): string {
+export function discountPaymentText(
+  reason: DiscountReason,
+  ctx: { promotion?: boolean; vippsOnly?: boolean; markets?: ReadonlyArray<string> | null } = {},
+): string {
   switch (reason) {
     case 'PROMOTION_CHANGED':
       return DISCOUNT_TEXT.promotionChanged
+    case 'PROMOTION_MARKET_MISMATCH':
+      return promotionMarketText(ctx.markets)
     case 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED':
       return ctx.vippsOnly ? DISCOUNT_TEXT.promotionVippsOnlyPayment : DISCOUNT_TEXT.promotionMethodTakesNoDiscount
     case 'GIFT_MAX_ONE_UNIT':

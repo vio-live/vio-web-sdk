@@ -81,9 +81,9 @@ import {
   vippsOnlyStyles,
   type OfferedMethod,
 } from '../discount.js'
-import { DISCOUNT_TEXT, discountPaymentText, promotionRowLabel } from '../discount-texts.js'
+import { DISCOUNT_TEXT, discountPaymentText, promotionMarketText, promotionRowLabel } from '../discount-texts.js'
 import { bestPromotionHint, cartDiscountParts } from '../../core/promotions.js'
-import { brandHasPromotions } from '../promotion-price.js'
+import { brandHasPromotions, brandPromotionMarkets } from '../promotion-price.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 import { receiptFromCheckout } from '../../core/checkout/checkout-receipt.js'
 import { checkoutSponsorOf, rememberedCheckoutSponsor, type CheckoutSponsor } from '../../core/sponsor-identity.js'
@@ -2151,6 +2151,11 @@ export class VioCheckout extends LitElement {
    */
   private get paymentErrorShown(): string | null {
     const text = this.paymentError
+    // Refused for the market: the countries the brand's promotion is for, when the page knows them.
+    if (text === DISCOUNT_TEXT.promotionMarketMismatch) {
+      const id = this.checkoutState?.sponsorId
+      return promotionMarketText(id ? brandPromotionMarkets(Vio.cart.getCart(id) ?? { sponsorId: id }) : [])
+    }
     if (!text || !this.discountOnCart) return text
     // Refused for the way to pay with only the brand's promotion on the cart:
     // its own sentence — nothing to remove; «betal med Vipps» when Vipps

@@ -38,6 +38,8 @@ export interface ProductPromotionInput {
   currency?: string
   campaignId?: CampaignHint
   now?: number
+  /** Units bought at once (the product page's quantity): above the promotion's `maxQuantity` nothing is shown. */
+  quantity?: number
 }
 
 /**
@@ -53,6 +55,7 @@ export function productPromotionView(input: ProductPromotionInput): ProductPromo
     ...(input.campaignId !== undefined ? { campaignId: input.campaignId } : {}),
     ...(input.currency ? { currency: input.currency } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
   })
   if (!promotion) return null
   const { price, before } = promotionPrices(promotion, input.unitPrice, input.compareAt)
@@ -173,5 +176,25 @@ export function brandHasPromotions(cart: { sponsorId: number; channelId?: string
     return facade.sponsorPromotions.call(Vio, cart.sponsorId, ctx).some((p) => isPromotionNotOver(p, now))
   } catch {
     return false
+  }
+}
+
+/**
+ * The countries the brand's promotions that are not over are for (their
+ * `markets`, on the cart's channel when it has one) — what a payment refused
+ * for the market names. `[]` when not known, or when one is for every market.
+ */
+export function brandPromotionMarkets(cart: { sponsorId: number; channelId?: string } | null | undefined): string[] {
+  if (!cart) return []
+  try {
+    const facade = Vio as unknown as { sponsorPromotions?: typeof Vio.sponsorPromotions }
+    if (typeof facade.sponsorPromotions !== 'function') return []
+    const ctx = cart.channelId ? { channelId: cart.channelId, retired: true } : {}
+    const now = Date.now()
+    const live = facade.sponsorPromotions.call(Vio, cart.sponsorId, ctx).filter((p) => isPromotionNotOver(p, now))
+    if (live.some((p) => !Array.isArray(p.markets))) return []
+    return [...new Set(live.flatMap((p) => p.markets ?? []))]
+  } catch {
+    return []
   }
 }

@@ -17,7 +17,16 @@ import { css, html } from 'lit'
 import { formatPrice } from '../core/types.js'
 import { isGiftLine, lineNetTotal } from '../core/cart/discount.js'
 import { lineBeforeTotal, lineSavings } from '../core/cart/savings.js'
-import { DISCOUNT_TEXT, discountRowLabel } from './discount-texts.js'
+import type { CartPromotion, CartPromotionHint } from '../core/cart/types.js'
+import type { DiscountPart } from '../core/promotions.js'
+import {
+  DISCOUNT_TEXT,
+  discountOnlyNote,
+  discountRowLabel,
+  promotionHintLead,
+  promotionPillText,
+  promotionRowLabel,
+} from './discount-texts.js'
 
 /** The part of a line its price is drawn from. */
 export interface PricedLine {
@@ -68,12 +77,48 @@ function methodLetters(method: unknown): string {
   return String(method ?? '').toLowerCase().replace(/[^a-z]/g, '')
 }
 
-/**
- * A cart carries a discount code: its own (shown), or its campaign's
- * (`discountSource: 'CAMPAIGN'` — never shown, nor known to the page).
- */
-export function cartCarriesDiscount(cart: { discountCode?: string; discountSource?: string } | null | undefined): boolean {
+/** The part of a cart that says which discount it carries. */
+export interface DiscountCarrier {
+  discountCode?: string
+  discountSource?: string
+  promotions?: ReadonlyArray<CartPromotion> | null
+  items?: ReadonlyArray<{ discount?: number; promotionId?: string }> | null
+}
+
+/** A cart carries a discount CODE: its own (shown), or its campaign's (`discountSource: 'CAMPAIGN'` — never shown, nor known to the page). */
+export function cartCarriesCode(cart: DiscountCarrier | null | undefined): boolean {
   return !!cart && (!!cart.discountCode || cart.discountSource === 'CAMPAIGN')
+}
+
+/**
+ * A cart carries a discount — what decides that only the ways to pay that
+ * take discounts may pay for it: a code (`cartCarriesCode`), the brand's
+ * automatic promotion applied by Commerce (`promotions`, ADR-0044), or a line
+ * Commerce answered with a discount (a promotion that went on with the last
+ * change, before the cart is read again — whatever takes something off a
+ * line, the other ways would charge the list price).
+ */
+export function cartCarriesDiscount(cart: DiscountCarrier | null | undefined): boolean {
+  if (!cart) return false
+  if (cartCarriesCode(cart)) return true
+  if (Array.isArray(cart.promotions) && cart.promotions.length > 0) return true
+  return Array.isArray(cart.items) && cart.items.some((i) => Number(i?.discount) > 0)
+}
+
+/**
+ * The discount a cart carries is only the brand's promotion — no code: the
+ * notes and errors say «kampanjerabatt», and nothing offers to remove it.
+ * Known from the cart's `promotions` or a line's `promotionId`; a discounted
+ * line that names neither counts too when the brand has live promotions
+ * (`brandHasPromotions`: the answer to the change that unlocked it, before
+ * the cart is read again).
+ */
+export function cartDiscountIsPromotion(cart: DiscountCarrier | null | undefined, brandHasPromotions = false): boolean {
+  if (!cart || cartCarriesCode(cart)) return false
+  if (Array.isArray(cart.promotions) && cart.promotions.length > 0) return true
+  const items = Array.isArray(cart.items) ? cart.items : []
+  if (items.some((i) => !!i?.promotionId && Number(i?.discount) > 0)) return true
+  return brandHasPromotions && items.some((i) => Number(i?.discount) > 0)
 }
 
 /** A way to pay as Commerce offers it (`Vio.checkout.getAvailablePaymentMethods`): its name and its config. */
@@ -98,10 +143,85 @@ export function methodTakesDiscounts(method: string | null | undefined, offered?
   return isVippsMethod(method)
 }
 
-/** The note under the ways to pay that a discount code turned off. */
-export function renderVippsOnlyNote() {
-  return html`<p class="vipps-only-note" part="vipps-only-note" role="note">${DISCOUNT_TEXT.vippsOnly}</p>`
+/**
+ * The ways to pay on offer that take discounts are Vipps alone — what the
+ * promotion's note and errors name. Before the list is known (or when it
+ * does not say), Vipps is the one that does (`methodTakesDiscounts`).
+ */
+export function discountTakersAreVippsOnly(offered?: ReadonlyArray<OfferedMethod> | null): boolean {
+  if (!Array.isArray(offered) || offered.length === 0) return true
+  const takers = offered.filter((m) => methodTakesDiscounts(m?.name, offered))
+  return takers.length > 0 && takers.every((m) => isVippsMethod(m?.name))
 }
+
+/**
+ * The note under the ways to pay that a discount turned off: the code's
+ * («Med rabattkode …»), or the promotion's («Med kampanjerabatt kan du bare
+ * betale med Vipps.» — or the general one when more ways than Vipps take it)
+ * for a cart whose discount is only the brand's promotion.
+ */
+export function renderVippsOnlyNote(ctx: { promotion?: boolean; offered?: ReadonlyArray<OfferedMethod> | null } = {}) {
+  const text = discountOnlyNote({ promotion: ctx.promotion, vippsOnly: discountTakersAreVippsOnly(ctx.offered) })
+  return html`<p class="vipps-only-note" part="vipps-only-note" role="note">${text}</p>`
+}
+
+/** One row of what a cart's discounts take off: «Rabatt (KODE)» or «Kampanje (TITTEL)», and the amount as a minus. */
+export function discountPartRow(part: DiscountPart, currency?: string): { label: string; value: string } {
+  const label = part.kind === 'code' ? discountRowLabel(part.code) : promotionRowLabel(part.title)
+  return { label, value: `−${formatPrice(part.amount, currency)}` }
+}
+
+/**
+ * What a brand's lines still lack to unlock its promotion, as its own web
+ * shows it: a pill with a drawn padlock, the promotion and what it would
+ * save («PARTY25 · Spar 300 Kr»), and the sentence of what to add
+ * (`promotionHintLead`). Nothing for a hint that lacks nothing.
+ */
+export function renderPromotionHint(hint: CartPromotionHint | null | undefined, fallbackCurrency?: string) {
+  if (!hint) return ''
+  const currency = hint.currency || fallbackCurrency
+  const lead = promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), currency))
+  if (!lead) return ''
+  const saving = hint.potentialSaving > 0 ? formatPrice(hint.potentialSaving, currency) : ''
+  return html`<div class="promo-hint" part="promotion-hint" role="status">
+    <span class="promo-pill" part="promotion-pill"
+      ><svg class="promo-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
+        ><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg
+      >${promotionPillText(hint.title, saving)}</span
+    >
+    <p class="promo-lead" part="promotion-lead">${lead}</p>
+  </div>`
+}
+
+/** Styles of the promotion's hint (pill and sentence); add to the component's own. */
+export const promotionHintStyles = css`
+  .promo-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 var(--vio-space-md, 16px);
+  }
+  .promo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--vio-promo-pill-bg, var(--vio-color-surface-muted, #f2f2f2));
+    color: var(--vio-promo-pill-color, var(--vio-color-text, #0a0a0a));
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .promo-lock { width: 13px; height: 13px; flex: 0 0 auto; }
+  .promo-lead {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--vio-color-text-secondary, #666);
+  }
+`
 
 /**
  * None of the ways to pay on offer takes the discount on the cart: instead

@@ -1,5 +1,6 @@
 /**
- * Everything the SDK says to the shopper about a discount code — one place,
+ * Everything the SDK says to the shopper about a discount code — and about
+ * the brand's own automatic promotions («Kampanje», ADR-0044) — one place,
  * so a brand can read (and correct) all of it. Norwegian bokmål, short, in
  * the voice of the cart and the checkout.
  *
@@ -76,7 +77,85 @@ export const DISCOUNT_TEXT = {
   couponChanged: 'Rabatten er endret av butikken.',
   /** Any other refusal. */
   couponRefused: 'Rabattkoden kunne ikke brukes.',
+
+  // ── The brand's automatic promotion (no code: Commerce applies it by itself) ──
+  /** The row of what the promotion takes off, in the cart, the checkout's summary and the receipt («Kampanje (PARTY25)» with its title). */
+  promotionRow: 'Kampanje',
+  /** Read out before the promotion's badge on a product card and the product page («Kampanje PARTY25»). */
+  promotionBadge: 'Kampanje',
+  /** Read out before the price with the promotion on a product («Kampanjepris 899 Kr»). */
+  promotionPrice: 'Kampanjepris',
+  /** Before what the promotion would save, in the pill over a brand's lines («PARTY25 · Spar 300 Kr»). */
+  promotionSave: 'Spar',
+  /** Under the ways to pay that are off while a promotion is on the cart, when Vipps is the way that takes it. */
+  promotionVippsOnly: 'Med kampanjerabatt kan du bare betale med Vipps.',
+  /** The same, when more ways than Vipps take it (or not Vipps): which ones is in the buttons that are on. */
+  promotionMethodsOnly: 'Med kampanjerabatt kan du bare betale med betalingsmåtene som støtter rabatt.',
+  /** Commerce refused the payment: the way to pay chosen does not take the promotion — and Vipps does. */
+  promotionVippsOnlyPayment: 'Kampanjerabatten kan bare brukes med Vipps. Betal med Vipps for å få rabatten.',
+  /** The same when it cannot be said that Vipps takes it. */
+  promotionMethodTakesNoDiscount: 'Kampanjerabatten kan ikke brukes med denne betalingsmåten. Velg en annen betalingsmåte.',
+  /** The promotion was checked again right before charging and gives another total (changed, ended): nothing was charged, the cart was read again. */
+  promotionChanged: 'Kampanjen er endret – prisene er oppdatert.',
 } as const
+
+/** The promotion's row label: «Kampanje (TITTEL)», or «Kampanje» when its title is not known. */
+export function promotionRowLabel(title?: string | null): string {
+  const shown = typeof title === 'string' ? title.trim() : ''
+  return shown ? `${DISCOUNT_TEXT.promotionRow} (${shown})` : DISCOUNT_TEXT.promotionRow
+}
+
+/** The pill over a brand's lines: «TITTEL · Spar 300 Kr» (`saving` already formatted); the title alone without a saving. */
+export function promotionPillText(title: string, saving?: string | null): string {
+  const name = String(title ?? '').trim()
+  const amount = typeof saving === 'string' ? saving.trim() : ''
+  if (!amount) return name
+  return name ? `${name} · ${DISCOUNT_TEXT.promotionSave} ${amount}` : `${DISCOUNT_TEXT.promotionSave} ${amount}`
+}
+
+/** A percentage as it is written in bokmål: «25 %», «12,5 %». */
+export function percentText(percentage: number): string {
+  const n = Number(percentage)
+  if (!Number.isFinite(n)) return ''
+  const rounded = Math.round(n * 100) / 100
+  return `${String(rounded).replace('.', ',')} %`
+}
+
+/**
+ * What a cart still lacks to unlock a promotion, as the brand's own web says
+ * it (`promotion_hints`, ADR-0044): `rest` is the amount still missing,
+ * already formatted.
+ * - units missing, the amount is reached: «Legg til én vare til for å låse
+ *   opp 25 % rabatt» («… 2 varer til …» for more than one);
+ * - units and amount missing: «Legg til én vare til for minst {rest} for å
+ *   låse opp 25 % rabatt»;
+ * - only the amount: «Handle for {rest} til for å låse opp 25 % rabatt».
+ * `null` when nothing is missing (the promotion is on, or the hint is empty).
+ */
+export function promotionHintLead(
+  hint: { itemsMissing?: number | null; amountMissing?: number | null; percentage: number },
+  rest: string,
+): string | null {
+  const items = Math.max(0, Math.ceil(Number(hint.itemsMissing) || 0))
+  const amount = Number(hint.amountMissing) || 0
+  const unlock = `for å låse opp ${percentText(hint.percentage)} rabatt`
+  const units = items === 1 ? 'én vare' : `${items} varer`
+  if (items >= 1 && amount <= 0) return `Legg til ${units} til ${unlock}`
+  if (items >= 1 && amount > 0) return `Legg til ${units} til for minst ${rest} ${unlock}`
+  if (items === 0 && amount > 0) return `Handle for ${rest} til ${unlock}`
+  return null
+}
+
+/**
+ * The note under the ways to pay a discount turned off: the code's
+ * («Med rabattkode …»), or — `promotion`, a cart whose discount is only the
+ * brand's promotion — the promotion's: «… bare betale med Vipps» when Vipps
+ * is the way that takes it (`vippsOnly`), else the general one.
+ */
+export function discountOnlyNote(ctx: { promotion?: boolean; vippsOnly?: boolean } = {}): string {
+  if (!ctx.promotion) return DISCOUNT_TEXT.vippsOnly
+  return ctx.vippsOnly === false ? DISCOUNT_TEXT.promotionMethodsOnly : DISCOUNT_TEXT.promotionVippsOnly
+}
 
 /** The row's label: «Rabatt», or «Rabatt (KODE)» when the code is known. */
 export function discountRowLabel(code?: string | null): string {
@@ -117,10 +196,16 @@ export function couponReasonText(reason: string | null | undefined): string {
  * What the shopper reads when Commerce would not start a payment because of
  * the cart's discount. A code that is no good any more has come off the cart
  * by then (`CartManager.discountRefusedAtPayment`): the sentence says why,
- * and that the cart is ready for another try.
+ * and that the cart is ready for another try. `ctx.promotion`: the cart's
+ * discount is only the brand's promotion (it cannot be removed);
+ * `ctx.vippsOnly`: Vipps is the way to pay that takes it.
  */
-export function discountPaymentText(reason: DiscountReason): string {
+export function discountPaymentText(reason: DiscountReason, ctx: { promotion?: boolean; vippsOnly?: boolean } = {}): string {
   switch (reason) {
+    case 'PROMOTION_CHANGED':
+      return DISCOUNT_TEXT.promotionChanged
+    case 'PROMOTION_PAYMENT_METHOD_UNSUPPORTED':
+      return ctx.vippsOnly ? DISCOUNT_TEXT.promotionVippsOnlyPayment : DISCOUNT_TEXT.promotionMethodTakesNoDiscount
     case 'GIFT_MAX_ONE_UNIT':
       return DISCOUNT_TEXT.giftMaxOne
     case 'CHECKOUT_AMOUNT_ZERO':
@@ -128,6 +213,8 @@ export function discountPaymentText(reason: DiscountReason): string {
     case 'DISCOUNT_UNAVAILABLE':
       return DISCOUNT_TEXT.discountUnavailable
     case 'DISCOUNT_PAYMENT_METHOD_UNSUPPORTED':
+      // A cart whose discount is only the brand's promotion: «fjern rabatten» is not something the shopper can do.
+      if (ctx.promotion) return ctx.vippsOnly ? DISCOUNT_TEXT.promotionVippsOnlyPayment : DISCOUNT_TEXT.promotionMethodTakesNoDiscount
       return DISCOUNT_TEXT.methodTakesNoDiscount
     case 'COUPON_UNAVAILABLE':
       return DISCOUNT_TEXT.couponUnavailable

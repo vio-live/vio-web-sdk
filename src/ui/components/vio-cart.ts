@@ -36,16 +36,22 @@ import { lineOrigins } from '../../core/cart/cart-manager.js'
 import { cartDiscountTotal, cartNetTotal, isGiftLine, isGiftOnlyCart } from '../../core/cart/discount.js'
 import { discountReasonOfError } from '../../core/cart/discount-code.js'
 import {
-  discountRow,
+  discountPartRow,
   discountStyles,
+  cartCarriesCode,
   cartCarriesDiscount,
+  cartDiscountIsPromotion,
   methodTakesDiscounts,
+  promotionHintStyles,
   renderDiscountDeadEnd,
   renderLinePrice,
+  renderPromotionHint,
   renderVippsOnlyNote,
   vippsOnlyStyles,
   type OfferedMethod,
 } from '../discount.js'
+import { bestPromotionHint, cartDiscountParts, mergeDiscountParts } from '../../core/promotions.js'
+import { brandHasPromotions } from '../promotion-price.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 
@@ -607,6 +613,7 @@ export class VioCart extends LitElement {
   `,
     highlightsStyles('cart'),
     discountStyles,
+    promotionHintStyles,
     discountFieldStyles,
     paymentMarksStyles,
     vippsOnlyStyles,
@@ -950,7 +957,12 @@ export class VioCart extends LitElement {
       // server) — the checkout would only refuse the same payment.
       const reason = discountReasonOfError(err)
       if (reason) {
-        this.paymentNotice = discountPaymentText(reason)
+        // The payment refused was Vipps' own: «betal med Vipps» is not the way out.
+        const cart = this.carts.get(sponsorId)
+        this.paymentNotice = discountPaymentText(reason, {
+          promotion: cartDiscountIsPromotion(cart, brandHasPromotions(cart)),
+          vippsOnly: false,
+        })
         return
       }
     }
@@ -1019,6 +1031,23 @@ export class VioCart extends LitElement {
     return false
   }
 
+  /** A cart in the drawer carries a discount CODE (its own or its campaign's) — what «Fjern» can take off. */
+  private get codeOnCart(): boolean {
+    for (const cart of this.carts.values()) {
+      if (cart.items.length > 0 && cartCarriesCode(cart)) return true
+    }
+    return false
+  }
+
+  /** The discounts in the drawer are only brands' promotions (no code anywhere): the note says «kampanjerabatt». */
+  private get discountIsPromotion(): boolean {
+    if (this.codeOnCart) return false
+    for (const cart of this.carts.values()) {
+      if (cart.items.length > 0 && cartDiscountIsPromotion(cart, brandHasPromotions(cart))) return true
+    }
+    return false
+  }
+
   /** A way to pay the carts' discount code turns off: one that does not take discounts (its `discounts` config), while a code is on. */
   private discountOff(method: string): boolean {
     return this.discountOnCart && !methodTakesDiscounts(method, this.offeredMethodInfo)
@@ -1048,19 +1077,23 @@ export class VioCart extends LitElement {
 
   /**
    * Under the ways to pay, with a code on a cart: none of them takes it —
-   * «Fjern» in place of a dead end; some do not — the note saying which.
+   * «Fjern» in place of a dead end; some do not — the note saying which. A
+   * brand's promotion cannot be removed: only the note («Med kampanjerabatt
+   * …»).
    */
   private renderDiscountMethodNote() {
     if (!this.discountOnCart) return ''
     const shown = this.shownMethods()
-    if (shown.length > 0 && shown.every((m) => this.discountOff(m))) {
+    if (this.codeOnCart && shown.length > 0 && shown.every((m) => this.discountOff(m))) {
       return renderDiscountDeadEnd({
         removing: this.discountRemoval === 'removing',
         failed: this.discountRemoval === 'failed',
         onRemove: this.onRemoveDeadEndDiscount,
       })
     }
-    return shown.some((m) => this.discountOff(m)) ? renderVippsOnlyNote() : ''
+    return shown.some((m) => this.discountOff(m))
+      ? renderVippsOnlyNote({ promotion: this.discountIsPromotion, offered: this.offeredMethodInfo })
+      : ''
   }
 
   /** What the carts' discount codes take off their lines; 0 without one. */
@@ -1157,6 +1190,7 @@ export class VioCart extends LitElement {
                       ${this.sponsorLabel(cart)
                         ? html`<div class="sponsor-label">${this.sponsorLabel(cart)}</div>`
                         : ''}
+                      ${renderPromotionHint(bestPromotionHint(cart.promotionHints), cart.currency)}
                       ${cart.items.map(
                         (item) => html`
                           <div class="item">
@@ -1374,19 +1408,24 @@ export class VioCart extends LitElement {
     return carts.length > 0 && carts.every((cart) => this.shippingPickedAtCheckoutOf(cart))
   }
 
-  /** «Rabatt (KODE)  −52 Kr» — what the discount code takes off the lines; nothing without one. */
+  /**
+   * «Rabatt (KODE)  −52 Kr» — what the discount code takes off the lines —
+   * and «Kampanje (PARTY25)  −300 Kr» for each brand promotion (ADR-0044);
+   * nothing without either. The code's row names the code when every cart
+   * with one carries the same.
+   */
   private renderDiscountRow() {
-    const amount = this.discountAcrossSponsors
-    if (!(amount > 0)) return ''
-    // The code, when every cart with a discount carries the same one.
-    const codes = new Set(
-      [...this.carts.values()].filter((c) => cartDiscountTotal(c.items) > 0).map((c) => c.discountCode ?? ''),
+    if (!(this.discountAcrossSponsors > 0)) return ''
+    const parts = mergeDiscountParts(
+      [...this.carts.values()].filter((c) => c.items.length > 0).map((c) => cartDiscountParts(c)),
     )
-    const row = discountRow(amount, this.primaryCurrency, codes.size === 1 ? [...codes][0] : '')
-    return html`<div class="discount-row" part="cart-discount">
-      <span class="subtotal-label">${row.label}</span>
-      <span>${row.value}</span>
-    </div>`
+    return parts.map((part) => {
+      const row = discountPartRow(part, this.primaryCurrency)
+      return html`<div class="discount-row" part=${part.kind === 'promotion' ? 'cart-discount cart-promotion' : 'cart-discount'}>
+        <span class="subtotal-label">${row.label}</span>
+        <span>${row.value}</span>
+      </div>`
+    })
   }
 
   /**

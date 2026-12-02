@@ -1667,6 +1667,47 @@ percentage)` and `promotionPrices(promotion, listPrice, compareAt)` for the pric
 (and `vio:cart-updated` carries them); `cartDiscountParts`, `bestPromotionHint` do the rows and the
 hint (all exported, pure).
 
+### Free shipping, suggestions, the campaign banner and badge colours (ADR-0045)
+
+- **Free shipping** — a free-shipping code typed in «Rabattkode» (it shows as applied, with
+  «Fjern», like any code) or the brand's automatic free-shipping promotion (`kind:
+  "free_shipping"` in `commerce.promotions`: no badge or price on products). The cart's and the
+  checkout's «Frakt» row strikes the price and says «Gratis (FRIFRAKT)» / «Gratis (TITTEL)»; the
+  total leaves it out. Like any discount, only the ways to pay that take discounts can pay. A
+  cart close to it: «Handle for 120 Kr til for gratis frakt.»
+- **The pill and the lines, as the brand's own cart** — the pill is a padlock, the title and
+  «Tilgjengelig» («Spar X» only above 500 kr, while no line has it yet); the lead line ends with
+  a full stop. A line the promotion is on gets a chip under its name («PARTY25 −299,75 Kr», with
+  a tag) and one unit's price struck through → its price with the promotion, in red
+  (`--vio-promo-price-color`).
+- **Suggestions** — under a brand's hint, up to three products of the same channel that unlock
+  it: the promotion's (any, for free shipping without products), in stock, not in the cart, the
+  cheapest reaching the amount still missing first. Each with its image, name, price (the
+  promotion's when it is a percentage) and «Legg til» — or «Velg» for a product with sizes, which
+  opens it (`vio:product-click`). Only products the page already has (the CDN snapshot, or loaded
+  by the SDK: `Vio.channelProducts()`); nothing is asked for them, and nothing shows when none
+  qualifies.
+- **The product page**, with the brand's badge colour: «−25%» beside the struck price, and a
+  block in that colour with white text — «Rabatten din på 25 % er aktivert» and, underlined,
+  «Gjelder ved kjøp av 2 varer over 699 Kr totalt». Without a colour, the plain conditions line.
+- **Badge colours** — `badge: { background, text }` on a promotion colours the product badge,
+  the cart's pill and the banner (`#rrggbb` or a colour name; anything else is ignored).
+
+**`<vio-promotion-banner>`** — the brand's live promotion as a campaign header, like the one
+over a promotion's collection on its web:
+
+```html
+<vio-promotion-banner sponsor-id="1323" campaign-id="5"></vio-promotion-banner>
+```
+
+One row per live promotion for the page's market (percentages first, then free shipping): the
+title, «25 % ekstra» or «Gratis frakt», and «t.o.m. 06.12 · ved kjøp av 2 varer for minst 699
+Kr» — the last day is the Oslo date of the instant just before `endsAt`. In the badge colours
+when the promotion has them, else `--vio-promo-banner-bg` / `--vio-promo-banner-color`;
+`::part(banner)`, `title`, `gives`, `details`. Without `sponsor-id`, the primary sponsor of the
+page's campaign. It takes no room when nothing is live, and goes when the promotion ends. React:
+`VioPromotionBanner`.
+
 ## Headless / SSR
 
 The root and `/core` entries export the framework-agnostic core with **no DOM side-effects** — SSR-safe and **tree-shakeable** (importing one helper pulls only that helper, ~0.5 kB):

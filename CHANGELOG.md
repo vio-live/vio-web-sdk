@@ -39,6 +39,14 @@ and *when*, and links there.
   worked out).
 - A cart that shows a promotion is read again when the promotion ends, and when the tab comes back into view after
   it ended.
+- **Free shipping (ADR-0045)**: a free-shipping code or the brand's free-shipping promotion strikes the shipping
+  price and says «Gratis (KODE)» / «Gratis (TITTEL)» in the cart, the checkout and the receipt; hint «Handle for X til
+  for gratis frakt.». **Suggestions** under a brand's hint (up to three products of the channel already on the page
+  that unlock it, «Legg til» / «Velg»). **`<vio-promotion-banner>`**: the brand's live promotion as a campaign header
+  (title, «25 % ekstra» / «Gratis frakt», «t.o.m. 06.12», conditions). **Badge colours** from the bootstrap on the
+  badge, the pill and the banner. As the brand's own cart: the pill says «Tilgjengelig» («Spar X» above 500 kr), a
+  promotion line has a chip and its unit price struck → promotion price; the product page shows «−25%» and, in the
+  badge colour, «Rabatten din på 25 % er aktivert» with its conditions. `Vio.channelProducts()`.
 - Promotions without an end (`endsAt: null`) are accepted; `markets: []` applies nowhere (`null`: everywhere);
   `maxQuantity`, when the bootstrap sends it, hides the promotion's price above it.
 
@@ -56,6 +64,12 @@ and *when*, and links there.
   `promotionUnitPrice`).
 - For a cart whose brand has a live promotion — or a discounted line without a code — the SDK sends one more GetCart
   after each change of its lines.
+- A cart with a code or a promotion in play asks GetCart for `shipping_discounts` too (gateway feature
+  `cart_shipping_discounts`; GetCheckout: `checkout_shipping_discounts`). The fields are written from ADR-0045 ahead
+  of the gateway: until it has them the SDK sends the query once more without them, once per page load.
+- The promotion lead lines end with a full stop now («… 25 % rabatt.»).
+- **TypeScript**: `CartPromotionHint.kind` is new and required; `SponsorPromotion.kind`, `badge`, `maxShippingPrice`
+  are new; `SponsorCartState.shippingDiscounts`.
 - **TypeScript**: `DiscountReason` / `DiscountPaymentReason` (and `DISCOUNT_PAYMENT_REASONS`) gain
   `PROMOTION_CHANGED`, `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` and `PROMOTION_MARKET_MISMATCH`; a host with an exhaustive
   `switch` over them has to handle the three. `SponsorPromotion.endsAt` is `string | null`.

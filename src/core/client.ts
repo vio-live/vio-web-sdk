@@ -105,6 +105,7 @@ import type {
 import { getGlobalCountryCode, getGlobalCurrency } from './types.js'
 import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
 import { rememberedChannelProducts } from './channel-products.js'
+import { priceDisplayOf, type PriceDisplayConfig } from './price-display.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -950,9 +951,34 @@ class VioFacade {
     const existing = this.commerceClients.get(cacheKey)
     if (existing) return existing
     const cfg = Configuration.get()
-    const client = createCommerceClient({ endpoint: cfg.graphQLBase, apiKey, productSource: this.snapshotSource(apiKey) })
+    const client = createCommerceClient({
+      endpoint: cfg.graphQLBase,
+      apiKey,
+      productSource: this.snapshotSource(apiKey),
+      // The lowest price of the last 30 days, only for a brand whose price display shows it (ADR-0046).
+      wantLowestPrice: () => {
+        const block = this.sponsorCommerce(sponsorId, ctx ?? {})
+        return block?.commerce?.apiKey === apiKey && priceDisplayOf(block.commerce.priceDisplay)?.showLowest === true
+      },
+    })
     this.commerceClients.set(cacheKey, client)
     return client
+  }
+
+  /**
+   * The brand's price display (ADR-0046) on a sponsor's selling block —
+   * chosen as `sponsorCommerce` chooses it — when it is switched on in Vio;
+   * `null` otherwise (prices as always). Never throws.
+   */
+  priceDisplay(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): PriceDisplayConfig | null {
+    try {
+      return priceDisplayOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.priceDisplay)
+    } catch {
+      return null
+    }
   }
 
   /** Get a CommerceClient using an explicit commerce apiKey (skip bootstrap). */

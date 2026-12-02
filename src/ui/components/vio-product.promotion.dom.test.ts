@@ -367,3 +367,70 @@ describe('<vio-promotion-banner>', () => {
   })
 })
 
+describe('the price before and after, switched on in Vio (ADR-0046)', () => {
+  const PRICE_DISPLAY = { enabled: true, originalLabel: 'Opprinnelig', showLowest: true, lowestLabel: 'Siste laveste pris', saveType: 'percent', infoNote: true }
+  function withBlock(commerce: Record<string, unknown>) {
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({ id: SPONSOR, name: 'Villoid', commerce: { apiKey: 'k', ...commerce } } as any)
+  }
+
+  it('a card with PARTY25: the promotion\'s price in red, «Opprinnelig: 1 199 Kr −25 %», «Siste laveste pris», and the note behind the info button', async () => {
+    withBlock({ promotions: [PARTY25], priceDisplay: PRICE_DISPLAY })
+    const el = await card({ ...DRESS, 'compare-at-amount': '1199', 'lowest-price-amount': '999' })
+    const root = el.shadowRoot!
+    expect(text(root.querySelector('.price-main'))).toBe('899,25 Kr')
+    expect(root.querySelector('.price-main')!.classList.contains('reduced')).toBe(true)
+    expect(text(root.querySelector('[part="price-original"]'))).toBe('Opprinnelig: 1 199 Kr −25 %')
+    expect(text(root.querySelector('[part="price-lowest"]'))).toBe('Siste laveste pris: 999 Kr −10 %')
+    expect(root.querySelector('.price-note')).toBeNull()
+    const opened = vi.fn()
+    el.addEventListener('vio:product-click', opened)
+    root.querySelector<HTMLButtonElement>('.price-info')!.click()
+    await settle(el)
+    expect(text(root.querySelector('.price-note'))).toBe('Varens veiledende pris')
+    // The note, not the product.
+    expect(opened).not.toHaveBeenCalled()
+    // The badge stays on the image.
+    expect(text(root.querySelector('.image .promo-badge'))).toBe('Kampanje PARTY25')
+  })
+
+  it('the brand\'s own labels; the note «both» when the lowest is the compare-at price', async () => {
+    withBlock({ priceDisplay: { ...PRICE_DISPLAY, originalLabel: 'Før', lowestLabel: 'Laveste' } })
+    const el = await card({ ...DRESS, 'price-amount': '699', 'compare-at-amount': '999', 'lowest-price-amount': '999' })
+    expect(text(el.shadowRoot!.querySelector('[part="price-original"]'))).toBe('Før: 999 Kr −30 %')
+    expect(el.shadowRoot!.querySelector('[part="price-lowest"]')).toBeNull()
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.price-info')!.click()
+    await settle(el)
+    expect(text(el.shadowRoot!.querySelector('.price-note'))).toBe('Varens veiledende pris og vår laveste pris siste 30 dager')
+  })
+
+  it('switched off (null): the card exactly as before', async () => {
+    withBlock({ priceDisplay: null })
+    const el = await card({ ...DRESS, 'price-amount': '699', 'compare-at-amount': '999' })
+    expect(el.shadowRoot!.querySelector('.price-main, .price-refs')).toBeNull()
+    expect(text(el.shadowRoot!.querySelector('.price'))).toBe('1 199 Kr')
+  })
+
+  it('the product page: the main price and «Opprinnelig» under it', async () => {
+    const product = {
+      id: 422163, brand: 'Villoid', title: 'Hedvig Mini Dress', quantity: 10, lowest_price: 899,
+      price: { amount: 559.2, amount_incl_taxes: 699, compare_at_incl_taxes: 999, currency_code: 'NOK' },
+      images: [], variants: [], options: [],
+    }
+    const proto = VioProductDetail.prototype as any
+    for (const m of ['loadAvailablePaymentMethods', 'loadVippsButton']) {
+      if (typeof proto[m] === 'function') vi.spyOn(proto, m).mockResolvedValue(undefined)
+    }
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({
+      channel: { product: { getByIds: vi.fn().mockResolvedValue([product]), getSellerCompany: vi.fn() } },
+    } as any)
+    withBlock({ priceDisplay: PRICE_DISPLAY })
+    const el = await mount<El>('vio-product-detail')
+    document.dispatchEvent(new CustomEvent('vio:product-click', { detail: { productId: '422163', sponsorId: String(SPONSOR) } }))
+    for (let i = 0; i < 5; i++) await settle(el)
+    const row = el.shadowRoot!.querySelector('.price-row.price-display')!
+    expect(text(row.querySelector('.price-main'))).toBe('699 Kr')
+    expect(text(row.querySelector('[part="price-original"]'))).toBe('Opprinnelig: 999 Kr −30 %')
+    expect(text(row.querySelector('[part="price-lowest"]'))).toBe('Siste laveste pris: 899 Kr −22 %')
+  })
+})
+

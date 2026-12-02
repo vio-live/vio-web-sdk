@@ -14,6 +14,8 @@ import { SlotRegistration } from '../slot-registration.js'
 import { emitCta, trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
 import { PromotionTimer, productPromotionView, promotionPriceStyles, renderPromotionBadge, renderPromotionPrice } from '../promotion-price.js'
+import { priceDisplayView } from '../../core/price-display.js'
+import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
 
 export class VioProduct extends LitElement {
   /** Brand label shown at the top (uppercase, gray, small). */
@@ -35,6 +37,13 @@ export class VioProduct extends LitElement {
   @property({ type: Number, attribute: 'compare-at-amount' }) compareAtAmount = 0
   /** The currency of `price-amount` (`NOK`…); the page's when unset. */
   @property({ type: String, attribute: 'price-currency' }) priceCurrency = ''
+  /**
+   * The product's lowest price of the last 30 days as a number (`lowest_price`),
+   * for a brand whose price display shows it (ADR-0046). Optional.
+   */
+  @property({ type: Number, attribute: 'lowest-price-amount' }) lowestPriceAmount = 0
+  /** The price display's info note is open. */
+  @state() private priceNoteOpen = false
   /** Short text under the name (plain text, cut after --vio-card-description-lines, 4). Shown only with `show-description`. */
   @property({ type: String }) description = ''
   /** Show `description` under the name. Off by default. */
@@ -181,7 +190,7 @@ export class VioProduct extends LitElement {
   /** Redraws the card when its product's promotion starts or ends. */
   private readonly promotionTimer = new PromotionTimer(this)
 
-  static override styles = [promotionPriceStyles, css`
+  static override styles = [promotionPriceStyles, priceDisplayStyles, css`
     :host {
       display: block;
       box-sizing: border-box;
@@ -393,6 +402,36 @@ export class VioProduct extends LitElement {
     }
   }
 
+  /**
+   * The brand's price display (ADR-0046), when it is switched on in Vio and
+   * the card knows its price as a number: the main price (the promotion's,
+   * else the sale price) and its reference lines.
+   */
+  private priceDisplay(promo: ReturnType<VioProduct['promotionView']>) {
+    if (!(this.priceAmount > 0)) return null
+    try {
+      const facade = Vio as unknown as { priceDisplay?: typeof Vio.priceDisplay }
+      const config = typeof facade.priceDisplay === 'function'
+        ? facade.priceDisplay.call(Vio, this.promotionSponsorId(), { campaignId: this.promotionCampaigns() })
+        : null
+      const view = priceDisplayView(config, {
+        unitPrice: this.priceAmount,
+        promotionPrice: promo?.price,
+        compareAt: this.compareAtAmount > 0 ? this.compareAtAmount : null,
+        lowest: this.lowestPriceAmount > 0 ? this.lowestPriceAmount : null,
+      })
+      return config && view ? { config, view } : null
+    } catch {
+      return null
+    }
+  }
+
+  private onTogglePriceNote = (e: Event): void => {
+    // The note, not the product: the card opens on a tap anywhere else.
+    e.stopPropagation()
+    this.priceNoteOpen = !this.priceNoteOpen
+  }
+
   /** The brand's live promotion on this product and its prices, when the card knows its price as a number. */
   private promotionView() {
     if (!(this.priceAmount > 0) || !this.productId) return null
@@ -540,6 +579,7 @@ export class VioProduct extends LitElement {
 
   override render() {
     const promo = this.promotionView()
+    const display = this.priceDisplay(promo)
     const shownPrice = promo
       ? `${promo.promotion.title} ${formatPrice(promo.price, promo.currency)}`
       : this.price
@@ -595,7 +635,13 @@ export class VioProduct extends LitElement {
           ${this.brand ? html`<div class="brand">${this.brand}</div>` : ''}
           ${this.name ? html`<div class="name">${this.name}</div>` : ''}
           ${this.showDescription && this.description ? html`<p class="description">${this.description}</p>` : ''}
-          ${promo
+          ${display
+            ? html`<div class="price price-display" part="price">${renderPriceDisplay(display.view, display.config, {
+                currency: this.priceCurrency || undefined,
+                noteOpen: this.priceNoteOpen,
+                onToggleNote: this.onTogglePriceNote,
+              })}</div>`
+            : promo
             ? html`<div class="price promo" part="price">${renderPromotionPrice(promo)}</div>`
             : this.price
               ? html`<div class="price">${this.price}</div>`

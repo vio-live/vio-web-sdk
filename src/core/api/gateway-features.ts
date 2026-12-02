@@ -27,6 +27,7 @@ export type GatewayFeature =
   | 'checkout_promotions'
   | 'cart_shipping_discounts'
   | 'checkout_shipping_discounts'
+  | 'product_lowest_price'
 
 /**
  * What the gateway's validation error names when it does not know the
@@ -61,6 +62,8 @@ const FEATURE_TOKENS: Readonly<Record<GatewayFeature, readonly string[]>> = {
   cart_shipping_discounts: ['shipping_discounts', 'kind'],
   // The same on the CHECKOUT: `shipping_discounts` and `totals.shipping_discount`.
   checkout_shipping_discounts: ['shipping_discounts', 'shipping_discount'],
+  // A product's lowest price of the last 30 days (`Product.lowest_price`, ADR-0046).
+  product_lowest_price: ['lowest_price'],
 }
 
 /** The names a feature goes by on the gateway: its field or argument, then its input types (tests). */

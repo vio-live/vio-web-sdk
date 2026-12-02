@@ -10,6 +10,7 @@ import {
   promotionHintLead,
   freeShippingLabel,
   percentOffText,
+  priceOffText,
   promotionActivatedText,
   promotionAppliesText,
   promotionConditionText,
@@ -202,6 +203,21 @@ describe('free shipping, the pill, the banner and the product page\'s block (ADR
     expect(promotionAppliesText({})).toBeNull()
     expect(percentOffText(25)).toBe('−25%')
     expect(percentOffText(12.5)).toBe('−12,5%')
+  })
+})
+
+describe('the price before and after (ADR-0046)', () => {
+  it('the default labels and notes', () => {
+    expect(DISCOUNT_TEXT.priceOriginal).toBe('Opprinnelig')
+    expect(DISCOUNT_TEXT.priceLowest).toBe('Siste laveste pris')
+    expect(DISCOUNT_TEXT.priceNoteBoth).toBe('Varens veiledende pris og vår laveste pris siste 30 dager')
+    expect(DISCOUNT_TEXT.priceNoteOriginal).toBe('Varens veiledende pris')
+  })
+
+  it('how far from the reference: «−25 %», or the money with saveType amount', () => {
+    expect(priceOffText({ off: -25, saveType: 'percent' })).toBe('−25 %')
+    expect(priceOffText({ off: 0, saveType: 'percent' })).toBe('0 %')
+    expect(priceOffText({ off: -300, saveType: 'amount' }, '300 Kr')).toBe('−300 Kr')
   })
 })
 

@@ -80,6 +80,12 @@ export interface Product {
   options: ProductOption[]
   categories?: ProductCategory[] | null
   images: ProductImage[]
+  /**
+   * The product's lowest price of the last 30 days (taxes included), when
+   * the brand keeps one (ADR-0046, `Product.lowest_price`); asked only for a
+   * brand whose price display shows it.
+   */
+  lowest_price?: number | null
 }
 
 /** Per-sponsor commerce config sourced from Vio bootstrap. */
@@ -104,6 +110,19 @@ export interface SponsorCommerceBlock {
    * `sponsorPromotionsOf` (core/promotions.ts), which drops what is malformed.
    */
   promotions?: SponsorPromotion[]
+  /**
+   * The price before and after, as the brand's own web shows it (ADR-0046):
+   * switched on per brand in Vio; `null` / absent is off — prices as always.
+   * Read through `priceDisplayOf` (core/price-display.ts).
+   */
+  priceDisplay?: {
+    enabled: boolean
+    originalLabel?: string | null
+    showLowest?: boolean
+    lowestLabel?: string | null
+    saveType?: 'percent' | 'amount'
+    infoNote?: boolean
+  } | null
 }
 
 /**

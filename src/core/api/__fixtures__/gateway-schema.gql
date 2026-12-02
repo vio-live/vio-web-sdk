@@ -2277,6 +2277,9 @@ type Product {
 
   """List of variants available for the product."""
   variants: [Variant!]!
+
+  """The lowest price of the last 30 days, taxes included (ADR-0046). Null when the brand keeps none."""
+  lowest_price: Float
 }
 
 type ProductEdge {

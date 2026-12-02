@@ -115,7 +115,30 @@ export const DISCOUNT_TEXT = {
   freeShipping: 'Gratis frakt',
   /** The shipping row's price when a code or a promotion takes it all off («Gratis (FRIFRAKT)»). */
   shippingFree: 'Gratis',
+
+  // ── The price before and after, when the brand switches it on in Vio (ADR-0046) ──
+  /** Before the compare-at price («veiledende pris»), when the brand's configuration names no label of its own. */
+  priceOriginal: 'Opprinnelig',
+  /** Before the lowest price of the last 30 days, likewise. */
+  priceLowest: 'Siste laveste pris',
+  /** The info button's note when the two are the same price. */
+  priceNoteBoth: 'Varens veiledende pris og vår laveste pris siste 30 dager',
+  /** The info button's note otherwise. */
+  priceNoteOriginal: 'Varens veiledende pris',
+  /** What the info button is, read out. */
+  priceInfo: 'Om prisen',
 } as const
+
+/**
+ * How far the main price is from a reference price, as the brand's web
+ * writes it: «−25 %» (a percentage), or the difference in money («−300 Kr»,
+ * `amount` already formatted with its sign stripped) with `saveType: amount`.
+ */
+export function priceOffText(ref: { off: number; saveType: 'percent' | 'amount' }, amount?: string): string {
+  const sign = ref.off < 0 ? '−' : ref.off > 0 ? '+' : ''
+  if (ref.saveType === 'amount') return `${sign}${amount ?? String(Math.abs(ref.off))}`
+  return `${sign}${Math.abs(ref.off)} %`
+}
 
 /** The promotion's row label: «Kampanje (TITTEL)», or «Kampanje» when its title is not known. */
 export function promotionRowLabel(title?: string | null): string {

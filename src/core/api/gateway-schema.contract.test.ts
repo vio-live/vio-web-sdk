@@ -16,7 +16,8 @@
  * a field of the gateway's code its committed `schema.gql` does not list yet;
  * and ADR-0045's free shipping — `shipping_discounts` / `ShippingDiscountDTO`,
  * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — written from the
- * ADR's contract before the gateway has it: compare when it lands;
+ * ADR's contract before the gateway has it: compare when it lands; likewise
+ * ADR-0046's `Product.lowest_price`;
  * refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
@@ -51,7 +52,7 @@ import {
   UPDATE_ITEM_WITH_ORIGIN_MUTATION,
 } from './cart-queries.js'
 import { featureTokens } from './gateway-features.js'
-import { GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY } from './commerce.js'
+import { GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY, GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE, productsQueryWith } from './commerce.js'
 
 const schemaPath = process.env.VIO_GATEWAY_SCHEMA ?? fileURLToPath(new URL('./__fixtures__/gateway-schema.gql', import.meta.url))
 const schema = readFileSync(schemaPath, 'utf8')
@@ -334,6 +335,15 @@ describe('the gateway schema, validated for real (graphql)', () => {
       expect(typeFields(dto).promotions, dto).toBe('[AppliedPromotionDTO!]')
       expect(typeFields(dto).promotion_hints, dto).toBe('[PromotionHintDTO!]')
     }
+  })
+
+  it('GetProductsByIds with the lowest price of the last 30 days (ADR-0046), with and without the image sizes', () => {
+    const variables = { currency: 'NOK', imageSize: 'large', productIds: [1], useCache: true, shippingCountryCode: 'NO' }
+    accepts(GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE, variables)
+    accepts(productsQueryWith({ lowestPrice: true }), variables)
+    expect(GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE).toMatch(/\n\s+lowest_price\n/)
+    expect(GET_PRODUCTS_BY_IDS).not.toMatch(/lowest_price/)
+    expect(featureTokens('product_lowest_price')).toEqual(['lowest_price'])
   })
 
   it('GetProductsByIds with the size variants of every image (Image.sizes) — and the query a gateway without them gets', () => {

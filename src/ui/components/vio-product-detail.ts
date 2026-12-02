@@ -28,6 +28,8 @@ import {
   promotionConditionText,
 } from '../discount-texts.js'
 import { promotionCartTotal, promotionConditionsMet, type PromotionCheck } from '../../core/promotions.js'
+import { priceDisplayView } from '../../core/price-display.js'
+import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
 import {
   cartCarriesCode,
   cartCarriesDiscount,
@@ -257,6 +259,8 @@ export class VioProductDetail extends LitElement {
   private readonly slotRegistration = new SlotRegistration(this, 'detail')
   /** Redraws the price when the open product's promotion starts or ends. */
   private readonly promotionTimer = new PromotionTimer(this)
+  /** The price display's info note is open (ADR-0046). */
+  @state() private priceNoteOpen = false
   /** What the click that opened the detail carried ('' when nothing), and for which product. */
   private eventSlot = ''
   private eventContentId = ''
@@ -1432,6 +1436,7 @@ export class VioProductDetail extends LitElement {
     highlightsStyles('detail'),
     vippsOnlyStyles,
     promotionPriceStyles,
+    priceDisplayStyles,
     paymentMarksStyles,
   ]
 
@@ -3299,6 +3304,18 @@ export class VioProductDetail extends LitElement {
         parts.push(html`<div class="title-row">${name}</div>`)
       } else if (s === 'stock') {
         parts.push(stockLine)
+      } else if (this.priceDisplayNow(promo)) {
+        // The brand's price display (ADR-0046): the main price and its reference lines; the badge beside it.
+        const display = this.priceDisplayNow(promo)!
+        parts.push(html`<div class="price-row price-display">
+              <span class="price" part="price">${renderPriceDisplay(display.view, display.config, {
+                currency: p.price.currency_code,
+                noteOpen: this.priceNoteOpen,
+                onToggleNote: () => (this.priceNoteOpen = !this.priceNoteOpen),
+              })}</span>
+              ${promo ? renderPromotionBadge(promo) : ''}
+            </div>`)
+        this.pushPromotionBlock(parts, promo, condition)
       } else {
         parts.push(html`<div class="price-row">
               <span class="price ${promo ? 'promo' : ''}" part="price">${promo
@@ -3315,27 +3332,60 @@ export class VioProductDetail extends LitElement {
               ${promo && showCompare ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(promo.promotion.percentage)}</span>` : ''}
               ${promo ? renderPromotionBadge(promo) : ''}
             </div>`)
-        // With the brand's badge colour, its own block (as on its web): «Rabatten din på 25 % er
-        // aktivert» and the conditions underlined. Without it, the plain line when this purchase lacks them.
-        const badge = promo?.promotion.badge
-        if (promo && badge) {
-          const minSubtotal = promo.promotion.minSubtotal
-          const applies = promotionAppliesText({
-            minQuantity: promo.promotion.minQuantity,
-            minSubtotal: minSubtotal ? formatPrice(minSubtotal.amount, minSubtotal.currency) : null,
-          })
-          parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:#fff`}>
-              <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage)}</p>
-              ${applies ? html`<p class="promo-applies"><u>${applies}</u></p>` : ''}
-            </div>`)
-        } else if (condition) {
-          parts.push(html`<p class="promo-condition" part="promotion-condition">${condition}</p>`)
-        }
+        this.pushPromotionBlock(parts, promo, condition)
       }
     }
     return html`<div class="headline">
             ${parts}
           </div>`
+  }
+
+  /**
+   * The brand's price display (ADR-0046) for the chosen variant, when it is
+   * switched on in Vio: the main price (the promotion's, else the sale price)
+   * and its reference lines; null otherwise — the row as always.
+   */
+  private priceDisplayNow(promo: ReturnType<VioProductDetail['promotionView']>) {
+    const p = this.product
+    if (!p) return null
+    try {
+      const facade = Vio as unknown as { priceDisplay?: typeof Vio.priceDisplay }
+      const config = typeof facade.priceDisplay === 'function'
+        ? facade.priceDisplay.call(Vio, this.sponsorId, { campaignId: this.commerceCampaigns() })
+        : null
+      const view = priceDisplayView(config, {
+        unitPrice: this.unitPrice,
+        promotionPrice: promo?.price,
+        compareAt: this.compareAt,
+        lowest: p.lowest_price ?? null,
+      })
+      return config && view ? { config, view } : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Under the price, the promotion's own block: with the brand's badge colour
+   * (as on its web), «Rabatten din på 25 % er aktivert» and the conditions
+   * underlined; without it, the plain conditions line when this purchase
+   * lacks them.
+   */
+  private pushPromotionBlock(parts: unknown[], promo: ReturnType<VioProductDetail['promotionView']>, condition: string | null): void {
+    const badge = promo?.promotion.badge
+    if (promo && badge) {
+      const minSubtotal = promo.promotion.minSubtotal
+      const applies = promotionAppliesText({
+        minQuantity: promo.promotion.minQuantity,
+        minSubtotal: minSubtotal ? formatPrice(minSubtotal.amount, minSubtotal.currency) : null,
+      })
+      parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:#fff`}>
+          <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage)}</p>
+          ${applies ? html`<p class="promo-applies"><u>${applies}</u></p>` : ''}
+        </div>`)
+    } else if (condition) {
+      parts.push(html`<p class="promo-condition" part="promotion-condition">${condition}</p>`)
+    }
   }
 
   /** One section that is not the headline nor the purchase group. */

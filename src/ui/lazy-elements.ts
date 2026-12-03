@@ -18,6 +18,8 @@
  * host awaits before calling a method on an element it has just created.
  */
 
+import { whenConnectionFree } from '../core/connection.js'
+
 export interface HeavyElementClasses {
   VioProductDetail: CustomElementConstructor
   VioCart: CustomElementConstructor
@@ -149,6 +151,15 @@ function demand(): void {
   void loadHeavyElements().catch(() => undefined)
 }
 
+/**
+ * The idle download: now, or once nothing on the page needs the connection
+ * first (a reel about to show its first frame — core/connection.ts). A need
+ * (`show()`, a card's click) never comes through here: it loads at once.
+ */
+function demandWhenFree(): void {
+  whenConnectionFree(demand)
+}
+
 /** A stand-in `show` / `close` on an element that is not defined yet: kept, and the load starts. */
 function shim(el: Element): void {
   const s = state()
@@ -206,8 +217,8 @@ export function registerHeavyElementsLazily(loader: () => Promise<HeavyElementCl
   if (s.scheduled) return
   s.scheduled = true
   const idle = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
-  if (typeof idle === 'function') idle(demand, { timeout: LAZY_IDLE_TIMEOUT_MS })
-  else setTimeout(demand, 200)
+  if (typeof idle === 'function') idle(demandWhenFree, { timeout: LAZY_IDLE_TIMEOUT_MS })
+  else setTimeout(demandWhenFree, 200)
 }
 
 /** Tests only. */

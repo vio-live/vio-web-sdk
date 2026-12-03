@@ -16,6 +16,13 @@ export interface EnvironmentUrls {
    * account is not behind it, so its blob URL is used as is.
    */
   snapshotBase: string
+  /**
+   * Where the reels' videos are served from (Cloudflare Stream's domain of the
+   * account), when the environment has one: a `<vio-reel>` opens that
+   * connection before it knows which video it will play. Absent = it opens it
+   * when it knows.
+   */
+  videoBase?: string
 }
 
 export const ENVIRONMENT_URLS: Record<Environment, EnvironmentUrls> = {
@@ -26,6 +33,7 @@ export const ENVIRONMENT_URLS: Record<Environment, EnvironmentUrls> = {
     graphQLBase: 'https://graph-ql-dev.vio.live',
     eventsBase: 'https://events-staging.vio.live',
     snapshotBase: 'https://containerqasc.blob.core.windows.net/reachu-uploads-qa/snapshots/',
+    videoBase: 'https://customer-docibe57hcyl6gbk.cloudflarestream.com',
   },
   // No separate staging GraphQL deployment yet — shares dev's.
   testing: {
@@ -33,7 +41,9 @@ export const ENVIRONMENT_URLS: Record<Environment, EnvironmentUrls> = {
     graphQLBase: 'https://graph-ql-dev.vio.live',
     eventsBase: 'https://events-staging.vio.live',
     snapshotBase: 'https://containerqasc.blob.core.windows.net/reachu-uploads-qa/snapshots/',
+    videoBase: 'https://customer-docibe57hcyl6gbk.cloudflarestream.com',
   },
+  // No `videoBase` yet: video streaming is not set up in production.
   production: {
     apiBase: 'https://api.vio.live',
     graphQLBase: 'https://graph-ql.vio.live',

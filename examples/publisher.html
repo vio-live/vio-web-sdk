@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vio Web SDK — artículo de publisher (QA)</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: Georgia, 'Times New Roman', serif; margin: 0; background: #fff; color: #111; line-height: 1.55; }
+      .qa-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+        padding: 10px 16px; background: #0a0a0a; color: #fff; font: 13px -apple-system, 'Inter', sans-serif; }
+      .qa-bar h1 { margin: 0; font-size: 14px; }
+      .qa-status { flex: 1; min-width: 200px; opacity: .85; }
+      .qa-bar button { padding: 7px 12px; border: 1px solid #fff; background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      .qa-bar button.primary { background: #fff; color: #0a0a0a; }
+      .masthead { border-bottom: 1px solid #e5e5e5; padding: 18px 16px; text-align: center; font: 700 26px Georgia, serif; letter-spacing: .02em; }
+      article { max-width: 980px; margin: 0 auto; padding: 28px 16px 80px; }
+      article h2 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; }
+      .lead { font-size: 19px; color: #333; margin: 0 0 28px; }
+      .seo-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 22px; margin: 24px 0; }
+      .seo-product-card { position: relative; border: 1px solid #eee; padding: 0 0 14px; font-family: -apple-system, 'Inter', sans-serif; background: #fff; }
+      .seo-product-card img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; background: #f4f4f4; }
+      .seo-product-card .brand { margin: 12px 12px 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #666; }
+      .seo-product-card .title { margin: 2px 12px 6px; font-size: 15px; font-weight: 600; }
+      .seo-product-card .price { margin: 0 12px; font-size: 15px; }
+      .seo-product-card .price .original { text-decoration: line-through; color: #888; margin-left: 6px; }
+      .seo-product-card button { margin: 10px 12px 0; padding: 8px 12px; border: 1px solid #111; background: #111; color: #fff; font: 600 13px -apple-system, sans-serif; cursor: pointer; }
+      .qa-hint { margin: 0 0 18px; padding: 10px 14px; border-left: 3px solid #c14a3b; background: #fbf1ef; font: 14px -apple-system, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div class="qa-bar">
+      <h1>Artículo de publisher (QA)</h1>
+      <span class="qa-status" id="qa-status">Cargando…</span>
+      <button id="clear-cart">Tøm handlekurven</button>
+      <button id="open-cart" class="primary">Handlekurv (<span id="cart-count">0</span>)</button>
+    </div>
+    <div class="masthead">Mote &amp; Livsstil · QA</div>
+
+    <article id="qa-article">
+      <p class="qa-hint" id="qa-hint" hidden></p>
+      <h2>Ukens favoritter til festsesongen</h2>
+      <p class="lead">Kjoler, strikk og tilbehør vi har lagt merke til denne uken. Kortene under er laget av siden selv,
+        som hos en publisher; SDK-en legger bare til kampanjen, prisen og før-og-etter-prisen når merket har dem.</p>
+      <div class="seo-product-grid" id="qa-cards"></div>
+      <p>Resten av artikkelen …</p>
+    </article>
+
+    <vio-product-detail></vio-product-detail>
+    <vio-cart id="cart"></vio-cart>
+    <vio-checkout id="checkout"></vio-checkout>
+
+    <script type="module" src="./publisher.ts"></script>
+  </body>
+</html>

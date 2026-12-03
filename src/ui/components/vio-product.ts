@@ -9,9 +9,13 @@
 import { LitElement, css, html, nothing } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { Vio } from '../../core/client.js'
+import { formatPrice } from '../../core/types.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { emitCta, trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
+import { PromotionTimer, productPromotionView, promotionPriceStyles, renderPromotionBadge, renderPromotionPrice } from '../promotion-price.js'
+import { priceDisplayView } from '../../core/price-display.js'
+import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
 
 export class VioProduct extends LitElement {
   /** Brand label shown at the top (uppercase, gray, small). */
@@ -20,6 +24,26 @@ export class VioProduct extends LitElement {
   @property({ type: String }) name = ''
   /** Pre-formatted price string (e.g. "990 kr"). Bold. */
   @property({ type: String }) price = ''
+  /**
+   * The list price of one unit as a number, taxes included
+   * (`price.amount_incl_taxes ?? price.amount`). Optional; with it (and
+   * `product-id`, `sponsor-id`) the card shows the brand's live promotion on
+   * the product (ADR-0044): a badge with its title, and the price with it in
+   * place of `price`, the price before struck through. `price` is still what
+   * the card's events carry.
+   */
+  @property({ type: Number, attribute: 'price-amount' }) priceAmount = 0
+  /** The shop's own «før-pris» of one unit as a number: struck through instead of the list price when it is above it. */
+  @property({ type: Number, attribute: 'compare-at-amount' }) compareAtAmount = 0
+  /** The currency of `price-amount` (`NOK`…); the page's when unset. */
+  @property({ type: String, attribute: 'price-currency' }) priceCurrency = ''
+  /**
+   * The product's lowest price of the last 30 days as a number (`lowest_price`),
+   * for a brand whose price display shows it (ADR-0046). Optional.
+   */
+  @property({ type: Number, attribute: 'lowest-price-amount' }) lowestPriceAmount = 0
+  /** The price display's info note is open. */
+  @state() private priceNoteOpen = false
   /** Short text under the name (plain text, cut after --vio-card-description-lines, 4). Shown only with `show-description`. */
   @property({ type: String }) description = ''
   /** Show `description` under the name. Off by default. */
@@ -163,8 +187,10 @@ export class VioProduct extends LitElement {
   @state() private justAdded = false
 
   private boundCartChange = (): void => this.updateInCart()
+  /** Redraws the card when its product's promotion starts or ends. */
+  private readonly promotionTimer = new PromotionTimer(this)
 
-  static override styles = css`
+  static override styles = [promotionPriceStyles, priceDisplayStyles, css`
     :host {
       display: block;
       box-sizing: border-box;
@@ -320,11 +346,20 @@ export class VioProduct extends LitElement {
     }
     .bar-btn:hover { opacity: 0.88; }
     .bar-btn.pop { animation: vio-add-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1); }
-  `
+    /* The brand's promotion: its badge over the image, top left. */
+    .image .promo-badge {
+      position: absolute;
+      top: var(--vio-card-badge-offset, 10px);
+      left: var(--vio-card-badge-offset, 10px);
+      z-index: 2;
+    }
+  `]
 
   override connectedCallback(): void {
     super.connectedCallback()
     this.updateInCart()
+    // The promotion is read from the bootstrap: a card drawn before it is drawn again when it comes.
+    this.awaitBootstrapForPromotion()
     this.slotRegistration.connect(this.slotAttributes())
     Vio.cart.addEventListener('change', this.boundCartChange)
     this.stopCtaClicks?.()
@@ -342,10 +377,91 @@ export class VioProduct extends LitElement {
   override updated(changed: Map<string, unknown>): void {
     // product-id / sponsor-id are set as attributes after construction.
     if (changed.has('productId') || changed.has('sponsorId')) this.updateInCart()
+    if (changed.has('priceAmount')) this.awaitBootstrapForPromotion()
+    if (this.priceAmount > 0) this.promotionTimer.arm(this.promotionSponsorId(), this.productId, { campaignId: this.promotionCampaigns() })
+    else this.promotionTimer.clear()
     // The slot attributes too (the React wrappers set properties after mount).
     if (changed.has('vioSlot') || changed.has('vioSlotName') || changed.has('vioScope') || changed.has('vioScopeName') || changed.has('vioCampaign')) {
       this.slotRegistration.sync(this.slotAttributes())
     }
+  }
+
+  /** The sponsor whose promotions the card looks at: its `sponsor-id`, else the slot campaign's. */
+  private promotionSponsorId(): string {
+    return this.sponsorId || this.sponsorFromAttribution()
+  }
+
+  /** The campaign whose channel sells the product here: the one this slot credits, then the element's own. */
+  private promotionCampaigns(): number[] {
+    const hint = this.slotRegistration.campaignHint
+    try {
+      const resolved = this.attribution().campaignId
+      return typeof resolved === 'number' ? [resolved, ...hint] : hint
+    } catch {
+      return hint
+    }
+  }
+
+  /**
+   * The brand's price display (ADR-0046), when it is switched on in Vio and
+   * the card knows its price as a number: the main price (the promotion's,
+   * else the sale price) and its reference lines.
+   */
+  private priceDisplay(promo: ReturnType<VioProduct['promotionView']>) {
+    if (!(this.priceAmount > 0)) return null
+    try {
+      const facade = Vio as unknown as { priceDisplay?: typeof Vio.priceDisplay }
+      const config = typeof facade.priceDisplay === 'function'
+        ? facade.priceDisplay.call(Vio, this.promotionSponsorId(), { campaignId: this.promotionCampaigns() })
+        : null
+      const view = priceDisplayView(config, {
+        unitPrice: this.priceAmount,
+        promotionPrice: promo?.price,
+        compareAt: this.compareAtAmount > 0 ? this.compareAtAmount : null,
+        lowest: this.lowestPriceAmount > 0 ? this.lowestPriceAmount : null,
+      })
+      return config && view ? { config, view } : null
+    } catch {
+      return null
+    }
+  }
+
+  private onTogglePriceNote = (e: Event): void => {
+    // The note, not the product: the card opens on a tap anywhere else.
+    e.stopPropagation()
+    this.priceNoteOpen = !this.priceNoteOpen
+  }
+
+  /** The brand's live promotion on this product and its prices, when the card knows its price as a number. */
+  private promotionView() {
+    if (!(this.priceAmount > 0) || !this.productId) return null
+    try {
+      return productPromotionView({
+        sponsorId: this.promotionSponsorId(),
+        productId: this.productId,
+        unitPrice: this.priceAmount,
+        compareAt: this.compareAtAmount > 0 ? this.compareAtAmount : null,
+        ...(this.priceCurrency ? { currency: this.priceCurrency } : {}),
+        campaignId: this.promotionCampaigns(),
+      })
+    } catch {
+      return null
+    }
+  }
+
+  private bootstrapAwaited = false
+
+  /** A card that could show a promotion, drawn before the bootstrap: drawn again once it is here (once). */
+  private awaitBootstrapForPromotion(): void {
+    if (this.bootstrapAwaited || !(this.priceAmount > 0)) return
+    if (Vio.bootstrapCache || !Vio.isInitialized || typeof Vio.bootstrap !== 'function') return
+    this.bootstrapAwaited = true
+    Vio.bootstrap().then(
+      () => this.requestUpdate(),
+      () => {
+        /* no bootstrap: no promotion, the card as it is */
+      },
+    )
   }
 
   /** Reflect whether (and how many units of) this product sit in the cart. */
@@ -462,6 +578,11 @@ export class VioProduct extends LitElement {
   }
 
   override render() {
+    const promo = this.promotionView()
+    const display = this.priceDisplay(promo)
+    const shownPrice = promo
+      ? `${promo.promotion.title} ${formatPrice(promo.price, promo.currency)}`
+      : this.price
     return html`
       <div
         class="card"
@@ -471,9 +592,10 @@ export class VioProduct extends LitElement {
         @keydown=${this.onKeydown}
         role="button"
         tabindex="0"
-        aria-label=${`${this.brand} ${this.name} ${this.price}`}
+        aria-label=${`${this.brand} ${this.name} ${shownPrice}`}
       >
         <div class="image">
+          ${promo ? renderPromotionBadge(promo) : ''}
           ${this.imageUrl
             ? html`<img
                 loading="lazy"
@@ -513,7 +635,17 @@ export class VioProduct extends LitElement {
           ${this.brand ? html`<div class="brand">${this.brand}</div>` : ''}
           ${this.name ? html`<div class="name">${this.name}</div>` : ''}
           ${this.showDescription && this.description ? html`<p class="description">${this.description}</p>` : ''}
-          ${this.price ? html`<div class="price">${this.price}</div>` : ''}
+          ${display
+            ? html`<div class="price price-display" part="price">${renderPriceDisplay(display.view, display.config, {
+                currency: this.priceCurrency || undefined,
+                noteOpen: this.priceNoteOpen,
+                onToggleNote: this.onTogglePriceNote,
+              })}</div>`
+            : promo
+            ? html`<div class="price promo" part="price">${renderPromotionPrice(promo)}</div>`
+            : this.price
+              ? html`<div class="price">${this.price}</div>`
+              : ''}
           ${this.retailer ? html`<div class="retailer">${this.retailer}</div>` : ''}
           ${this.buttonStyle === 'bar'
             ? html`<button class="bar-btn ${this.justAdded ? 'pop' : ''}" data-vio-cta="add" data-vio-cta-label=${this.buttonLabel} @click=${this.onAdd}>

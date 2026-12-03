@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+/**
+ * The cart drawer and the brand's automatic promotion (ADR-0044):
+ * «Kampanje (TITTEL)» with what it saves, apart from a code's «Rabatt»; the
+ * pill and the sentence of what the brand's lines still lack to unlock it;
+ * only the ways to pay that take discounts, with the promotion's note — and
+ * no «Fjern», a promotion cannot be removed; a payment refused because the
+ * promotion changed says so.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, unmountAll, settle } from '../test-harness.js'
+import { Vio } from '../../core/client.js'
+
+const SPONSOR = 1323
+const DRESS = { id: 'a', productId: 422163, sponsorId: SPONSOR, brand: 'Villoid', name: 'Hedvig Mini Dress', quantity: 1, unitPrice: 1199, currency: 'NOK', imageUrl: '' }
+const TOP = { id: 'b', productId: 422164, sponsorId: SPONSOR, brand: 'Villoid', name: 'Top', quantity: 1, unitPrice: 599, currency: 'NOK', imageUrl: '' }
+const APPLIED = [{ id: 'p', title: 'PARTY25', percentage: 25, saving: 449.5, currency: 'NOK' }]
+const HINT = [{ id: 'p', title: 'PARTY25', percentage: 25, itemsMissing: 1, amountMissing: 0, potentialSaving: 449.5, currency: 'NOK' }]
+const VIPPS = { name: 'Vipps', config: [{ name: 'discounts', value: true }] }
+const KLARNA = { name: 'Klarna', config: [{ name: 'discounts', value: false }] }
+
+type CartEl = HTMLElement & Record<string, any>
+
+async function cart(items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, methods: any[] = [VIPPS]): Promise<CartEl> {
+  const el = await mount<CartEl>('vio-cart')
+  el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items, ...extra }]])
+  el.itemCount = items.reduce((n, i) => n + Number(i.quantity), 0)
+  el.availableMethods = methods.map((m) => m.name)
+  el.offeredMethodInfo = methods
+  el.open = true
+  await settle(el)
+  return el
+}
+const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim()
+const rows = (el: HTMLElement) => [...el.shadowRoot!.querySelectorAll('.discount-row')].map((n) => text(n))
+
+beforeEach(() => {
+  vi.spyOn(Vio.checkout, 'getAvailablePaymentMethods').mockResolvedValue([VIPPS] as any)
+  vi.spyOn(Vio.cart, 'refreshFromServer').mockResolvedValue(undefined as any)
+  vi.spyOn(Vio.cart, 'waitForCartMutations').mockResolvedValue(undefined as any)
+})
+
+afterEach(() => {
+  unmountAll()
+  document.querySelectorAll('.vio-redirect-overlay').forEach((n) => n.remove())
+  vi.restoreAllMocks()
+})
+
+describe('the rows', () => {
+  it('«Kampanje (PARTY25)» with what it saves; «Totalt» is the difference', async () => {
+    const el = await cart([
+      { ...DRESS, discount: 299.75, promotionId: 'p' },
+      { ...TOP, discount: 149.75, promotionId: 'p' },
+    ], { promotions: APPLIED })
+    expect(text(el.shadowRoot!.querySelector('.subtotal-row'))).toBe('Sum 1 798 Kr')
+    expect(rows(el)).toEqual(['Kampanje (PARTY25) −449,50 Kr'])
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt uten frakt 1 348,50 Kr')
+  })
+
+  it('a code on one line and the promotion on another: «Rabatt (KODE)» and «Kampanje (TITTEL)», each its own', async () => {
+    const el = await cart(
+      [
+        { ...DRESS, discount: 299.75, promotionId: 'p' },
+        { ...TOP, discount: 59.9 },
+      ],
+      { promotions: APPLIED, discountCode: 'VELKOMMEN10' },
+    )
+    expect(rows(el)).toEqual(['Rabatt (VELKOMMEN10) −59,90 Kr', 'Kampanje (PARTY25) −299,75 Kr'])
+  })
+
+  it('the answer to the change that unlocked it (lines without promotion_id yet) is already the promotion\'s row', async () => {
+    const el = await cart([{ ...DRESS, discount: 299.75 }, { ...TOP, discount: 149.75 }], { promotions: APPLIED })
+    expect(rows(el)).toEqual(['Kampanje (PARTY25) −449,50 Kr'])
+  })
+})
+
+describe('what the brand\'s lines still lack', () => {
+  it('a pill with a padlock, the promotion and «Tilgjengelig», and the sentence of what to add — as the brand\'s own cart', async () => {
+    const el = await cart([DRESS], { promotionHints: HINT })
+    const hint = el.shadowRoot!.querySelector('.sponsor-group .promo-hint')!
+    expect(text(hint.querySelector('.promo-pill'))).toBe('PARTY25 · Tilgjengelig')
+    expect(text(hint.querySelector('.promo-lead'))).toBe('Legg til én vare til for å låse opp 25 % rabatt.')
+    // The padlock is drawn (an SVG), never an emoji, and read out.
+    expect(hint.querySelector('svg')?.getAttribute('aria-label')).toBe('Låst kampanje')
+  })
+
+  it('«Spar X» only above 500 kr, and never once a line has the promotion', async () => {
+    let el = await cart([DRESS], { promotionHints: [{ ...HINT[0], potentialSaving: 599.75 }] })
+    expect(text(el.shadowRoot!.querySelector('.promo-pill'))).toBe('PARTY25 · Spar 599,75 Kr')
+    unmountAll()
+    el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }], { promotionHints: [{ ...HINT[0], potentialSaving: 599.75 }] })
+    expect(text(el.shadowRoot!.querySelector('.promo-pill'))).toBe('PARTY25 · Tilgjengelig')
+  })
+
+  it('units and amount missing, or only the amount', async () => {
+    let el = await cart([DRESS], { promotionHints: [{ ...HINT[0], amountMissing: 199 }] })
+    expect(text(el.shadowRoot!.querySelector('.promo-lead'))).toBe('Legg til én vare til for minst 199 Kr for å låse opp 25 % rabatt.')
+    unmountAll()
+    el = await cart([DRESS, TOP], { promotionHints: [{ ...HINT[0], itemsMissing: 0, amountMissing: 99.5 }] })
+    expect(text(el.shadowRoot!.querySelector('.promo-lead'))).toBe('Handle for 99,50 Kr til for å låse opp 25 % rabatt.')
+  })
+
+  it('no hints: nothing over the lines', async () => {
+    const el = await cart([DRESS])
+    expect(el.shadowRoot!.querySelector('.promo-hint')).toBeNull()
+  })
+})
+
+describe('the ways to pay with the promotion on', () => {
+  it('only those that take discounts, and «Med kampanjerabatt kan du bare betale med Vipps.» — no «Fjern»', async () => {
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }, { ...TOP, discount: 149.75, promotionId: 'p' }], { promotions: APPLIED }, [VIPPS, KLARNA])
+    const klarna = el.shadowRoot!.querySelector<HTMLButtonElement>('.klarna-btn')!
+    expect(klarna.disabled).toBe(true)
+    expect(klarna.hasAttribute('data-discount-off')).toBe(true)
+    expect(text(el.shadowRoot!.querySelector('.vipps-only-note'))).toBe('Med kampanjerabatt kan du bare betale med Vipps.')
+    expect(el.shadowRoot!.querySelector('.discount-dead-end')).toBeNull()
+  })
+
+  it('every way shown is off: still only the note — a promotion cannot be removed', async () => {
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }], { promotions: APPLIED }, [KLARNA])
+    expect(el.shadowRoot!.querySelector('.discount-dead-end')).toBeNull()
+    expect(text(el.shadowRoot!.querySelector('.vipps-only-note'))).toBe(
+      'Med kampanjerabatt kan du bare betale med betalingsmåtene som støtter rabatt.',
+    )
+  })
+
+  it('a code on the cart: the code\'s note, as before', async () => {
+    const el = await cart([{ ...DRESS, discount: 119.9 }], { discountCode: 'VELKOMMEN10' }, [VIPPS, KLARNA])
+    expect(text(el.shadowRoot!.querySelector('.vipps-only-note'))).toBe('Med rabattkode kan du bare betale med Vipps.')
+  })
+
+  it('Vipps refused because the promotion changed: said on the cart, which is being read again', async () => {
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true as any)
+    vi.spyOn(Vio.checkout, 'startVippsExpress').mockRejectedValue(
+      Object.assign(new Error('The promotion changed'), {
+        graphql: { hasData: false, errors: [{ message: 'The promotion changed', extensions: { code: 'PROMOTION_CHANGED' } }] },
+      }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const opened = vi.fn()
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }, { ...TOP, discount: 149.75, promotionId: 'p' }], { promotions: APPLIED })
+    el.addEventListener('vio:checkout-open', opened)
+    el.onVipps()
+    await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Kampanjen er endret – prisene er oppdatert.'))
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('Vipps refused for the market: said on the cart with the countries it is for — the checkout does not open', async () => {
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({
+      id: SPONSOR,
+      name: 'Villoid',
+      commerce: {
+        apiKey: 'k',
+        promotions: [{ id: 'p', title: 'PARTY25', percentage: 25, startsAt: '2026-01-01T00:00:00Z', endsAt: null, markets: ['NO'], productIds: [422163] }],
+      },
+    } as any)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true as any)
+    vi.spyOn(Vio.checkout, 'startVippsExpress').mockRejectedValue(
+      Object.assign(new Error('Payment Vipps not initialize: not for this market'), {
+        graphql: { hasData: false, errors: [{ message: 'not for this market', extensions: { code: 'PROMOTION_MARKET_MISMATCH' } }] },
+      }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const opened = vi.fn()
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }, { ...TOP, discount: 149.75, promotionId: 'p' }], { promotions: APPLIED })
+    el.addEventListener('vio:checkout-open', opened)
+    el.onVipps()
+    await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Kampanjen gjelder bare for levering i Norge.'))
+    expect(opened).not.toHaveBeenCalled()
+  })
+})
+
+describe('ADR-0045 in the cart', () => {
+  const rate = (amount: number) => ({ id: 'r', name: 'Posten', price: { amount: amount * 0.8, amount_incl_taxes: amount, currency_code: 'NOK' } })
+  const PROMO = { id: 'p', title: 'PARTY25', percentage: 25, startsAt: '2026-01-01T00:00:00Z', endsAt: null, minQuantity: 2, minSubtotal: { amount: 699, currency: 'NOK' }, markets: ['NO'], productIds: [422163, 422164, 9001, 9002, 9003, 9004] }
+  const product = (id: number, price: number, extra: Record<string, unknown> = {}) => ({
+    id, title: `Produkt ${id}`, brand: 'Villoid', quantity: 3, price: { amount: price * 0.8, amount_incl_taxes: price, currency_code: 'NOK' }, images: [], variants: [], options: [], ...extra,
+  })
+
+  it('free shipping: the shipping struck through, «Gratis (FRIFRAKT)», and the total without it', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(49) }], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row .shipping-before'))).toBe('49 Kr')
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt 49 KrGratis (FRIFRAKT)')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt 1 199 Kr')
+  })
+
+  it('a rate not known yet: «Beregnes i kassen» stays, and no total counts the shipping as 0', async () => {
+    const el = await cart([DRESS], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt Beregnes i kassen')
+    expect(el.shadowRoot!.querySelector('.total-row')).toBeNull()
+  })
+
+  it('several rates and none chosen: the «fra» price stays — never «Gratis» for a rate not chosen yet', async () => {
+    const two = { ...DRESS, availableShippings: [rate(49), { ...rate(149), id: 'home' }] }
+    const el = await cart([two], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt fra 49 Kr')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt fra 1 248 Kr')
+  })
+
+  it('a campaign\'s free-shipping code (its text never shown): just «Gratis»', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(49) }], {
+      discountSource: 'CAMPAIGN',
+      shippingDiscounts: [{ source: 'CODE', title: 'Gratis frakt', amount: 49, currency: 'NOK' }],
+    })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt 49 KrGratis')
+  })
+
+  it('Vipps refused for the market with only free shipping on the cart: «Gratis frakt gjelder …»', async () => {
+    vi.spyOn(Vio, 'sponsorPromotions').mockReturnValue([
+      { id: 'ff', title: 'FRIFRAKT', kind: 'free_shipping', percentage: 0, startsAt: '2026-01-01T00:00:00Z', endsAt: null, markets: ['NO'], productIds: [] },
+    ] as any)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true as any)
+    vi.spyOn(Vio.checkout, 'startVippsExpress').mockRejectedValue(
+      Object.assign(new Error('x'), { graphql: { hasData: false, errors: [{ message: 'x', extensions: { code: 'PROMOTION_MARKET_MISMATCH' } }] } }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const el = await cart([{ ...DRESS, shipping: rate(49) }], { shippingDiscounts: [{ source: 'PROMOTION', promotionId: 'ff', title: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    el.onVipps()
+    await vi.waitFor(() => expect(text(el.shadowRoot!.querySelector('.cart-notice'))).toBe('Gratis frakt gjelder bare for levering i Norge.'))
+  })
+
+  it('a free-shipping hint: «Handle for {rest} til for gratis frakt.», beside the percentage one', async () => {
+    const el = await cart([DRESS], {
+      promotionHints: [
+        HINT[0],
+        { id: 'ff', title: 'FRIFRAKT', kind: 'free_shipping', percentage: 0, itemsMissing: 0, amountMissing: 120, potentialSaving: 49, currency: 'NOK' },
+      ],
+    })
+    const leads = [...el.shadowRoot!.querySelectorAll('.promo-lead')].map((n) => text(n))
+    expect(leads).toEqual(['Legg til én vare til for å låse opp 25 % rabatt.', 'Handle for 120 Kr til for gratis frakt.'])
+  })
+
+  it('the pill in the brand\'s badge colours', async () => {
+    vi.spyOn(Vio, 'sponsorPromotions').mockReturnValue([{ ...PROMO, badge: { background: '#ff3366', text: '#ffffff' } }] as any)
+    const el = await cart([DRESS], { promotionHints: [{ ...HINT[0], id: 'p' }] })
+    expect(el.shadowRoot!.querySelector<HTMLElement>('.promo-pill')!.getAttribute('style')).toBe('background:#ff3366;color:#ffffff')
+  })
+
+  it('suggestions under the hint: of the promotion, in stock, not in the cart, the cheapest reaching the amount first — «Legg til» puts one in the cart', async () => {
+    vi.spyOn(Vio, 'sponsorPromotions').mockReturnValue([PROMO] as any)
+    vi.spyOn(Vio, 'channelProducts').mockReturnValue([
+      product(422163, 1199),
+      product(9001, 149),
+      product(9002, 249),
+      product(9003, 899, { quantity: 0 }),
+      product(9004, 599, { variants: [{ id: 1, quantity: 1, price: { amount: 599, currency_code: 'NOK' }, images: [] }, { id: 2, quantity: 1, price: { amount: 599, currency_code: 'NOK' }, images: [] }] }),
+      product(7777, 50),
+    ] as any)
+    const add = vi.spyOn(Vio.cart, 'addProduct').mockImplementation((() => ({})) as any)
+    const el = await cart([DRESS], { promotionHints: [{ ...HINT[0], id: 'p', amountMissing: 200 }] })
+    const rows = [...el.shadowRoot!.querySelectorAll('.promo-suggestion')]
+    expect(rows.map((r) => text(r.querySelector('.promo-suggestion-name')))).toEqual(['Produkt 9002', 'Produkt 9004', 'Produkt 9001'])
+    // The promotion's price, the list price struck through.
+    expect(text(rows[0]!.querySelector('.promo-suggestion-price'))).toBe('186,75 Kr 249 Kr')
+    // A product with sizes is chosen on its page.
+    expect(text(rows[1]!.querySelector('button'))).toBe('Velg')
+    rows[0]!.querySelector<HTMLButtonElement>('button')!.click()
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ sponsorId: SPONSOR, quantity: 1, product: expect.objectContaining({ id: 9002 }) }))
+  })
+
+  it('nothing to suggest (no products on the page): no list', async () => {
+    vi.spyOn(Vio, 'sponsorPromotions').mockReturnValue([PROMO] as any)
+    vi.spyOn(Vio, 'channelProducts').mockReturnValue([])
+    const el = await cart([DRESS], { promotionHints: [{ ...HINT[0], id: 'p' }] })
+    expect(el.shadowRoot!.querySelector('.promo-suggestions')).toBeNull()
+  })
+
+  it('a line the promotion is on: its chip (title and saving) and one unit struck → its price with it', async () => {
+    const el = await cart([{ ...DRESS, discount: 299.75, promotionId: 'p' }, { ...TOP, discount: 149.75, promotionId: 'p' }], { promotions: APPLIED })
+    const line = el.shadowRoot!.querySelector('.item')!
+    expect(text(line.querySelector('.promo-chip'))).toBe('PARTY25 −299,75 Kr')
+    expect(text(line.querySelector('.item-price s'))).toBe('1 199 Kr')
+    expect(text(line.querySelector('.item-price .promo-net-price'))).toBe('899,25 Kr')
+    // The footer: goods at list price, the promotion, then the total.
+    const order = [...el.shadowRoot!.querySelectorAll('.subtotal-row, .discount-row, .shipping-row, .total-row')].map((n) => n.className)
+    expect(order).toEqual(['subtotal-row', 'discount-row', 'shipping-row', 'total-row'])
+  })
+})
+

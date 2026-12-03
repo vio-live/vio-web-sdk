@@ -161,7 +161,39 @@ export type {
   AddProductOptions,
   AddManualOptions,
 } from './cart/cart-manager.js'
-export type { CartGift, CartLineItem, CartLineOrigin, CartOrigin, SponsorCartState } from './cart/types.js'
+export type {
+  CartGift,
+  CartLineItem,
+  CartLineOrigin,
+  CartOrigin,
+  CartPromotion,
+  CartPromotionHint,
+  SponsorCartState,
+} from './cart/types.js'
+// The brand's own automatic promotions (ADR-0044): which product shows one now, its price with it, and
+// what a cart got or is close to (pure helpers, for a host that draws its own cards or cart).
+export {
+  sponsorPromotionsOf,
+  isPromotionLive,
+  isPromotionNotOver,
+  livePromotionFor,
+  msUntilPromotionChange,
+  promotionUnitPrice,
+  promotionPrices,
+  promotionConditionsMet,
+  promotionCartTotal,
+  cartPromotionsOf,
+  promotionHintsOf,
+  bestPromotionHint,
+  cartDiscountParts,
+  mergeDiscountParts,
+  type PromotionContext,
+  type PromotionLine,
+  type PromotionCartLine,
+  type PromotionCheck,
+  type DiscountPart,
+  type DiscountedCartLike,
+} from './promotions.js'
 // The discount code of a cart (one per backend cart): the campaign's (bootstrap `discount.ref`, per
 // campaign and sponsor, applied by reference) / `Vio.init({ discountCode })` / `?vio_discount=` /
 // `Vio.applyDiscountCode()` / `Vio.removeDiscountCode()`, and the reasons Commerce gives.
@@ -304,6 +336,7 @@ export type {
   Sponsor,
   SponsorCommerceBlock,
   SponsorDiscount,
+  SponsorPromotion,
   BootstrapResponse,
   BootstrapCampaign,
   BootstrapCampaignEntry,

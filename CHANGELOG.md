@@ -16,6 +16,88 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.45.0 — 2026-12-03
+
+### Added
+- **The brand's own automatic promotions (ADR-0044)**, applied by Commerce in the cart with no code: a badge with the
+  promotion's title and the price with it (the price before struck through) on `<vio-product>`, the carousel's cards
+  and `<vio-product-detail>`; a «Kampanje (TITTEL)» row in the cart, the checkout's summary and the receipt; per brand,
+  the pill «TITTEL · Spar X» and what the cart still lacks («Legg til én vare til for å låse opp 25 % rabatt»…). With a
+  promotion on the cart only the ways to pay that take discounts can pay («Med kampanjerabatt kan du bare betale med
+  Vipps.»). See [README → The brand's own promotions](README.md#the-brands-own-promotions--applied-by-commerce-no-code-adr-0044).
+- `<vio-product price-amount compare-at-amount price-currency>`: the price as a number, for the promotion's price.
+- `Vio.livePromotion()`, `Vio.sponsorPromotions()`, `promotionUnitPrice()`, `promotionPrices()`, `cartDiscountParts()`,
+  `bestPromotionHint()` and the types `SponsorPromotion`, `CartPromotion`, `CartPromotionHint`. `SponsorCartState`
+  carries `promotions` and `promotionHints`, `CartLineItem` `promotionId`; `vio:cart-updated` carries both.
+- Payment refusals `PROMOTION_CHANGED` (the cart is read again: «Kampanjen er endret – prisene er oppdatert.»),
+  `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` and `PROMOTION_MARKET_MISMATCH` («Kampanjen gjelder bare for levering i
+  Norge.», from the promotion's `markets`).
+- The product page works out whether **this purchase** gets the promotion (the quantity chosen, with the brand's cart
+  as it is, against `minQuantity`, `maxQuantity` and `minSubtotal`). When it does not, the badge and price stay with
+  its conditions under them («Kampanjepris ved kjøp av 2 varer for minst 699 Kr») and «Kjøp nå med Vipps» / Apple Pay
+  add to the cart and open the checkout instead of paying the list price in one tap. When it does, only the ways to
+  pay that take discounts are on, as with a discounted cart — and the line under Vipps («Betaler hele handlekurven ·
+  n varer · total») says the total with the promotion, as Commerce will charge it (no amount when it cannot be
+  worked out).
+- **Automatic promotions on host pages (ADR-0047)**: a host's own cards with `data-vio-product-id` and
+  `data-vio-sponsor-id` get the promotion's badge and price (in `[data-vio-price]`, the brand's before-and-after when it
+  is on), cards added later included; `[data-vio-campaign="<id>"]` gets the campaign banner when the campaign's brand
+  has `commerce.promotionBanner`. Nothing on a page without the attributes. See
+  [README → Automatic promotions on host pages](README.md#automatic-promotions-on-host-pages-adr-0047).
+- Review fixes: a free-shipping discount is dropped from the cart as soon as a change's answer does not say it (lines,
+  shipping) and the cart is read again — a cap the new rate is above never shows a total too low; «Gratis» only for a
+  known rate the discount covers («Beregnes i kassen» and «fra» stay); the product page's «−X%» is against the price
+  struck beside it; the lowest-price line is hidden when the difference rounds to 0 and struck only when above the main
+  price; the banner says a free-shipping cap; the free-shipping market refusal says «Gratis frakt gjelder …»;
+  GetCheckout asks the discount fields only when a discount may be on the checkout.
+- Back from Vipps with an address outside the countries of the brand's promotion or free shipping (Vipps' status
+  `PROMOTION_MARKET_MISMATCH`: no order, the reservation released), the checkout says «Kampanjen gjelder bare for
+  levering i Norge.» (or the general sentence) instead of a failed payment, and the cart stays.
+- A cart that shows a promotion is read again when the promotion ends, and when the tab comes back into view after
+  it ended.
+- **Free shipping (ADR-0045)**: a free-shipping code or the brand's free-shipping promotion strikes the shipping
+  price and says «Gratis (KODE)» / «Gratis (TITTEL)» in the cart, the checkout and the receipt; hint «Handle for X til
+  for gratis frakt.». **Suggestions** under a brand's hint (up to three products of the channel already on the page
+  that unlock it, «Legg til» / «Velg»). **`<vio-promotion-banner>`**: the brand's live promotion as a campaign header
+  (title, «25 % ekstra» / «Gratis frakt», «t.o.m. 06.12», conditions). **Badge colours** from the bootstrap on the
+  badge, the pill and the banner. As the brand's own cart: the pill says «Tilgjengelig» («Spar X» above 500 kr), a
+  promotion line has a chip and its unit price struck → promotion price; the product page shows «−25%» and, in the
+  badge colour, «Rabatten din på 25 % er aktivert» with its conditions. `Vio.channelProducts()`.
+- **The price before and after, switched on per brand in Vio (ADR-0046)**: with `commerce.priceDisplay.enabled`, the
+  cards and the product page show the main price (the promotion's, else the sale price; red when reduced),
+  «Opprinnelig: <s>veiledende</s> −X %», «Siste laveste pris: <s>laveste</s> −Y %» and an info note. Off (`null`):
+  prices as always. `<vio-product compare-at-amount lowest-price-amount>`, `Product.lowest_price` (asked only for a
+  brand that shows it), `Vio.priceDisplay()`. See
+  [README → The price before and after](README.md#the-price-before-and-after--switched-on-per-brand-in-vio-adr-0046).
+- Promotions without an end (`endsAt: null`) are accepted; `markets: []` applies nowhere (`null`: everywhere);
+  `maxQuantity`, when the bootstrap sends it, hides the promotion's price above it.
+
+### Changed
+- A cart line Commerce answers with a discount now turns off the ways to pay that do not take discounts, as a code on
+  the cart did (a promotion unlocked by the last change, before the cart is read again).
+- GetCheckout asks for the promotions (once more without them for a gateway that does not know them).
+
+### Upgrade notes
+- **Backends first**: the badge needs `commerce.promotions` in the bootstrap (campaigns), the cart rows need the
+  gateway's `promotions` / `promotion_hints` / `price.promotion_id` (graphql) and shopcart applying them. Without
+  them nothing shows and nothing changes.
+- **Replit**: add `data-vio-product-id` and `data-vio-sponsor-id` on `.seo-product-card` and `data-vio-price` on its
+  `.price` (README → Automatic promotions on host pages); the rest is managed in Vio's dashboard per campaign.
+- A host that draws its own `<vio-product>` cards sets `price-amount` (and `compare-at-amount`, `price-currency`) to
+  show the promotion; server-rendered cards that do not use the element need their own badge (`Vio.livePromotion` +
+  `promotionUnitPrice`).
+- For a cart whose brand has a live promotion — or a discounted line without a code — the SDK sends one more GetCart
+  after each change of its lines.
+- A cart with a code or a promotion in play asks GetCart for `shipping_discounts` too (gateway feature
+  `cart_shipping_discounts`; GetCheckout: `checkout_shipping_discounts`). The fields are written from ADR-0045 ahead
+  of the gateway: until it has them the SDK sends the query once more without them, once per page load.
+- The promotion lead lines end with a full stop now («… 25 % rabatt.»).
+- **TypeScript**: `CartPromotionHint.kind` is new and required; `SponsorPromotion.kind`, `badge`, `maxShippingPrice`
+  are new; `SponsorCartState.shippingDiscounts`.
+- **TypeScript**: `DiscountReason` / `DiscountPaymentReason` (and `DISCOUNT_PAYMENT_REASONS`) gain
+  `PROMOTION_CHANGED`, `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` and `PROMOTION_MARKET_MISMATCH`; a host with an exhaustive
+  `switch` over them has to handle the three. `SponsorPromotion.endsAt` is `string | null`.
+
 ## 0.44.1 — 2026-11-30
 
 ### Fixed

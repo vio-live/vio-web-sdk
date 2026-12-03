@@ -80,6 +80,12 @@ export interface Product {
   options: ProductOption[]
   categories?: ProductCategory[] | null
   images: ProductImage[]
+  /**
+   * The product's lowest price of the last 30 days (taxes included), when
+   * the brand keeps one (ADR-0046, `Product.lowest_price`); asked only for a
+   * brand whose price display shows it.
+   */
+  lowest_price?: number | null
 }
 
 /** Per-sponsor commerce config sourced from Vio bootstrap. */
@@ -96,6 +102,78 @@ export interface SponsorCommerceBlock {
    * codes (`sponsorTakesDiscounts`).
    */
   discountMethods?: string[]
+  /**
+   * The brand's own automatic promotions that are live in its shop (ADR-0044):
+   * Commerce applies them in the cart by itself, no code typed. Only those
+   * Commerce can apply, and only for a brand one of whose ways to pay takes
+   * discounts. Absent from a Commerce that predates them. Read through
+   * `sponsorPromotionsOf` (core/promotions.ts), which drops what is malformed.
+   */
+  promotions?: SponsorPromotion[]
+  /**
+   * The price before and after, as the brand's own web shows it (ADR-0046):
+   * switched on per brand in Vio; `null` / absent is off — prices as always.
+   * Read through `priceDisplayOf` (core/price-display.ts).
+   */
+  /**
+   * The campaign shows the brand's live promotion as a header (ADR-0047): a
+   * `<vio-promotion-banner>` first in the page's `[data-vio-campaign]`.
+   */
+  promotionBanner?: boolean
+  priceDisplay?: {
+    enabled: boolean
+    originalLabel?: string | null
+    showLowest?: boolean
+    lowestLabel?: string | null
+    saveType?: 'percent' | 'amount'
+    infoNote?: boolean
+  } | null
+}
+
+/**
+ * One automatic promotion of a brand, as the bootstrap sends it
+ * (`commerce.promotions`): its title (what the brand calls it — «PARTY25»),
+ * the percentage it takes off each unit, when it is live (`[startsAt,
+ * endsAt)`, ISO instants) and the conditions Commerce checks in the cart.
+ * `productIds` are the products of this channel it applies to.
+ */
+export interface SponsorPromotion {
+  id: string
+  title: string
+  /**
+   * What it gives (ADR-0045): a percentage off the products (`percentage`,
+   * the default) or free shipping for the brand's cart (`free_shipping`: no
+   * badge or price on the products; `percentage` is 0).
+   */
+  kind?: PromotionKind
+  /** 1–90 for `percentage`; 0 for `free_shipping`. */
+  percentage: number
+  startsAt: string
+  /** When it ends; `null` for a discount without an end in the shop (open-ended). */
+  endsAt: string | null
+  /** Units of the qualifying products the cart must hold; null/absent: no minimum. */
+  minQuantity?: number | null
+  /** The most units it takes (the shop's upper bound); null/absent: no maximum. */
+  maxQuantity?: number | null
+  /** What those lines must add up to (major units, list prices), in that currency; null: no minimum. */
+  minSubtotal?: { amount: number; currency: string } | null
+  /** ISO countries (upper case) the promotion is for; null/absent: every market; `[]`: none. */
+  markets?: string[] | null
+  /** The products of this channel it is for; for `free_shipping` it may be empty (the whole cart). */
+  productIds: number[]
+  /** `free_shipping`: above this shipping price it does not apply; null: any. */
+  maxShippingPrice?: { amount: number; currency: string } | null
+  /** The colours the brand gives its badge in its own web (checked CSS colours); null: the SDK's style. */
+  badge?: PromotionBadge | null
+}
+
+/** What a promotion gives: a percentage off, or free shipping (ADR-0045). */
+export type PromotionKind = 'percentage' | 'free_shipping'
+
+/** A promotion's badge colours, as CSS colours (`#rrggbb`, a colour name). */
+export interface PromotionBadge {
+  background: string
+  text: string
 }
 
 /**

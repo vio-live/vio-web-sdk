@@ -64,17 +64,30 @@ import { BottomSheet } from '../bottom-sheet.js'
 import { errorText, friendlyPaymentError, paymentErrorText, withoutOtherMethodHint, CART_PAID_MESSAGE } from '../checkout-errors.js'
 import { isCheckoutSuperseded } from '../../core/checkout/checkout-manager.js'
 import { isGiftOnlyCart } from '../../core/cart/discount.js'
+import { discountReasonOfError } from '../../core/cart/discount-code.js'
 import {
+  cartCarriesDiscount,
+  cartDiscountIsPromotion,
+  discountPartRow,
   discountRow,
   discountStyles,
+  discountTakersAreVippsOnly,
+  isVippsMethod,
   methodTakesDiscounts,
+  promotionHintStyles,
   renderDiscountDeadEnd,
   renderLinePrice,
+  renderPromotionChip,
+  renderPromotionHint,
+  renderPromotionLinePrice,
   renderVippsOnlyNote,
+  shippingDiscountView,
   vippsOnlyStyles,
   type OfferedMethod,
 } from '../discount.js'
-import { DISCOUNT_TEXT } from '../discount-texts.js'
+import { DISCOUNT_TEXT, discountPaymentText, freeShippingLabel, promotionMarketText, promotionRowLabel } from '../discount-texts.js'
+import { cartDiscountParts, promotionHintsToShow } from '../../core/promotions.js'
+import { brandHasPromotions, brandPromotionById, marketRefusalContext } from '../promotion-price.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 import { receiptFromCheckout } from '../../core/checkout/checkout-receipt.js'
 import { checkoutSponsorOf, rememberedCheckoutSponsor, type CheckoutSponsor } from '../../core/sponsor-identity.js'
@@ -178,6 +191,10 @@ export class VioCheckout extends LitElement {
     shipping?: { name: string; price: number }
     /** What a discount code took off the lines, and the code — a purchase read from its checkout (Vipps). */
     discount?: { amount: number; code?: string }
+    /** What each brand promotion took off, with its title — a purchase read from its checkout (ADR-0044). */
+    promotions?: Array<{ amount: number; title?: string }>
+    /** What a code or promotion took off the shipping, and its name (ADR-0045). */
+    shippingDiscount?: { amount: number; label?: string }
     /** The provider's own reference for the payment (e.g. Nexi's paymentId). */
     providerRef?: { label: string; value: string }
     /** "Visa •••• 4847", once the provider says. */
@@ -1123,6 +1140,7 @@ export class VioCheckout extends LitElement {
     discountStyles,
     discountFieldStyles,
     vippsOnlyStyles,
+    promotionHintStyles,
   ]
 
   override connectedCallback(): void {
@@ -1207,7 +1225,7 @@ export class VioCheckout extends LitElement {
   private async pollVippsStatus(
     checkoutId: string,
     sponsorId: number,
-  ): Promise<{ outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled'; sawStatus: boolean }> {
+  ): Promise<{ outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled' | 'market'; sawStatus: boolean }> {
     let sawStatus = false
     for (let attempt = 0; attempt < VioCheckout.VIPPS_STATUS_MAX_ATTEMPTS; attempt++) {
       if (attempt > 0) {
@@ -1230,10 +1248,16 @@ export class VioCheckout extends LitElement {
         sawStatus = true
         // The cart was paid through another checkout (another tab): not a failure.
         if (vippsStatus?.duplicate_of) return { outcome: 'duplicate', sawStatus }
+        // The address Vipps handed over is outside the countries of the brand's
+        // promotion or free shipping (ADR-0044/0045): Commerce released the
+        // reservation and made no order — said as such, the cart kept.
+        if (state === 'PROMOTION_MARKET_MISMATCH') return { outcome: 'market', sawStatus }
         if (state === 'AUTHORIZED') return { outcome: 'paid', sawStatus }
         if (state === 'CREATED') continue
         return { outcome: 'failed', sawStatus }
       } catch (err) {
+        // The same refusal as a coded error of the status call: as above.
+        if (discountReasonOfError(err) === 'PROMOTION_MARKET_MISMATCH') return { outcome: 'market', sawStatus: true }
         if (typeof console !== 'undefined') {
           console.warn('[VioCheckout] GetVippsStatus attempt failed:', err)
         }
@@ -1250,7 +1274,7 @@ export class VioCheckout extends LitElement {
    * is the GetCheckout answer that said "paid", when there was one: the
    * receipt is read from it instead of asking again. */
   private applyReturnOutcome(
-    outcome: 'paid' | 'failed' | 'pending' | 'duplicate',
+    outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'market',
     sawStatus: boolean,
     vioMethod: string,
     sponsorId: number,
@@ -1282,6 +1306,14 @@ export class VioCheckout extends LitElement {
     } else if (outcome === 'duplicate') {
       this.paymentError = CART_PAID_MESSAGE
       this.open = true
+    } else if (outcome === 'market') {
+      // No order, nothing charged (the reservation was released): why, with the
+      // countries the brand's promotion is for — the cart stays as it was.
+      const cart = sponsorId > 0 ? Vio.cart.getCart(sponsorId) : undefined
+      const ctx = sponsorId > 0 ? marketRefusalContext(cart ?? { sponsorId }) : { markets: [], freeShipping: false }
+      this.paymentError = promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
+      this.open = true
+      returnCancelled({ method: vioMethod, sponsorId, source: 'checkout', checkoutId })
     } else if (outcome === 'failed') {
       this.paymentError = 'Betalingen ble avbrutt eller feilet. Vennligst prøv igjen.'
       this.open = true
@@ -2114,7 +2146,22 @@ export class VioCheckout extends LitElement {
    */
   private get discountOnCart(): boolean {
     const id = this.checkoutState?.sponsorId
+    if (!id) return false
+    return this.codeOnCart || cartCarriesDiscount(Vio.cart.getCart(id))
+  }
+
+  /** The cart carries a discount CODE (its own or its campaign's) — what «Fjern» can take off; a brand's promotion cannot be. */
+  private get codeOnCart(): boolean {
+    const id = this.checkoutState?.sponsorId
     return !!id && (!!Vio.cart.discountCodeForSponsor(id) || Vio.cart.discountSourceForSponsor(id) === 'CAMPAIGN')
+  }
+
+  /** The cart's discount is only the brand's promotion (ADR-0044): the note and the errors say «kampanjerabatt». */
+  private get discountIsPromotion(): boolean {
+    const id = this.checkoutState?.sponsorId
+    if (!id || this.codeOnCart) return false
+    const cart = Vio.cart.getCart(id)
+    return cartDiscountIsPromotion(cart, brandHasPromotions(cart))
   }
 
   /**
@@ -2124,7 +2171,23 @@ export class VioCheckout extends LitElement {
    */
   private get paymentErrorShown(): string | null {
     const text = this.paymentError
+    // Refused for the market: the countries the brand's promotion is for, when the page knows them.
+    if (text === DISCOUNT_TEXT.promotionMarketMismatch || text === DISCOUNT_TEXT.freeShippingMarketMismatch) {
+      const id = this.checkoutState?.sponsorId
+      const ctx = id ? marketRefusalContext(Vio.cart.getCart(id) ?? { sponsorId: id }) : { markets: [], freeShipping: false }
+      return promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
+    }
     if (!text || !this.discountOnCart) return text
+    // Refused for the way to pay with only the brand's promotion on the cart:
+    // its own sentence — nothing to remove; «betal med Vipps» when Vipps
+    // takes it and was not the way refused.
+    if (
+      this.discountIsPromotion &&
+      (text === DISCOUNT_TEXT.methodTakesNoDiscount || text === DISCOUNT_TEXT.promotionMethodTakesNoDiscount)
+    ) {
+      const vippsOnly = discountTakersAreVippsOnly(this.offeredMethodInfo) && !isVippsMethod(this.checkoutState?.paymentMethod)
+      return discountPaymentText('PROMOTION_PAYMENT_METHOD_UNSUPPORTED', { promotion: true, vippsOnly })
+    }
     const offered = Array.isArray(this.offeredMethodInfo) ? this.offeredMethodInfo : []
     const takers = offered.filter((m) => methodTakesDiscounts(m?.name, this.offeredMethodInfo)).length
     return takers <= 1 ? withoutOtherMethodHint(text) : text
@@ -2141,7 +2204,7 @@ export class VioCheckout extends LitElement {
    */
   private get noMethodTakesDiscount(): boolean {
     const offered = this.offeredMethods()
-    return this.discountOnCart && Array.isArray(offered) && offered.length > 0 && offered.every((m) => this.discountOff(m))
+    return this.codeOnCart && Array.isArray(offered) && offered.length > 0 && offered.every((m) => this.discountOff(m))
   }
 
   /** «Fjern» of that dead end: the code comes off the cart, and every way to pay is back. */
@@ -2884,6 +2947,8 @@ export class VioCheckout extends LitElement {
         ...(providerSaidTotal ? {} : { total: read.total, currency: read.currency || o.currency }),
         ...(!o.shipping && read.shipping ? { shipping: read.shipping } : {}),
         ...(read.discount ? { discount: read.discount } : {}),
+        ...(read.promotions ? { promotions: read.promotions } : {}),
+        ...(read.shippingDiscount ? { shippingDiscount: read.shippingDiscount } : {}),
         ...(!o.email && read.email ? { email: read.email } : {}),
       }
     } catch (err) {
@@ -3017,7 +3082,15 @@ export class VioCheckout extends LitElement {
     if (!s) return ''
     // Without a discount: the subtotal as it is (no rounding of its own).
     const lines = s.discount ? this.linesTotal() : s.subtotal
-    return formatPrice(lines + this.shippingMajor(), s.currency)
+    const discounted = this.shippingDiscounted()
+    return formatPrice(lines + (discounted ? discounted.after : this.shippingMajor()), s.currency)
+  }
+
+  /** What a free-shipping code or promotion takes off the shipping in effect (ADR-0045); null without any. */
+  private shippingDiscounted(): ReturnType<typeof shippingDiscountView> {
+    const s = this.checkoutState
+    if (!s) return null
+    return shippingDiscountView(this.shippingInEffect(), Vio.cart.getCart(s.sponsorId)?.shippingDiscounts, s.currency)
   }
 
   override render() {
@@ -3364,11 +3437,24 @@ export class VioCheckout extends LitElement {
                       </div>
                     `
                   : ''}
+                ${(o.promotions ?? []).map(
+                  (promotion) => html`
+                    <div class="order-row discount" part="confirm-discount confirm-promotion">
+                      <span>${promotionRowLabel(promotion.title)}</span>
+                      <span>−${formatPrice(promotion.amount, o.currency)}</span>
+                    </div>
+                  `,
+                )}
                 ${o.shipping
                   ? html`
                       <div class="order-row">
                         <span>Frakt – ${o.shipping.name}</span>
-                        <span>${formatShippingPrice(o.shipping.price, o.currency)}</span>
+                        <span>${o.shippingDiscount && o.shippingDiscount.amount > 0
+                          ? html`${o.shipping.price > 0 ? html`<s class="shipping-before">${formatPrice(o.shipping.price, o.currency)}</s>` : ''}${
+                              o.shipping.price - o.shippingDiscount.amount > 0.004
+                                ? formatPrice(o.shipping.price - o.shippingDiscount.amount, o.currency)
+                                : freeShippingLabel(o.shippingDiscount.label)}`
+                          : formatShippingPrice(o.shipping.price, o.currency)}</span>
                       </div>
                     `
                   : ''}
@@ -4862,7 +4948,7 @@ export class VioCheckout extends LitElement {
                         onRemove: this.onRemoveDeadEndDiscount,
                       })
                     : this.discountOnCart && (this.offeredMethods() ?? []).some((m) => this.discountOff(m))
-                      ? renderVippsOnlyNote()
+                      ? renderVippsOnlyNote({ promotion: this.discountIsPromotion, offered: this.offeredMethodInfo })
                       : ''}
                 `}
             ${this.paymentNotice
@@ -4885,12 +4971,18 @@ export class VioCheckout extends LitElement {
                         <div class="order-line-meta">
                           <span>${item.brand}</span>
                           <b>${item.name}</b>
+                          ${this.summaryPromotionTitle(item) !== null
+                            ? renderPromotionChip(this.summaryPromotionTitle(item) || undefined, item, this.checkoutState?.currency)
+                            : ''}
                           <span>×${item.quantity}</span>
                         </div>
-                        <div class="order-line-price">${renderLinePrice(item)}</div>
+                        <div class="order-line-price">${this.summaryPromotionTitle(item) !== null
+                          ? renderPromotionLinePrice(item, this.checkoutState?.currency)
+                          : renderLinePrice(item)}</div>
                       </div>
                     `,
                   )}
+                  ${this.renderSummaryPromotionHint()}
                   ${this.discountField.render()}
                   <div class="order-row" style="margin-top: 16px;">
                     <span>Sum</span><span>${this.orderTotal()}</span>
@@ -4898,7 +4990,9 @@ export class VioCheckout extends LitElement {
                   ${this.renderSummaryDiscount()}
                   <div class="order-row">
                     <span>Frakt${this.shippingInEffect() !== null && this.summaryShippingName() ? ` – ${this.summaryShippingName()}` : ''}</span>
-                    <span>${this.shippingInEffect() !== null
+                    <span>${this.shippingDiscounted()
+                        ? html`${this.shippingDiscounted()!.before ? html`<s class="shipping-before">${this.shippingDiscounted()!.before}</s>` : ''}${this.shippingDiscounted()!.value}`
+                        : this.shippingInEffect() !== null
                         ? formatShippingPrice(this.shippingMajor(), this.checkoutState?.currency)
                         : this.shippingLabel}</span>
                   </div>
@@ -4916,15 +5010,59 @@ export class VioCheckout extends LitElement {
     `
   }
 
-  /** «Rabatt (KODE)  −52 Kr» in the summary — what the cart's discount code takes off the lines; nothing without one. */
+  /**
+   * «Rabatt (KODE)  −52 Kr» in the summary — what the cart's discount code
+   * takes off the lines — and «Kampanje (PARTY25)  −300 Kr» for the brand's
+   * promotion (ADR-0044); nothing without either.
+   */
   private renderSummaryDiscount() {
     const s = this.checkoutState
     const amount = s?.discount ?? 0
     if (!s || !(amount > 0)) return ''
-    const row = discountRow(amount, s.currency, Vio.cart.discountCodeForSponsor(s.sponsorId))
-    return html`<div class="order-row discount" part="summary-discount">
-      <span>${row.label}</span><span>${row.value}</span>
-    </div>`
+    const parts = cartDiscountParts(Vio.cart.getCart(s.sponsorId))
+    if (parts.length === 0) {
+      const row = discountRow(amount, s.currency, Vio.cart.discountCodeForSponsor(s.sponsorId))
+      return html`<div class="order-row discount" part="summary-discount">
+        <span>${row.label}</span><span>${row.value}</span>
+      </div>`
+    }
+    return parts.map((part) => {
+      const row = discountPartRow(part, s.currency)
+      return html`<div class="order-row discount" part=${part.kind === 'promotion' ? 'summary-discount summary-promotion' : 'summary-discount'}>
+        <span>${row.label}</span><span>${row.value}</span>
+      </div>`
+    })
+  }
+
+  /** What the cart still lacks to unlock the brand's promotion, over the summary's totals (ADR-0044). */
+  private renderSummaryPromotionHint() {
+    const s = this.checkoutState
+    if (!s) return ''
+    const cart = Vio.cart.getCart(s.sponsorId)
+    if (!cart) return ''
+    return promotionHintsToShow(cart.promotionHints).map((hint) =>
+      renderPromotionHint(hint, s.currency, {
+        badge: brandPromotionById(cart, hint.id)?.badge,
+        onALine: cart.items.some((i) => i.promotionId === hint.id && (i.discount ?? 0) > 0),
+      }),
+    )
+  }
+
+  /**
+   * The title of the brand's promotion on a line of the summary ('' when it
+   * is not known), or null when no promotion is on it — its chip, and one
+   * unit's price struck through → with it.
+   */
+  private summaryPromotionTitle(item: CartLineItem): string | null {
+    if (!((item.discount ?? 0) > 0)) return null
+    const id = this.checkoutState?.sponsorId
+    const cart = id ? Vio.cart.getCart(id) : undefined
+    if (!cart) return null
+    const sole = !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && cart.promotions?.length === 1 ? cart.promotions[0]!.id : undefined
+    const promotionId = item.promotionId ?? sole
+    if (!promotionId) return null
+    if (item.discount! >= item.unitPrice * item.quantity) return null
+    return cart.promotions?.find((p) => p.id === promotionId)?.title ?? ''
   }
 }
 

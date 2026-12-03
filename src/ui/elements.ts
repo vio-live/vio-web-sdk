@@ -16,6 +16,8 @@
 import { VioProduct } from './components/vio-product.js'
 import { VioProductCarousel } from './components/vio-product-carousel.js'
 import { VioReel } from './components/vio-reel.js'
+import { VioPromotionBanner } from './components/vio-promotion-banner.js'
+import { startHostPromotions } from './host-promotions.js'
 import {
   defineHeavyElements,
   loadHeavyElements,
@@ -23,7 +25,7 @@ import {
   type HeavyElementClasses,
 } from './lazy-elements.js'
 
-export { VioProduct, VioProductCarousel, VioReel }
+export { VioProduct, VioProductCarousel, VioReel, VioPromotionBanner }
 export type { HeavyElementClasses }
 
 /**
@@ -47,10 +49,14 @@ export function registerVioElements(heavy?: HeavyElementClasses): void {
     ['vio-product', VioProduct],
     ['vio-product-carousel', VioProductCarousel],
     ['vio-reel', VioReel],
+    ['vio-promotion-banner', VioPromotionBanner],
   ]
   for (const [tag, ctor] of defs) {
     if (!customElements.get(tag)) customElements.define(tag, ctor)
   }
+  // The brand's promotions on the host's own cards and campaign containers
+  // (ADR-0047): nothing at all on a page without their attributes.
+  startHostPromotions()
   if (heavy) defineHeavyElements(heavy)
   else registerHeavyElementsLazily(importHeavy)
 }

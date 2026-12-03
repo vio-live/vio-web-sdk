@@ -8,8 +8,17 @@
  * from #30 at `133bd2a`, plus the discount-by-campaign contract: `campaign_id`
  * on ApplyDiscount, `code` optional on both discount mutations, and
  * `discount_source` on the carts and checkouts; and `Image.sizes` with its
- * `ImageSizes` type, vio-live/graphql#49; refresh it when the gateway
- * changes). A name that
+ * `ImageSizes` type, vio-live/graphql#49; and the brand's promotions of
+ * ADR-0044 — `promotions` / `promotion_hints` on the carts and checkouts,
+ * `AppliedPromotionDTO`, `PromotionHintDTO`, `PriceDataDTO.promotion_id`,
+ * `TotalsDTO.promotion_discounts` — copied from the gateway's
+ * `feature/promociones-marca` at `45c71dc`; plus `GetCheckoutDTO.duplicate_of`,
+ * a field of the gateway's code its committed `schema.gql` does not list yet;
+ * and ADR-0045's free shipping — `shipping_discounts` / `ShippingDiscountDTO`,
+ * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — and ADR-0046's
+ * `Product.lowest_price`: written from the ADRs, and checked against the
+ * gateway's `feature/promociones-marca` at `47a029e` (the same names);
+ * refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
  */
@@ -33,13 +42,17 @@ import {
   GET_CART_WITH_DISCOUNT_CODE_QUERY,
   GET_CART_WITH_DISCOUNT_SOURCE_QUERY,
   GET_CHECKOUT_QUERY,
+  GET_CHECKOUT_WITH_PROMOTIONS_QUERY,
+  GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY,
+  GET_CART_WITH_PROMOTIONS_QUERY,
+  cartQueryWith,
   UPDATE_CHECKOUT_MUTATION,
   UPDATE_CHECKOUT_WITH_ATTRIBUTION_MUTATION,
   UPDATE_ITEM_MUTATION,
   UPDATE_ITEM_WITH_ORIGIN_MUTATION,
 } from './cart-queries.js'
 import { featureTokens } from './gateway-features.js'
-import { GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY } from './commerce.js'
+import { GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY, GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE, productsQueryWith } from './commerce.js'
 
 const schemaPath = process.env.VIO_GATEWAY_SCHEMA ?? fileURLToPath(new URL('./__fixtures__/gateway-schema.gql', import.meta.url))
 const schema = readFileSync(schemaPath, 'utf8')
@@ -282,6 +295,55 @@ describe('the gateway schema, validated for real (graphql)', () => {
     accepts(GET_CART_WITH_DISCOUNT_SOURCE_QUERY, { cartId: 'c' })
     accepts(GET_CART_WITH_DISCOUNT_CODE_QUERY, { cartId: 'c' })
     accepts(GET_CART_QUERY, { cartId: 'c' })
+  })
+
+  it('GetCart with the brand\'s promotions (applied, close, per line), alone and with the discount fields', () => {
+    accepts(GET_CART_WITH_PROMOTIONS_QUERY, { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, discountSource: true, promotions: true }), { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, promotions: true }), { cartId: 'c' })
+    for (const field of ['promotions', 'promotion_hints', 'promotion_id', 'items_missing', 'amount_missing', 'potential_saving', 'saving']) {
+      expect(GET_CART_WITH_PROMOTIONS_QUERY).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    }
+  })
+
+  it('GetCheckout with the promotions it was paid with — and the query a gateway without them gets', () => {
+    accepts(GET_CHECKOUT_WITH_PROMOTIONS_QUERY, { checkoutId: 'CHK' })
+    accepts(GET_CHECKOUT_QUERY, { checkoutId: 'CHK' })
+    expect(GET_CHECKOUT_QUERY).not.toMatch(/promotion/)
+    for (const field of ['promotions', 'promotion_discounts', 'promotion_id']) {
+      expect(GET_CHECKOUT_WITH_PROMOTIONS_QUERY).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    }
+  })
+
+  it('free shipping (ADR-0045): GetCart and GetCheckout with what takes the shipping off', () => {
+    accepts(cartQueryWith({ promotions: true, shippingDiscounts: true }), { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, discountSource: true, promotions: true, shippingDiscounts: true }), { cartId: 'c' })
+    accepts(GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY, { checkoutId: 'CHK' })
+    const cart = cartQueryWith({ promotions: true, shippingDiscounts: true })
+    for (const field of ['shipping_discounts', 'kind', 'source', 'promotion_id']) expect(cart).toMatch(new RegExp(`\\n\\s+${field}(\\n| \\{)`))
+    expect(GET_CHECKOUT_WITH_SHIPPING_DISCOUNTS_QUERY).toMatch(/\n\s+shipping_discount\n/)
+  })
+
+  it('names the promotion features by the gateway\'s own field names (what a refusal would quote)', () => {
+    // Fields only: a type would also be named by another feature's refusal («… on type "PromotionHintDTO"»).
+    for (const feature of ['cart_promotions', 'checkout_promotions', 'cart_shipping_discounts', 'checkout_shipping_discounts'] as const) {
+      for (const token of featureTokens(feature)) expect(token, feature).toMatch(/^[a-z_]+$/)
+    }
+    expect(typeFields('PriceDataDTO').promotion_id).toBe('String')
+    expect(typeFields('TotalsDTO').promotion_discounts).toBe('Float')
+    for (const dto of ['GetCartDTO', 'CartDTO', 'GetCheckoutDTO']) {
+      expect(typeFields(dto).promotions, dto).toBe('[AppliedPromotionDTO!]')
+      expect(typeFields(dto).promotion_hints, dto).toBe('[PromotionHintDTO!]')
+    }
+  })
+
+  it('GetProductsByIds with the lowest price of the last 30 days (ADR-0046), with and without the image sizes', () => {
+    const variables = { currency: 'NOK', imageSize: 'large', productIds: [1], useCache: true, shippingCountryCode: 'NO' }
+    accepts(GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE, variables)
+    accepts(productsQueryWith({ lowestPrice: true }), variables)
+    expect(GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE).toMatch(/\n\s+lowest_price\n/)
+    expect(GET_PRODUCTS_BY_IDS).not.toMatch(/lowest_price/)
+    expect(featureTokens('product_lowest_price')).toEqual(['lowest_price'])
   })
 
   it('GetProductsByIds with the size variants of every image (Image.sizes) — and the query a gateway without them gets', () => {

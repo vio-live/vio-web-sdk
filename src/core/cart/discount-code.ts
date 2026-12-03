@@ -99,13 +99,24 @@ export const COUPON_REASONS = [
  * - `CHECKOUT_AMOUNT_ZERO` — the cart holds only the gift: nothing to pay;
  * - `DISCOUNT_UNAVAILABLE` — the discount could not be worked out right now;
  * - `DISCOUNT_PAYMENT_METHOD_UNSUPPORTED` — the chosen way to pay does not
- *   take discounts (only the methods that do may pay for a cart with a code).
+ *   take discounts (only the methods that do may pay for a cart with a code);
+ * - `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` — the same for a cart with the
+ *   brand's automatic promotion on it (ADR-0044);
+ * - `PROMOTION_MARKET_MISMATCH` — the promotion is not for the country the
+ *   order is delivered to (its `markets`);
+ * - `PROMOTION_CHANGED` — the brand's promotion, checked again with fresh
+ *   data right before charging, gives another total than the cart showed (it
+ *   changed, ended, or its shop could not be asked): nothing was charged, and
+ *   the cart is read again so the shopper sees the new prices first.
  */
 export const DISCOUNT_PAYMENT_REASONS = [
   'GIFT_MAX_ONE_UNIT',
   'CHECKOUT_AMOUNT_ZERO',
   'DISCOUNT_UNAVAILABLE',
   'DISCOUNT_PAYMENT_METHOD_UNSUPPORTED',
+  'PROMOTION_PAYMENT_METHOD_UNSUPPORTED',
+  'PROMOTION_MARKET_MISMATCH',
+  'PROMOTION_CHANGED',
 ] as const
 
 export type CouponReason = (typeof COUPON_REASONS)[number]

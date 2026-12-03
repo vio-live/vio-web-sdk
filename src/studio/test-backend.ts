@@ -60,6 +60,10 @@ export class FakeBackend {
   list: Raw[] | null = null
   nextMediaId = 9
   nextExperienceId = 6
+  /** false = the service has no streaming: uploads and imports answer 503 `MEDIA_UPLOADS_NOT_CONFIGURED`. */
+  streaming = true
+  /** false = a service from before `import`: the kind itself is refused (400). */
+  knowsImport = true
   private overrides: Array<(req: StudioRequest) => unknown> = []
 
   constructor(experience: Raw = rawExperience()) {
@@ -142,13 +146,17 @@ export class FakeBackend {
     if (media) {
       const mediaId = media[2] ? Number(media[2]) : null
       if (method === 'POST') {
+        if (body.kind === 'import' && !this.knowsImport) throw new StudioError(400, { message: 'kind must be one of the following values: upload, url' })
+        if (body.kind !== 'url' && !this.streaming) {
+          throw new StudioError(503, { message: 'Video uploads are not configured on this environment', code: 'MEDIA_UPLOADS_NOT_CONFIGURED' })
+        }
         const id = this.nextMediaId++
         const row =
           body.kind === 'url'
             ? { id, experienceId: exp.id, provider: 'url', status: 'ready', playbackUrl: body.src, dashUrl: null, posterUrl: body.posterUrl ?? null, durationSeconds: null, width: null, height: null, errorText: null }
-            : { id, experienceId: exp.id, provider: 'cloudflare-stream', status: 'pending', playbackUrl: null, dashUrl: null, posterUrl: null, durationSeconds: null, width: null, height: null, errorText: null }
+            : { id, experienceId: exp.id, provider: 'cloudflare-stream', status: 'pending', playbackUrl: null, dashUrl: null, posterUrl: body.kind === 'import' ? (body.posterUrl ?? null) : null, durationSeconds: null, width: null, height: null, errorText: null }
         exp.media.push(row)
-        return { ...row, upload: body.kind === 'url' ? null : { url: `https://upload.cf/${id}`, expiresAt: '2026-11-05T13:00:00.000Z' } }
+        return { ...row, upload: body.kind === 'upload' ? { url: `https://upload.cf/${id}`, expiresAt: '2026-11-05T13:00:00.000Z' } : null }
       }
       if (method === 'GET' && mediaId === null) return exp.media
       const row = exp.media.find((m: Raw) => m.id === mediaId)

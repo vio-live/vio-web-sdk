@@ -275,6 +275,8 @@ describe('vio-reel-editor — editing and saving', () => {
     expect(rows[2]!.hasAttribute('data-selected')).toBe(true)
     expect(text($(el, '[data-player-empty]'))).toContain('Upload a video or paste a URL')
 
+    // This service has no streaming: the file stays at its address (the import is tried first).
+    backend.streaming = false
     await click(el, rows[2]!.querySelector<HTMLElement>('[data-action="paste"]')!)
     const form = need<HTMLFormElement>(el, '[data-paste]')
     // Not https: said at the field, nothing sent.
@@ -289,11 +291,13 @@ describe('vio-reel-editor — editing and saving', () => {
     need<HTMLFormElement>(el, '[data-paste]').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
     await settled(el)
     expect(backend.sent('POST', '/5/media')).toEqual([
+      { method: 'POST', path: '/5/media', body: { kind: 'import', src: 'https://cdn.example.com/reel.mp4', posterUrl: 'https://cdn.example.com/reel.jpg' } },
       { method: 'POST', path: '/5/media', body: { kind: 'url', src: 'https://cdn.example.com/reel.mp4', posterUrl: 'https://cdn.example.com/reel.jpg' } },
     ])
     expect($(el, '[data-paste]')).toBeNull()
     expect(text(videoRows(el)[2]!.querySelector('[data-media-status]'))).toBe('Ready')
-    expect(text($(el, '[data-notice]'))).toBe('Video linked')
+    // Said, not hidden: one quality, it can stall.
+    expect(text($(el, '[data-notice]'))).toContain('single file')
     expect(need(el, 'video[data-player]').getAttribute('src')).toBe('https://cdn.example.com/reel.mp4')
 
     await type(el, labelled<HTMLInputElement>(el, 'Title of video 3'), 'Party look')
@@ -301,6 +305,63 @@ describe('vio-reel-editor — editing and saving', () => {
     expect(text(videoRows(el)[2]!.querySelector('[data-video-id]'))).toBe('party-look')
     await click(el, button(el, 'save'))
     expect((draftPuts()[0]!.body as any).draft.videos[2]).toEqual({ id: 'party-look', title: 'Party look', mediaId: 9, products: [], cues: [] })
+  })
+
+  it('a pasted file is copied into Vio\'s streaming: it is followed like an upload until it is ready', async () => {
+    vi.useFakeTimers()
+    const el = await mountEditor()
+    await click(el, button(el, 'add-video'))
+    const row = () => videoRows(el)[2]!
+    await click(el, row().querySelector<HTMLElement>('[data-action="paste"]')!)
+    await type(el, need<HTMLInputElement>(el, '[data-field="paste-src"]'), 'https://cdn.example.com/reel.mp4')
+    need<HTMLFormElement>(el, '[data-paste]').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+    await settled(el)
+    expect(backend.sent('POST', '/5/media')).toEqual([{ method: 'POST', path: '/5/media', body: { kind: 'import', src: 'https://cdn.example.com/reel.mp4' } }])
+    expect($(el, '[data-paste]')).toBeNull()
+    expect(text($(el, '[data-notice]'))).toContain('copying the video')
+    expect(text(row().querySelector('[data-media-status]'))).not.toBe('Ready')
+
+    // The provider finishes: the next reading says so.
+    const media = backend.experience.media[backend.experience.media.length - 1]
+    Object.assign(media, { status: 'ready', playbackUrl: 'https://videodelivery.test/x/manifest/video.m3u8', durationSeconds: 12 })
+    await vi.advanceTimersByTimeAsync(5000)
+    await settled(el)
+    expect(text(row().querySelector('[data-media-status]'))).toBe('Ready 12 s')
+  })
+
+  it('an HLS manifest is streaming already: it stays at its address; an address that gives no video is said at the field', async () => {
+    const el = await mountEditor()
+    await click(el, button(el, 'add-video'))
+    await click(el, videoRows(el)[2]!.querySelector<HTMLElement>('[data-action="paste"]')!)
+    backend.on(
+      (r) => r.method === 'POST' && r.path === '/5/media' && (r.body as { kind?: string }).kind === 'import',
+      new StudioError(400, { message: 'The video could not be imported from that URL', code: 'MEDIA_IMPORT_REFUSED' }),
+      { once: true },
+    )
+    await type(el, need<HTMLInputElement>(el, '[data-field="paste-src"]'), 'https://example.com/a-page-not-a-video')
+    need<HTMLFormElement>(el, '[data-paste]').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+    await settled(el)
+    expect(text(need(el, '[data-paste]'))).toContain('could not get a video from that address')
+    // Not tried again as a plain file.
+    expect(backend.sent('POST', '/5/media')).toHaveLength(1)
+
+    await type(el, need<HTMLInputElement>(el, '[data-field="paste-src"]'), 'https://videos.example.com/abc/master.m3u8')
+    need<HTMLFormElement>(el, '[data-paste]').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+    await settled(el)
+    expect(backend.sent('POST', '/5/media')[1]!.body).toEqual({ kind: 'url', src: 'https://videos.example.com/abc/master.m3u8' })
+    expect(text($(el, '[data-notice]'))).toBe('Video linked')
+  })
+
+  it('a service from before the import takes the file at its address', async () => {
+    const el = await mountEditor()
+    backend.knowsImport = false
+    await click(el, button(el, 'add-video'))
+    await click(el, videoRows(el)[2]!.querySelector<HTMLElement>('[data-action="paste"]')!)
+    await type(el, need<HTMLInputElement>(el, '[data-field="paste-src"]'), 'https://cdn.example.com/reel.mp4')
+    need<HTMLFormElement>(el, '[data-paste]').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+    await settled(el)
+    expect(backend.sent('POST', '/5/media').map((r) => (r.body as { kind: string }).kind)).toEqual(['import', 'url'])
+    expect(text(videoRows(el)[2]!.querySelector('[data-media-status]'))).toBe('Ready')
   })
 
   it('a product from the catalogue (searched by name or sku) and a cue at the current time; the product on screen is marked', async () => {

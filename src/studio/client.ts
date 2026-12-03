@@ -337,7 +337,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<boolean> {
 /** What a write is based on: the experience as it was read. */
 export type ExperienceRef = Pick<StudioExperience, 'id' | 'version'>
 
-export type CreateMediaInput = { kind: 'upload'; name?: string } | { kind: 'url'; src: string; posterUrl?: string | null }
+export type CreateMediaInput =
+  | { kind: 'upload'; name?: string }
+  /** A file hosted elsewhere, copied into Vio's streaming: `pending` until it is processed, like an upload. */
+  | { kind: 'import'; src: string; posterUrl?: string | null; name?: string }
+  /** A file (or an HLS manifest) hosted elsewhere, played as it is. */
+  | { kind: 'url'; src: string; posterUrl?: string | null }
 
 export class StudioClient {
   constructor(private readonly transport: StudioTransport) {
@@ -428,13 +433,22 @@ export class StudioClient {
 
   /**
    * A new media of the experience. `upload`: `pending`, with `upload.url`
-   * where the browser sends the file (`uploadToProvider`). `url`: a file
-   * already hosted elsewhere, `ready` at once.
+   * where the browser sends the file (`uploadToProvider`). `import`: a file
+   * hosted elsewhere that Vio copies into its streaming — `pending` until it
+   * is processed (`waitForMedia`); 503 `MEDIA_UPLOADS_NOT_CONFIGURED` where
+   * there is no streaming, 400 `MEDIA_IMPORT_REFUSED` when the address does
+   * not give a video. `url`: that file played as it is, `ready` at once (one
+   * quality: it stalls on a slow connection).
    */
   async createMedia(id: number, input: CreateMediaInput): Promise<StudioCreatedMedia> {
     const body =
-      input.kind === 'url'
-        ? { kind: 'url', src: String(input.src ?? '').trim(), ...(input.posterUrl ? { posterUrl: String(input.posterUrl).trim() } : {}) }
+      input.kind === 'url' || input.kind === 'import'
+        ? {
+            kind: input.kind,
+            src: String(input.src ?? '').trim(),
+            ...(input.posterUrl ? { posterUrl: String(input.posterUrl).trim() } : {}),
+            ...(input.kind === 'import' && input.name ? { name: String(input.name) } : {}),
+          }
         : { kind: 'upload', ...(input.name ? { name: String(input.name) } : {}) }
     const raw = await this.send({ method: 'POST', path: `/${id}/media`, body })
     const media = fromMedia(raw)

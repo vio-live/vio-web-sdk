@@ -115,10 +115,13 @@ const en = {
   uploadInterrupted: 'the upload was interrupted',
   videoReady: 'Video ready',
   videoLinked: 'Video linked',
+  videoImporting: 'Vio is copying the video. It will be ready in a moment.',
+  videoLinkedPlain: 'Video linked as a single file — streaming is not set up here, so it can stall on a slow connection.',
 
   // ── Paste a URL ──
   pasteTitle: 'Paste a video URL',
-  pasteBlurb: 'An mp4 or HLS manifest already hosted elsewhere. It is used as is, without processing.',
+  pasteBlurb:
+    'A video file hosted elsewhere (mp4, mov). Vio copies it and serves it as streaming, so it adapts to each reader\u2019s connection. An HLS manifest (.m3u8) is used as it is.',
   videoUrl: 'Video URL',
   posterUrl: 'Poster URL',
   posterHint: 'Optional. The still shown before playback.',
@@ -287,7 +290,8 @@ const en = {
     CATALOG_UNAVAILABLE: () => 'The product catalogue did not answer. Try again.',
     MEDIA_UPLOADS_NOT_CONFIGURED: () => 'Video uploads are not set up here. Paste a URL instead.',
     MEDIA_PROVIDER_UNAVAILABLE: () => 'The video service did not answer. Try again.',
-    MEDIA_IN_USE: () => 'The video file is still used by the saved draft.',
+    MEDIA_IN_USE: () => 'The video file is still used by the saved draft or by a published revision.',
+    MEDIA_IMPORT_REFUSED: () => 'Vio could not get a video from that address. Check that the link opens the video file itself.',
     INVALID_MEDIA_URL: () => 'The video must be an https URL.',
   } as Record<string, (e: StudioErrorInfo) => string>,
 }
@@ -375,9 +379,12 @@ const nb: StudioStrings = {
   uploadInterrupted: 'opplastingen ble avbrutt',
   videoReady: 'Videoen er klar',
   videoLinked: 'Videoen er lagt til',
+  videoImporting: 'Vio kopierer videoen. Den er klar om et øyeblikk.',
+  videoLinkedPlain: 'Videoen er lagt til som én fil – strømming er ikke satt opp her, så den kan hakke på en treg tilkobling.',
 
   pasteTitle: 'Lim inn lenke til en video',
-  pasteBlurb: 'En mp4-fil eller et HLS-manifest som allerede ligger et annet sted. Brukes som den er, uten behandling.',
+  pasteBlurb:
+    'En videofil som ligger et annet sted (mp4, mov). Vio kopierer den og leverer den som strømming, så den tilpasser seg tilkoblingen til hver leser. Et HLS-manifest (.m3u8) brukes som det er.',
   videoUrl: 'Lenke til videoen',
   posterUrl: 'Lenke til forsidebilde',
   posterHint: 'Valgfritt. Bildet som vises før videoen starter.',
@@ -533,7 +540,8 @@ const nb: StudioStrings = {
     CATALOG_UNAVAILABLE: () => 'Produktkatalogen svarte ikke. Prøv igjen.',
     MEDIA_UPLOADS_NOT_CONFIGURED: () => 'Opplasting av video er ikke satt opp her. Lim inn en lenke i stedet.',
     MEDIA_PROVIDER_UNAVAILABLE: () => 'Videotjenesten svarte ikke. Prøv igjen.',
-    MEDIA_IN_USE: () => 'Videofilen brukes fortsatt av det lagrede utkastet.',
+    MEDIA_IN_USE: () => 'Videofilen brukes fortsatt av det lagrede utkastet eller av en publisert versjon.',
+    MEDIA_IMPORT_REFUSED: () => 'Vio kunne ikke hente en video fra den adressen. Sjekk at lenken åpner selve videofilen.',
     INVALID_MEDIA_URL: () => 'Videoen må være en https-lenke.',
   },
 }

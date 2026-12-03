@@ -66,12 +66,13 @@ import {
   titleFromFileName,
   type DraftError,
 } from '../draft.js'
-import { isExperienceStale, isMediaInUse, studioErrorOf, type StudioErrorInfo } from '../errors.js'
+import { isExperienceStale, isMediaInUse, studioErrorOf, toStudioError, type StudioErrorInfo } from '../errors.js'
 import { dateTimeText, errorText, studioStrings, type StudioStrings } from '../i18n.js'
 import { pageSdk } from '../sdk.js'
 import { studioStyles } from '../styles.js'
 import type {
   StudioCatalogProduct,
+  StudioCreatedMedia,
   StudioDraft,
   StudioExperience,
   StudioMedia,
@@ -154,6 +155,8 @@ const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaV
 const toForm = (exp: StudioExperience): EditorForm =>
   JSON.parse(JSON.stringify({ title: exp.title, slotId: exp.slotId, draft: exp.draft })) as EditorForm
 const snapshot = (form: EditorForm): string => JSON.stringify({ title: form.title, slotId: form.slotId, draft: form.draft })
+
+const isHlsManifest = (url: string): boolean => /\.m3u8(\?|#|$)/i.test(url)
 
 /** How many catalogue products the picker lists at once. */
 const PICKER_PAGE = 50
@@ -549,16 +552,44 @@ export class VioReelEditor extends LitElement {
     if (errors.src || errors.poster) return
     this.pasteBusy = true
     try {
-      const media = await client.createMedia(exp.id, { kind: 'url', src, posterUrl: poster || undefined })
+      const media = await this.linkVideo(client, exp.id, src, poster || undefined)
       this.remember(media)
       video.mediaId = media.id
-      this.jobs.delete(video)
       this.pasting = null
-      this.say('ok', t.videoLinked)
+      if (media.status === 'pending') {
+        // Vio is copying the file into its streaming: followed like an upload.
+        this.setJob(video, { phase: 'processing' })
+        this.say('ok', t.videoImporting)
+        void this.follow(video, media.id)
+      } else {
+        this.jobs.delete(video)
+        // A plain file where there is no streaming plays in one quality: said, not hidden.
+        this.say('ok', media.provider === 'url' && !isHlsManifest(src) ? t.videoLinkedPlain : t.videoLinked)
+      }
     } catch (err) {
       this.pasteErrors = { src: errorText(t, this.fail('media', err)) }
     } finally {
       this.pasteBusy = false
+    }
+  }
+
+  /**
+   * A video by its address. A file is copied into Vio's streaming (`import`),
+   * so it adapts to each reader's connection. It stays at its address, played
+   * as it is (`url`), when it is an HLS manifest — it is streaming already —
+   * and where the service has no streaming or does not know `import` yet.
+   */
+  private async linkVideo(client: StudioClient, id: number, src: string, posterUrl: string | undefined): Promise<StudioCreatedMedia> {
+    if (isHlsManifest(src)) return client.createMedia(id, { kind: 'url', src, posterUrl })
+    try {
+      return await client.createMedia(id, { kind: 'import', src, posterUrl })
+    } catch (e) {
+      const err = toStudioError(e)
+      const noStreaming = err.code === 'MEDIA_UPLOADS_NOT_CONFIGURED'
+      // A service from before `import` refuses the kind itself (a 400 that is about neither the address nor the file).
+      const unknownKind = err.status === 400 && err.code !== 'MEDIA_IMPORT_REFUSED' && err.code !== 'INVALID_MEDIA_URL'
+      if (!noStreaming && !unknownKind) throw e
+      return client.createMedia(id, { kind: 'url', src, posterUrl })
     }
   }
 

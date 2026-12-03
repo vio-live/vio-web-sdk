@@ -28,7 +28,8 @@ and *when*, and links there.
 - `preview` on `<vio-reel>` (an editor's preview: no slot declared, nothing reported) — the studio sets it.
 - **Studio: the editor of Vio reel experiences, as web components** — a new entry, `@vio-live/web-sdk/studio`, with
   `<vio-reel-studio>` (the experiences of a campaign: list, create, edit in place) and `<vio-reel-editor>` (one
-  experience: title, videos by upload or https URL, products from the sponsor's catalogue, cues, theme tokens, save,
+  experience: title, videos by upload or by the address of a file (both served as streaming), products from the
+  sponsor's catalogue, cues, theme tokens, save,
   preview in the real `<vio-reel>`, publish, restore a revision, delete). The same editor for Vio's dashboard and for
   a publisher's CMS; English and Norwegian Bokmål (`lang="nb"`). Events: `vio-studio-saved`, `vio-studio-published`,
   `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`. README → *Studio*.

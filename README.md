@@ -1038,7 +1038,14 @@ Bubbling and composed, on both elements:
   service's limits before it is sent, and what the service still refuses is
   shown where it applies.
 - **A video file readers are watching is never deleted**: removing a video
-  "and its file" only deletes the file when no published revision plays it.
+  "and its file" only deletes the file when no published revision plays it
+  (the service refuses it too: `409 MEDIA_IN_USE`).
+- **Every video is streaming.** An uploaded file goes straight from the
+  browser to the video provider; a file given by its address («Paste URL») is
+  copied there by Vio. Both come back in five qualities that adapt to each
+  reader's connection. Only an HLS manifest (`.m3u8`, streaming already) is
+  used as it is. Where the service has no streaming, a pasted file stays at
+  its address and the editor says it plays in one quality.
 
 ### Language and look
 

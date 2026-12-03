@@ -1,8 +1,10 @@
 /**
  * Dev demo of `<vio-reel>` (npm run dev → http://127.0.0.1:5173/reel.html).
  *
- *   ?apiKey=<surface key>&experience=<id>[&campaign=<id>][&env=testing|production]
+ *   ?apiKey=<surface key>&experience=<id>[&campaign=<id>][&slot=<id>][&env=testing|production]
  *
+ * `slot` names the reel's place (`vio-slot`): what Vio put in that slot plays,
+ * in place of `experience` — which can then be left out (`experience=0`).
  * The surface key is the PUBLIC one (`X-Api-Key`), never the management key.
  */
 import { Vio } from '../src/index'
@@ -21,6 +23,8 @@ if (!apiKey) {
   Vio.init({ apiKey, environment, debug: true })
   Vio.analytics.start({ debug: true })
   const reel = document.getElementById('reel') as HTMLElement & { experienceId: number }
+  const slot = q.get('slot')
+  if (slot) reel.setAttribute('vio-slot', slot)
   reel.experienceId = experienceId
   document.addEventListener('vio:product-click', (e) => console.log('vio:product-click', (e as CustomEvent).detail))
 }

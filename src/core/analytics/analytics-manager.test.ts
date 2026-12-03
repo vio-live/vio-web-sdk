@@ -189,6 +189,27 @@ describe('sessions', () => {
     expect(rotated.session_id).not.toBe(first.session_id)
     expect(rotated.anon_id).toBe(first.anon_id) // anon survives rotation
   })
+
+  it('currentSessionId is the id the next event carries, and rotates an idle session before anything is reported', async () => {
+    initVio()
+    const m = new AnalyticsManager()
+    m.track('view_item')
+    await m.flush()
+    const first = (flushedBatches[0]!.events.at(-1) as Record<string, unknown>).session_id
+    expect(m.currentSessionId()).toBe(first)
+
+    // The reader comes back after 31 minutes: asking is enough to know it is another visit.
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000)
+    const back = m.currentSessionId()
+    expect(back).toBeTruthy()
+    expect(back).not.toBe(first)
+    m.track('view_item')
+    await m.flush()
+    const events = flushedBatches[1]!.events as Array<Record<string, unknown>>
+    expect(events.map((e) => e.name)).toEqual(['session_start', 'view_item'])
+    expect(events.every((e) => e.session_id === back)).toBe(true)
+  })
 })
 
 describe('flush + retry', () => {

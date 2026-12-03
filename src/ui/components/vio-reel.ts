@@ -2,8 +2,13 @@
  * <vio-reel> — a managed shoppable-video experience (ADR-0042).
  *
  *   <vio-reel experience-id="7"></vio-reel>
+ *   <vio-reel vio-slot="article-12-reel"></vio-reel>
  *
- * The page names the experience; Vio decides what it shows: ordered videos
+ * The page names the experience, or only the place: when Vio has put an
+ * experience in this reel's slot (the bootstrap's `slots[].experienceId`,
+ * set from the dashboard), that one is shown — with or without an
+ * `experience-id` — so what plays in an article can change without touching
+ * the page. Vio decides what it shows: ordered videos
  * with the products on screen and when they appear. Vertical feed with snap,
  * the neighbour visible during the swipe, loop, muted autoplay, the next
  * video preloaded (only the next), skeletons while it loads, product cards
@@ -66,7 +71,11 @@ export const REEL_TEMPLATE_ID = 'reel'
 type Status = 'idle' | 'loading' | 'ready' | 'empty' | 'incompatible' | 'error'
 
 export class VioReel extends LitElement {
-  /** The experience to show (`GET /v2/experiences/:id`). */
+  /**
+   * The experience to show (`GET /v2/experiences/:id`) unless Vio put another
+   * one in this reel's slot. Optional: a reel with only a slot shows what the
+   * slot has, and nothing while it has none.
+   */
   @property({ type: Number, attribute: 'experience-id' }) experienceId = 0
   /**
    * An experience handed over by the host instead of fetched: the editor's
@@ -239,12 +248,16 @@ export class VioReel extends LitElement {
     // A new experience (id or object) after the first load: load again. The
     // first render also reports these as changed; `loadedFor` tells them apart.
     if ((changed.has('experienceId') || changed.has('experience')) && this.loadKey() !== this.loadedFor) void this.load()
+    // The slot arrived or changed after the first load (React sets it once mounted): what it holds may be another experience.
+    else if (!this.experience && this.loadedSlot !== undefined && this.effectiveSlot !== this.loadedSlot) void this.load()
     // After the ready render, off the update cycle: activating a video sets state.
     if (changed.has('status') && this.status === 'ready') queueMicrotask(() => this.setupPlayback())
   }
 
   /** What the last `load()` was for: the object itself, or the id. */
   private loadedFor: unknown = undefined
+  /** The slot the last `load()` resolved with (undefined before the first). */
+  private loadedSlot: string | undefined = undefined
   private loadKey(): unknown {
     return this.experience ?? (this.experienceId > 0 ? this.experienceId : null)
   }
@@ -258,6 +271,7 @@ export class VioReel extends LitElement {
   private async load(): Promise<void> {
     const token = ++this.loadToken
     this.loadedFor = this.loadKey()
+    this.loadedSlot = this.effectiveSlot
     this.teardownPlayback()
     this.tracker = null
     this.doc = null
@@ -271,17 +285,31 @@ export class VioReel extends LitElement {
         return
       }
     } else {
-      if (!(this.experienceId > 0)) {
+      const own = this.experienceId > 0 ? this.experienceId : 0
+      if (!Vio.isInitialized) {
+        // A reel with only a slot waits quietly; one that names its experience says what is missing.
+        this.status = own ? 'error' : 'idle'
+        if (own) this.warn('Vio not initialized — call Vio.init({ apiKey }) first')
+        return
+      }
+      if (own) this.status = 'loading'
+      // The page's own experience is asked for at once; what the slot holds is
+      // known with the bootstrap. If the slot holds another one, that one wins.
+      const ownFetch = own ? this.fetchExperience(own) : null
+      const placed = await this.slotExperienceId()
+      if (token !== this.loadToken) return
+      if (placed && placed !== own) {
+        this.status = 'loading'
+        experience = await this.fetchExperience(placed)
+        if (token !== this.loadToken) return
+        // The placed one did not load: the page's own, if it has one, rather than nothing.
+        if (!experience && ownFetch) experience = await ownFetch
+      } else if (ownFetch) {
+        experience = await ownFetch
+      } else {
         this.status = 'idle'
         return
       }
-      if (!Vio.isInitialized) {
-        this.status = 'error'
-        this.warn('Vio not initialized — call Vio.init({ apiKey }) first')
-        return
-      }
-      this.status = 'loading'
-      experience = await this.fetchExperience(this.experienceId)
       if (token !== this.loadToken) return
       if (!experience) {
         this.status = 'error'
@@ -312,9 +340,40 @@ export class VioReel extends LitElement {
     if (token !== this.loadToken) return
     this.products = products
     this.active = 0
-    this.tracker = new ReelTracker((name, video, fields) => this.trackVideo(name, video, fields))
+    this.tracker = new ReelTracker((name, video, fields) => this.trackVideo(name, video, fields), {
+      visit: () => this.visitId(),
+    })
     this.status = 'ready'
     this.observeForAnalytics()
+  }
+
+  /**
+   * The experience Vio put in this reel's slot (ADR-0042 point 4), or 0. It
+   * comes with the bootstrap; a failed bootstrap means «none» — the page's own
+   * `experience-id` still plays. Tolerates a `Vio` facade from an older bundle.
+   */
+  private async slotExperienceId(): Promise<number> {
+    try {
+      if (!Vio.bootstrapCache) await Vio.bootstrap()
+    } catch {
+      return 0
+    }
+    try {
+      const forSlot = (Vio as { experienceForSlot?: (slot?: string | null) => number | null }).experienceForSlot
+      return typeof forSlot === 'function' ? (forSlot.call(Vio, this.effectiveSlot) ?? 0) : 0
+    } catch {
+      return 0
+    }
+  }
+
+  /** The reader's visit for the video events (`ReelTracker`'s `visit`); undefined with an analytics that cannot tell. */
+  private visitId(): string | undefined {
+    try {
+      const analytics = Vio.analytics as { currentSessionId?: () => string | null }
+      return (typeof analytics.currentSessionId === 'function' ? analytics.currentSessionId() : null) ?? undefined
+    } catch {
+      return undefined
+    }
   }
 
   /**

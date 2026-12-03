@@ -74,6 +74,7 @@ import {
   type CampaignHint,
   type RegisterSlotOptions,
   type SlotInput,
+  findSlotExperienceId,
 } from './slots.js'
 import { cartSlicesFrom, type CartSlice } from './cart/slices.js'
 import {
@@ -1112,6 +1113,16 @@ class VioFacade {
       this.pageCampaignCandidates(hint?.campaignId),
       toNumber(hint?.sponsorId),
     )
+  }
+
+  /**
+   * The reel experience Vio put in a slot, from the last bootstrap (ADR-0042
+   * point 4); `null` when there is none or before the bootstrap. A
+   * `<vio-reel>` shows it in place of the `experience-id` its page carries.
+   */
+  experienceForSlot(slot?: string | null): number | null {
+    const config = Configuration.isInitialized ? Configuration.get() : undefined
+    return findSlotExperienceId(this.cachedBootstrap, slot ?? null, Date.now(), config?.platform)
   }
 
   /** The page-campaign candidates in precedence order: the element's (own, ancestor), then `Vio.init`'s. */

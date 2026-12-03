@@ -465,3 +465,67 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
   })
 })
+
+describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
+  /** A bootstrap whose campaign 12 holds `slots`, and one experience per id; an id not listed is a 404. */
+  function site(slots: Array<Record<string, unknown>>, byId: Record<number, unknown>) {
+    const boot = { campaign: { id: 12, name: 'Careless Aller' }, campaigns: [{ id: 12, name: 'Careless Aller', status: 'active', slots }] }
+    fetchMock.mockImplementation((url: unknown) => {
+      const u = String(url)
+      const exp = u.match(/\/v2\/experiences\/(\d+)/)
+      if (exp) {
+        const body = byId[Number(exp[1])]
+        return Promise.resolve(
+          body
+            ? new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+            : new Response('{"message":"Experience not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } }),
+        )
+      }
+      return Promise.resolve(new Response(u.includes('/v2/mobile/config') ? JSON.stringify(boot) : '{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+  }
+  const asked = () => apiCalls().map(([url]) => Number(String(url).match(/experiences\/(\d+)/)![1]))
+  const other = () => experience({ id: 9, title: 'Høstens favoritter', videos: [experience().videos[1]] })
+
+  it('an experience Vio put in the reel\'s slot is shown in place of the one the page names', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience(), 9: other() })
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(1)
+    expect(root(el).textContent).toContain('Høstens favoritter')
+    expect(asked()).toContain(9)
+  })
+
+  it('a reel with only a slot shows what the slot holds', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 9: other() })
+    const el = await mountReel({ experienceId: 0, vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(1)
+    expect(asked()).toEqual([9])
+  })
+
+  it('a slot with nothing in it leaves the page\'s own experience; with no experience either, nothing is asked or shown', async () => {
+    site([{ name: 'article-12-reel' }], { 7: experience() })
+    const own = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(own).querySelectorAll('video')).toHaveLength(2)
+    expect(asked()).toEqual([7])
+
+    fetchMock.mockClear()
+    const empty = await mountReel({ experienceId: 0, vioSlot: 'article-12-reel' })
+    expect(root(empty).querySelector('.reel')).toBeNull()
+    expect(apiCalls()).toHaveLength(0)
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('the placed experience not loading falls back to the page\'s own rather than to nothing', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience() })
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(root(el).textContent).toContain('Slik styler du Careless')
+  })
+
+  it('the bootstrap failing leaves the page\'s own experience playing', async () => {
+    vi.spyOn(Vio, 'bootstrap').mockRejectedValue(new Error('[Vio] bootstrap recently failed — backing off'))
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(apiCalls()).toHaveLength(1)
+  })
+})

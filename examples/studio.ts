@@ -1,8 +1,8 @@
 /**
  * Dev demo of the studio (npm run dev → http://127.0.0.1:5173/studio.html).
  *
- *   ?env=testing&apiKey=<surface public key>&campaign=<id>&session=<editor session token>
- *   [&lang=nb][&experience=<id>]
+ *   ?env=testing&apiKey=<surface public key>&campaign=<id>&sessionUrl=<server that answers { token }>
+ *   [&lang=nb][&experience=<id>]   (or &session=<editor session token> instead of sessionUrl)
  *
  * The page stands in for a publisher's CMS: it only connects the studio.
  *
@@ -29,6 +29,8 @@ import { createSessionTransport, type VioReelStudio } from '../src/studio/index'
 const q = new URLSearchParams(location.search)
 const apiKey = q.get('apiKey') ?? (import.meta.env.VITE_VIO_API_KEY as string | undefined) ?? ''
 const session = q.get('session') ?? ''
+// Like a real CMS: the page asks its own server for the session (and again when it runs out).
+const sessionUrl = q.get('sessionUrl') ?? ''
 const campaign = Number(q.get('campaign') ?? 0)
 const experience = Number(q.get('experience') ?? 0)
 const environment = (q.get('env') as 'testing' | 'production' | 'development' | null) ?? 'testing'
@@ -37,9 +39,10 @@ const lang = q.get('lang') ?? 'en'
 const hint = document.getElementById('hint')!
 const log = document.getElementById('log')!
 
-if (!session) {
+if (!session && !sessionUrl) {
   hint.classList.add('error')
-  hint.textContent = 'Missing ?session=<editor session token> (see the comment at the top of examples/studio.ts for how to get one).'
+  hint.textContent =
+    'Missing ?sessionUrl=<address of a server that answers { token }> or ?session=<editor session token> (see the comment at the top of examples/studio.ts).'
 } else {
   // Optional: without the public key the editor still works; only the preview needs the SDK.
   if (apiKey) Vio.init({ apiKey, environment, debug: true })
@@ -49,7 +52,10 @@ if (!session) {
   studio.campaignId = campaign
   studio.experienceId = experience
   // `environment` here so the demo also runs without `apiKey`; with Vio.init() it can be left out.
-  studio.transport = createSessionTransport({ session, environment })
+  studio.transport = createSessionTransport({
+    session: sessionUrl ? () => fetch(sessionUrl).then((r) => r.json() as Promise<{ token: string }>) : session,
+    environment,
+  })
 
   for (const name of ['vio-studio-saved', 'vio-studio-published', 'vio-studio-deleted', 'vio-studio-error', 'vio-studio-close']) {
     document.addEventListener(name, (e) => {

@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.45.0 — 2026-12-03
+
 ### Added
 - **The brand's own automatic promotions (ADR-0044)**, applied by Commerce in the cart with no code: a badge with the
   promotion's title and the price with it (the price before struck through) on `<vio-product>`, the carousel's cards

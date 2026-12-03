@@ -8,7 +8,10 @@
  * The surface key is the PUBLIC one (`X-Api-Key`), never the management key.
  */
 import { Vio } from '../src/index'
-import '../src/ui/index'
+import { registerVioElements } from '../src/ui/index'
+
+// Called, not only imported: a production build of this page would otherwise drop the registration.
+registerVioElements()
 
 const q = new URLSearchParams(location.search)
 const apiKey = q.get('apiKey') ?? (import.meta.env.VITE_VIO_API_KEY as string | undefined) ?? ''

@@ -270,6 +270,21 @@ export function findSlotAssignmentDetail(
   }
 }
 
+/**
+ * The experience Vio put in `slot` (ADR-0042 point 4): the `experienceId` of
+ * the slot's open assignment, or `null` when the slot has no assignment or no
+ * experience. The page names the place; what plays there is decided in Vio.
+ */
+export function findSlotExperienceId(
+  boot: BootLike | null | undefined,
+  slot: string | null | undefined,
+  now: number = Date.now(),
+  platform?: string | null,
+): number | null {
+  const id = toNumber(findSlotAssignmentDetail(boot, slot, now, platform)?.slot.experienceId)
+  return id !== undefined && Number.isInteger(id) && id > 0 ? id : null
+}
+
 /** The surface's default campaign as a `campaigns[]` entry (see above). */
 export function defaultCampaignEntry(boot: BootLike | null | undefined): BootstrapCampaignEntry | null {
   if (!boot?.campaign || typeof boot.campaign !== 'object') return null

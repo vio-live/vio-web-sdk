@@ -2,13 +2,23 @@
  * <vio-reel> — a managed shoppable-video experience (ADR-0042).
  *
  *   <vio-reel experience-id="7"></vio-reel>
+ *   <vio-reel vio-slot="article-12-reel"></vio-reel>
  *
- * The page names the experience; Vio decides what it shows: ordered videos
+ * The page names the experience, or only the place: when Vio has put an
+ * experience in this reel's slot (the bootstrap's `slots[].experienceId`,
+ * set from the dashboard), that one is shown — with or without an
+ * `experience-id` — so what plays in an article can change without touching
+ * the page. Vio decides what it shows: ordered videos
  * with the products on screen and when they appear. Vertical feed with snap,
  * the neighbour visible during the swipe, loop, muted autoplay, the next
  * video preloaded (only the next), skeletons while it loads, product cards
  * that open `<vio-product-detail>` without stopping the video, a cue badge
  * («I videoen nå») on the product the current second names.
+ *
+ * The purchase comes with it: a page that has no `<vio-product-detail>`,
+ * `<vio-cart>` or `<vio-checkout>` of its own gets them from the reel at the
+ * first need (commerce-shell.ts), and the reel shows a cart button once
+ * there is something in the cart. `no-shell` leaves all of that to the page.
  *
  * What it reads: `GET /v2/experiences/:id` with the surface key, through
  * `Vio.api.experience()`; the products through the sponsor's commerce client
@@ -33,6 +43,15 @@
  *
  * Preview for editors: set the `experience` PROPERTY (the same JSON the API
  * answers, e.g. the draft resolved by `?preview=draft`) and nothing is fetched.
+ * With the `preview` attribute the reel also declares no slot and reports
+ * nothing (the studio's preview is not a reader).
+ *
+ * The video goes first (measured on a 4G profile, 2026-12-03): the reel is
+ * drawn as soon as the experience is known and the products fill their cards
+ * when they arrive; the idle download of the detail, the cart and the
+ * checkout waits for the first frame; a reel far below the screen downloads
+ * no video until the reader gets near. `video_start` says how long the reader
+ * waited for that first frame (`startup_ms`).
  */
 
 import { LitElement, css, html, nothing } from 'lit'
@@ -57,7 +76,11 @@ import { displayPrice, primaryImageUrl, type Product } from '../../core/types.js
 import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
-import { attachSource, type AttachedSource } from '../hls.js'
+import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, wantsHlsJs, type AttachedSource } from '../hls.js'
+import { holdConnection } from '../../core/connection.js'
+import { preconnect } from '../../core/preload.js'
+import { ENVIRONMENT_URLS } from '../../core/environments.js'
+import { ensureCommerceShell, openCommerceCart } from '../commerce-shell.js'
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
@@ -65,8 +88,20 @@ export const REEL_TEMPLATE_ID = 'reel'
 
 type Status = 'idle' | 'loading' | 'ready' | 'empty' | 'incompatible' | 'error'
 
+/** What a `video_start` says about the reader's wait, known once the first frame is on screen. */
+interface StartExtras {
+  startupMs?: number
+  height?: number
+}
+
+const nowMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
+
 export class VioReel extends LitElement {
-  /** The experience to show (`GET /v2/experiences/:id`). */
+  /**
+   * The experience to show (`GET /v2/experiences/:id`) unless Vio put another
+   * one in this reel's slot. Optional: a reel with only a slot shows what the
+   * slot has, and nothing while it has none.
+   */
   @property({ type: Number, attribute: 'experience-id' }) experienceId = 0
   /**
    * An experience handed over by the host instead of fetched: the editor's
@@ -89,11 +124,20 @@ export class VioReel extends LitElement {
   @property({ type: String, attribute: 'vio-campaign' }) vioCampaign = ''
   @property({ type: String, attribute: 'vio-content-id' }) vioContentId = ''
   @property({ type: String, attribute: 'vio-content-title' }) vioContentTitle = ''
+  /** An editor's preview: no slot is declared and nothing is reported. */
+  @property({ type: Boolean }) preview = false
+  /**
+   * The page brings its own product page, cart and checkout — and its own way
+   * into the cart: the reel adds none of them and shows no cart button.
+   */
+  @property({ type: Boolean, attribute: 'no-shell' }) noShell = false
 
   private readonly slotRegistration = new SlotRegistration(this, 'reel')
 
   @state() private doc: Experience | null = null
   @state() private products = new Map<number, Product>()
+  /** The products' answer is in (whatever it brought); until then the cards are placeholders. */
+  @state() private productsReady = false
   @state() private status: Status = 'idle'
   @state() private active = 0
   @state() private muted = true
@@ -101,6 +145,8 @@ export class VioReel extends LitElement {
   @state() private progress = 0
   @state() private cueProductId: number | null = null
   @state() private fullscreen = false
+  /** Items in the reader's cart (all brands): the reel's cart button shows from the first one. */
+  @state() private cartCount = 0
 
   private attached = new Map<number, AttachedSource | Promise<AttachedSource>>()
   private observer: IntersectionObserver | null = null
@@ -114,11 +160,19 @@ export class VioReel extends LitElement {
      capture listener on window runs first for both events. */
   private readonly onPageHidden = (ev: Event) => {
     if (ev.type === 'visibilitychange' && document.visibilityState !== 'hidden') return
+    this.releaseHeldStart()
     this.tracker?.flush()
   }
   private loadToken = 0
   private readonly onFullscreenChange = () => {
     this.fullscreen = typeof document !== 'undefined' && document.fullscreenElement === this
+  }
+  private readonly onCartChange = () => {
+    try {
+      this.cartCount = Number(Vio.cart.itemCount) || 0
+    } catch {
+      this.cartCount = 0
+    }
   }
 
   get effectiveSlot(): string {
@@ -168,6 +222,12 @@ export class VioReel extends LitElement {
       display: inline-flex; align-items: center; justify-content: center; font-size: 14px; padding: 0; font-family: inherit;
     }
     .ctrl:hover { background: rgba(255,255,255,.3); }
+    .ctrl.cart { position: relative; }
+    .ctrl.cart .count {
+      position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px;
+      background: var(--vio-color-accent, #c14a3b); color: var(--vio-color-text-on-primary, #fff);
+      font-size: 10px; line-height: 16px; font-weight: 600; text-align: center;
+    }
     .counter { position: absolute; right: 14px; top: 56px; color: #fff; font-size: 11px; opacity: .85; }
     .tap { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; padding: 0; }
     .play-hint {
@@ -193,6 +253,12 @@ export class VioReel extends LitElement {
     .card .b { font-size: 9px; letter-spacing: var(--vio-tracking-label, .1em); text-transform: uppercase; color: var(--vio-color-text-tertiary, #999); }
     .card .n { font-size: 12px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .card .p { font-size: 12px; font-weight: 600; margin-top: 2px; }
+    /* The products are on their way: the card keeps its place. */
+    .card.loading { --_ph: var(--vio-color-surface-muted, #f2f2f2); }
+    .card.loading .n {
+      display: block; height: 30px;
+      background: linear-gradient(var(--_ph), var(--_ph)) 0 2px / 78% 10px no-repeat, linear-gradient(var(--_ph), var(--_ph)) 0 20px / 48% 10px no-repeat;
+    }
     .cue {
       position: absolute; top: -18px; left: 8px; padding: 3px 8px; border-radius: 999px;
       background: var(--vio-color-accent, #c14a3b); color: var(--vio-color-text-on-primary, #fff);
@@ -211,11 +277,20 @@ export class VioReel extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback()
-    this.slotRegistration.connect(this.slotAttributes())
+    this.connectedAt = nowMs()
+    // From the mount, before `Vio.init()` has even run: a reel about to play goes first on the connection.
+    if (!this.preview && !this.noAutoplay && this.nearScreen()) this.holdConnection()
+    if (!this.preview) this.slotRegistration.connect(this.slotAttributes())
     if (typeof document !== 'undefined') document.addEventListener('fullscreenchange', this.onFullscreenChange)
     if (typeof window !== 'undefined') {
       window.addEventListener('visibilitychange', this.onPageHidden, { capture: true })
       window.addEventListener('pagehide', this.onPageHidden, { capture: true })
+    }
+    try {
+      Vio.cart.addEventListener('change', this.onCartChange)
+      this.onCartChange()
+    } catch {
+      /* no cart here: no cart button */
     }
     void this.load()
   }
@@ -224,6 +299,12 @@ export class VioReel extends LitElement {
     super.disconnectedCallback()
     this.loadToken++
     this.teardownPlayback()
+    this.freeConnection()
+    try {
+      Vio.cart.removeEventListener('change', this.onCartChange)
+    } catch {
+      /* nothing to undo */
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('visibilitychange', this.onPageHidden, { capture: true })
       window.removeEventListener('pagehide', this.onPageHidden, { capture: true })
@@ -235,16 +316,20 @@ export class VioReel extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>): void {
-    this.slotRegistration.sync(this.slotAttributes())
+    if (!this.preview) this.slotRegistration.sync(this.slotAttributes())
     // A new experience (id or object) after the first load: load again. The
     // first render also reports these as changed; `loadedFor` tells them apart.
     if ((changed.has('experienceId') || changed.has('experience')) && this.loadKey() !== this.loadedFor) void this.load()
+    // The slot arrived or changed after the first load (React sets it once mounted): what it holds may be another experience.
+    else if (!this.experience && this.loadedSlot !== undefined && this.effectiveSlot !== this.loadedSlot) void this.load()
     // After the ready render, off the update cycle: activating a video sets state.
     if (changed.has('status') && this.status === 'ready') queueMicrotask(() => this.setupPlayback())
   }
 
   /** What the last `load()` was for: the object itself, or the id. */
   private loadedFor: unknown = undefined
+  /** The slot the last `load()` resolved with (undefined before the first). */
+  private loadedSlot: string | undefined = undefined
   private loadKey(): unknown {
     return this.experience ?? (this.experienceId > 0 ? this.experienceId : null)
   }
@@ -255,36 +340,77 @@ export class VioReel extends LitElement {
 
   // ── Loading (ADR-0042 points 6–8) ──────────────────────────────────────────
 
-  private async load(): Promise<void> {
+  /** `replacement`: an experience already fetched that takes the place of the one on screen (what the slot holds, learnt after the page's own was drawn). */
+  private async load(replacement?: Experience): Promise<void> {
     const token = ++this.loadToken
     this.loadedFor = this.loadKey()
+    this.loadedSlot = this.effectiveSlot
     this.teardownPlayback()
     this.tracker = null
     this.doc = null
     this.products = new Map()
+    this.productsReady = false
+    // Until the first frame, this reel's video comes before what the page only needs later.
+    if (!this.noAutoplay) this.holdConnection()
 
     let experience: Experience | null = null
-    if (this.experience) {
+    if (replacement) {
+      experience = replacement
+    } else if (this.experience) {
       experience = parseExperience(this.experience)
       if (!experience) {
-        this.status = 'error'
+        this.rest('error')
         return
       }
     } else {
-      if (!(this.experienceId > 0)) {
-        this.status = 'idle'
-        return
-      }
+      const own = this.experienceId > 0 ? this.experienceId : 0
       if (!Vio.isInitialized) {
-        this.status = 'error'
-        this.warn('Vio not initialized — call Vio.init({ apiKey }) first')
+        // A reel with only a slot waits quietly; one that names its experience says what is missing.
+        // (Its place on the connection is kept: the host may be about to call Vio.init().)
+        this.status = own ? 'error' : 'idle'
+        if (own) this.warn('Vio not initialized — call Vio.init({ apiKey }) first')
         return
       }
-      this.status = 'loading'
-      experience = await this.fetchExperience(this.experienceId)
+      if (own) {
+        this.status = 'loading'
+        this.warmPlayer(own)
+      }
+      // The page's own experience is asked for at once; what the slot holds is
+      // known with the bootstrap. If the slot holds another one, that one wins.
+      const ownFetch = own ? this.fetchExperience(own) : null
+      const slotKnown = !!Vio.bootstrapCache
+      const placedSoon = this.slotExperienceId()
+      if (ownFetch && !slotKnown) {
+        // The bootstrap is still on its way: the page's own experience does not
+        // wait for it (it was ~0.5 s of the reader's wait on 4G). If the slot
+        // turns out to hold another one, that one takes its place — once it has
+        // loaded; if it does not load, the page's own stays.
+        void placedSoon.then(async (placed) => {
+          if (token !== this.loadToken || !placed || placed === own) return
+          this.warmPlayer(placed)
+          const doc = await this.fetchExperience(placed)
+          if (token !== this.loadToken || !doc) return
+          void this.load(doc)
+        })
+      }
+      const placed = ownFetch && !slotKnown ? 0 : await placedSoon
+      if (token !== this.loadToken) return
+      if (placed && placed !== own) {
+        this.status = 'loading'
+        this.warmPlayer(placed)
+        experience = await this.fetchExperience(placed)
+        if (token !== this.loadToken) return
+        // The placed one did not load: the page's own, if it has one, rather than nothing.
+        if (!experience && ownFetch) experience = await ownFetch
+      } else if (ownFetch) {
+        experience = await ownFetch
+      } else {
+        this.rest('idle')
+        return
+      }
       if (token !== this.loadToken) return
       if (!experience) {
-        this.status = 'error'
+        this.rest('error')
         return
       }
     }
@@ -292,7 +418,7 @@ export class VioReel extends LitElement {
     // The page's campaign decides: an experience of another one is not shown.
     const pageCampaigns = this.slotRegistration.campaignHint
     if (!experienceCompatible(experience, pageCampaigns)) {
-      this.status = 'incompatible'
+      this.rest('incompatible')
       this.warn(`experience ${experience.id} belongs to campaign ${experience.campaignId}, the page to ${pageCampaigns.join('/')} — not shown`)
       this.trackSafe('sdk_error', {
         context: { errorCode: 'reel_incompatible', ...this.attribution(experience) },
@@ -304,17 +430,125 @@ export class VioReel extends LitElement {
     this.doc = experience
     this.applyTheme(experience)
     if (!experience.videos.length) {
-      this.status = 'empty'
+      this.rest('empty')
       return
     }
-    this.status = 'loading'
+    // The video goes first: the reel is drawn now, and the products fill their
+    // cards when they arrive (the reader was waiting ~0.4 s for them on 4G).
+    this.active = 0
+    this.tracker = new ReelTracker((name, video, fields) => this.trackVideo(name, video, fields), {
+      visit: () => this.visitId(),
+    })
+    this.warmVideoHost(experience)
+    this.status = 'ready'
     const products = await this.fetchProducts(experience)
     if (token !== this.loadToken) return
     this.products = products
-    this.active = 0
-    this.tracker = new ReelTracker((name, video, fields) => this.trackVideo(name, video, fields))
-    this.status = 'ready'
+    this.productsReady = true
     this.observeForAnalytics()
+    // The list of the video on screen waited for its products' names and prices.
+    if (this.visible && this.activatedOnce) this.trackVideoList(this.active)
+  }
+
+  /** A state the reel does not leave by itself: none of it needs the connection first any more. */
+  private rest(status: Status): void {
+    this.status = status
+    this.freeConnection()
+  }
+
+  private releaseHold: (() => void) | null = null
+  /** Until this reel's first frame, what the page only needs later waits (core/connection.ts): the snapshot, the detail, the cart, the checkout. */
+  private holdConnection(): void {
+    if (this.releaseHold) return
+    try {
+      this.releaseHold = holdConnection()
+    } catch {
+      /* a head start, never an error */
+    }
+  }
+  private freeConnection(): void {
+    const release = this.releaseHold
+    this.releaseHold = null
+    release?.()
+  }
+
+  /** Within about a screen of what the reader sees (true when it cannot be told). */
+  private nearScreen(): boolean {
+    try {
+      const height = typeof window !== 'undefined' ? window.innerHeight : 0
+      if (!height) return true
+      const box = this.getBoundingClientRect()
+      return box.top < height * 2 && box.bottom > -height
+    } catch {
+      return true
+    }
+  }
+
+  /**
+   * Where an HLS video goes through hls.js, its download starts before the
+   * experience is known, so the player is there when the video is. Not when
+   * the copy this browser keeps says the first video is a plain file.
+   */
+  private warmPlayer(id: number): void {
+    try {
+      const viaHlsJs = wantsHlsJs()
+      // Where this environment's videos are served from, when it has one host for them.
+      const videoBase = ENVIRONMENT_URLS[Vio.config.environment]?.videoBase
+      if (videoBase) preconnect([{ href: videoBase, cors: viaHlsJs }])
+      if (!viaHlsJs) return
+      const first = readCachedExperience(experienceCacheKey(Vio.config.apiKey, id))?.experience.videos[0]?.media.playbackUrl
+      if (first && !isHlsUrl(first)) return
+      preconnect([{ href: HLS_JS_URL, cors: false }])
+      void loadHls()
+    } catch {
+      /* a head start, never an error */
+    }
+  }
+
+  /** Opens the connection to where the first video is served from, before the player asks for it. */
+  private warmVideoHost(experience: Experience): void {
+    try {
+      const src = experience.videos[0]?.media.playbackUrl
+      if (!src) return
+      const viaHlsJs = isHlsUrl(src) && wantsHlsJs()
+      // hls.js fetches with CORS; the browser's own player does not.
+      preconnect([{ href: src, cors: viaHlsJs }])
+      if (!viaHlsJs) return
+      void loadHls()
+      // The start of the stream is asked for now, not when hls.js has arrived — if the reel is where the reader is.
+      if (!this.noAutoplay && this.nearScreen()) void prefetchHlsStart(src)
+    } catch {
+      /* a head start, never an error */
+    }
+  }
+
+  /**
+   * The experience Vio put in this reel's slot (ADR-0042 point 4), or 0. It
+   * comes with the bootstrap; a failed bootstrap means «none» — the page's own
+   * `experience-id` still plays. Tolerates a `Vio` facade from an older bundle.
+   */
+  private async slotExperienceId(): Promise<number> {
+    try {
+      if (!Vio.bootstrapCache) await Vio.bootstrap()
+    } catch {
+      return 0
+    }
+    try {
+      const forSlot = (Vio as { experienceForSlot?: (slot?: string | null) => number | null }).experienceForSlot
+      return typeof forSlot === 'function' ? (forSlot.call(Vio, this.effectiveSlot) ?? 0) : 0
+    } catch {
+      return 0
+    }
+  }
+
+  /** The reader's visit for the video events (`ReelTracker`'s `visit`); undefined with an analytics that cannot tell. */
+  private visitId(): string | undefined {
+    try {
+      const analytics = Vio.analytics as { currentSessionId?: () => string | null }
+      return (typeof analytics.currentSessionId === 'function' ? analytics.currentSessionId() : null) ?? undefined
+    } catch {
+      return undefined
+    }
   }
 
   /**
@@ -389,6 +623,19 @@ export class VioReel extends LitElement {
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null
   /** Whether the reel itself is on the page's screen (pauses when scrolled away). */
   private visible = true
+  /** Says whether the reel is within a screen of the reader: only then is a video downloaded. */
+  private nearObserver: IntersectionObserver | null = null
+  /** An observer has reported (on screen or not): the fallback start is not needed. */
+  private observerSpoke = false
+  /** The reel was on screen the first time the page said anything about it: the reader's wait counts from its mount. */
+  private seenFromStart = true
+  private connectedAt = 0
+  /** When the reel first wanted each video on screen (performance clock), by position. */
+  private wantedAt = new Map<number, number>()
+  /** The videos that have shown a frame, by position. */
+  private framesShown = new Set<number>()
+  /** A `video_start` waiting for its first frame (see `trackVideo`). */
+  private heldStart: { video: ReelVideoRef; fields: ReelEventFields } | null = null
   private readonly onFeedScroll = () => {
     const index = this.indexFromScroll()
     if (index !== this.active) void this.activate(index)
@@ -428,6 +675,8 @@ export class VioReel extends LitElement {
         (entries) => {
           for (const e of entries) {
             this.visible = e.isIntersecting && e.intersectionRatio >= ACTIVE_RATIO
+            if (!this.observerSpoke && !this.visible) this.seenFromStart = false
+            this.observerSpoke = true
             if (this.visible) void this.activate(this.indexFromScroll())
             else this.pauseAll()
           }
@@ -435,19 +684,43 @@ export class VioReel extends LitElement {
         { threshold: [0, ACTIVE_RATIO] },
       )
       this.observer.observe(this)
+      // Within a screen of the reader: the video is wired, so it is ready when
+      // they get there. Further away nothing is downloaded — the article goes first.
+      try {
+        this.nearObserver = new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              this.observerSpoke = true
+              if (e.isIntersecting) void this.ensureAttached(this.indexFromScroll())?.catch(() => undefined)
+              else this.freeConnection()
+            }
+          },
+          { rootMargin: '100% 0px 100% 0px', threshold: 0 },
+        )
+        this.nearObserver.observe(this)
+      } catch {
+        /* a browser without rootMargin here: the reel still starts when it is on screen */
+      }
     }
     // Belt and braces: if no observer callback arrives (an environment without
     // one, or one that stays silent), the first video still starts.
     this.fallbackTimer = setTimeout(() => {
       this.fallbackTimer = null
-      if (!this.activatedOnce) void this.activate(this.indexFromScroll())
+      if (!this.activatedOnce && !this.observerSpoke) void this.activate(this.indexFromScroll())
     }, 400)
   }
 
   private teardownPlayback(): void {
+    this.releaseHeldStart()
     this.tracker?.flush()
     this.observer?.disconnect()
     this.observer = null
+    this.nearObserver?.disconnect()
+    this.nearObserver = null
+    this.observerSpoke = false
+    this.seenFromStart = true
+    this.wantedAt.clear()
+    this.framesShown.clear()
     this.feedEl?.removeEventListener('scroll', this.onFeedScroll)
     this.feedEl = null
     this.playbackFor = null
@@ -499,17 +772,21 @@ export class VioReel extends LitElement {
     const video = videos[index]!
     video.muted = this.muted
     if (!this.noAutoplay && this.visible && video.paused) {
+      // The reader's wait for this video starts here — for the first one of a
+      // reel that was on screen from the start, when the reel mounted.
+      if (!this.wantedAt.has(index)) this.wantedAt.set(index, index === 0 && this.seenFromStart && this.connectedAt ? this.connectedAt : nowMs())
       this.autoplayIntent = true
       this.tryPlay(video)
     }
     if (this.visible) this.trackVideoList(index)
   }
 
-  private ensureAttached(index: number): Promise<AttachedSource> {
+  private ensureAttached(index: number): Promise<AttachedSource> | undefined {
     const existing = this.attached.get(index)
     if (existing) return Promise.resolve(existing)
-    const video = this.videoEls[index]!
-    const src = this.doc!.videos[index]!.media.playbackUrl
+    const video = this.videoEls[index]
+    const src = this.doc?.videos[index]?.media.playbackUrl
+    if (!video || !src) return undefined
     const pending = attachSource(video, src)
     this.attached.set(index, pending)
     pending.then((s) => this.attached.get(index) === pending && this.attached.set(index, s)).catch(() => this.attached.delete(index))
@@ -543,6 +820,8 @@ export class VioReel extends LitElement {
     if (!video) return
     if (video.paused) {
       this.autoplayIntent = false
+      // A tap: the wait for the first frame counts from it.
+      if (!this.framesShown.has(this.active)) this.wantedAt.set(this.active, nowMs())
       this.tryPlay(video)
     } else {
       video.pause()
@@ -575,6 +854,21 @@ export class VioReel extends LitElement {
     if (index === this.active) this.playing = false
     const ref = this.videoRef(index)
     if (ref) this.tracker?.pause(ref)
+  }
+
+  /** Frames on screen: the reader's wait for this video is over. */
+  private onPlaying(index: number, ev: Event): void {
+    this.freeConnection()
+    if (this.framesShown.has(index)) return
+    this.framesShown.add(index)
+    const held = this.heldStart
+    if (!held || held.video.index !== index) return
+    const wanted = this.wantedAt.get(index)
+    const height = Number((ev.currentTarget as HTMLVideoElement | null)?.videoHeight) || 0
+    this.releaseHeldStart({
+      ...(wanted !== undefined ? { startupMs: Math.max(0, Math.round(nowMs() - wanted)) } : {}),
+      ...(height > 0 ? { height } : {}),
+    })
   }
 
   private toggleFullscreen(): void {
@@ -612,11 +906,37 @@ export class VioReel extends LitElement {
 
   // ── Products → the detail (and the cart, the analytics) ───────────────────
 
+  /** The tokens of the experience's look, for the elements the shell adds. */
+  private themeTokens(): Array<readonly [string, string]> {
+    return this.doc ? safeThemeEntries(this.doc.theme) : []
+  }
+
+  /**
+   * The product page, the cart and the checkout draw over the page, not inside
+   * the reel: a reel in fullscreen would cover them, so it leaves fullscreen
+   * first (the video keeps playing).
+   */
+  private async leaveFullscreen(): Promise<void> {
+    try {
+      if (typeof document !== 'undefined' && document.fullscreenElement === this) await document.exitFullscreen?.()
+    } catch {
+      /* not in fullscreen after all */
+    }
+  }
+
+  private async openCart(): Promise<void> {
+    await this.leaveFullscreen()
+    openCommerceCart(this.themeTokens())
+  }
+
   /** Same event a `<vio-product>` emits: `<vio-product-detail>` opens, the analytics listener records `select_item`. The video keeps playing. */
   private openProduct(video: ExperienceVideo, ref: ExperienceProduct): void {
     const doc = this.doc
     const product = this.products.get(ref.productId)
     if (!doc) return
+    // A page without its own product page, cart and checkout gets them now, before the event that opens the first.
+    if (!this.noShell && !this.quiet) ensureCommerceShell(this.themeTokens())
+    void this.leaveFullscreen()
     this.dispatchEvent(
       new CustomEvent('vio:product-click', {
         bubbles: true,
@@ -683,7 +1003,7 @@ export class VioReel extends LitElement {
 
   private observeForAnalytics(): void {
     const doc = this.doc
-    if (!doc || this.unobserveImpression || !this.isConnected) return
+    if (!doc || this.unobserveImpression || !this.isConnected || this.quiet) return
     try {
       this.unobserveImpression = Vio.analytics.observeImpression(this, { ...this.attribution(doc), ...this.experienceContext(doc) }, {
         key: `reel:${this.effectiveSlot || doc.id}`,
@@ -699,7 +1019,8 @@ export class VioReel extends LitElement {
   private trackVideoList(index: number): void {
     const doc = this.doc
     const video = doc?.videos[index]
-    if (!doc || !video || this.listTracked.has(video.id) || !video.products.length) return
+    // Not before the products are in: the list carries their names and prices.
+    if (!doc || !video || !this.productsReady || this.listTracked.has(video.id) || !video.products.length) return
     this.listTracked.add(video.id)
     this.trackSafe('view_item_list', {
       context: { ...this.attribution(doc), ...this.experienceContext(doc), videoId: video.id, videoIndex: index },
@@ -713,10 +1034,39 @@ export class VioReel extends LitElement {
     return { experienceId: doc.id, ...(doc.revision !== null ? { experienceRevision: doc.revision } : {}) }
   }
 
-  /** One `video_*` event of the experience on screen (./reel-tracker.ts). */
+  /**
+   * One `video_*` event of the experience on screen (./reel-tracker.ts).
+   *
+   * A `video_start` waits for the video's first frame, to say how long the
+   * reader waited for it (`startup_ms`, and the `height` it started in).
+   * Whatever comes first sends it — the frame, another event of the reel, a
+   * pause, the page hiding — so no start is lost and it stays the first event
+   * of its video.
+   */
   private trackVideo(name: ReelVideoEvent, video: ReelVideoRef, fields: ReelEventFields): void {
+    this.releaseHeldStart()
+    if (name === 'video_start' && !this.framesShown.has(video.index)) {
+      this.heldStart = { video, fields }
+      return
+    }
+    this.sendVideo(name, video, fields)
+  }
+
+  private releaseHeldStart(extras: StartExtras = {}): void {
+    const held = this.heldStart
+    if (!held) return
+    this.heldStart = null
+    this.sendVideo('video_start', held.video, held.fields, extras)
+  }
+
+  private sendVideo(name: ReelVideoEvent, video: ReelVideoRef, fields: ReelEventFields, extras: StartExtras = {}): void {
     const doc = this.doc
     if (!doc) return
+    const props = {
+      ...(fields.autoplay !== undefined ? { autoplay: fields.autoplay } : {}),
+      ...(extras.startupMs !== undefined ? { startup_ms: extras.startupMs } : {}),
+      ...(extras.height !== undefined ? { height: extras.height } : {}),
+    }
     this.trackSafe(name, {
       context: {
         ...this.attribution(doc),
@@ -726,11 +1076,17 @@ export class VioReel extends LitElement {
         ...(fields.videoPercent !== undefined ? { videoPercent: fields.videoPercent } : {}),
         ...(fields.watchSeconds !== undefined ? { watchSeconds: fields.watchSeconds } : {}),
       },
-      ...(fields.autoplay !== undefined ? { props: { autoplay: fields.autoplay } } : {}),
+      ...(Object.keys(props).length ? { props } : {}),
     })
   }
 
+  /** An editor's preview is not a reader: nothing of it is reported. */
+  private get quiet(): boolean {
+    return this.preview || this.doc?.preview === true
+  }
+
   private trackSafe(name: Parameters<typeof Vio.analytics.track>[0], opts: Parameters<typeof Vio.analytics.track>[1]): void {
+    if (this.quiet) return
     try {
       Vio.analytics.track(name, opts)
     } catch {
@@ -782,6 +1138,8 @@ export class VioReel extends LitElement {
           @timeupdate=${(ev: Event) => this.onTimeUpdate(i, ev)}
           @play=${() => this.onPlay(i)}
           @pause=${() => this.onPause(i)}
+          @playing=${(ev: Event) => this.onPlaying(i, ev)}
+          @loadeddata=${() => this.freeConnection()}
           aria-hidden=${isActive ? 'false' : 'true'}
         ></video>
         <div class="shade"></div>
@@ -796,6 +1154,12 @@ export class VioReel extends LitElement {
             </div>
           </div>
           <div class="controls">
+            ${this.cartCount > 0 && !this.noShell && !this.quiet
+              ? html`<button class="ctrl cart" @click=${() => void this.openCart()} aria-label=${`Handlekurv (${this.cartCount})`}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
+                  <span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>
+                </button>`
+              : nothing}
             <button class="ctrl" @click=${() => this.toggleMute()} aria-label=${this.muted ? 'Lyd på' : 'Lyd av'} aria-pressed=${!this.muted}>${this.muted ? '🔇' : '🔊'}</button>
             <button class="ctrl" @click=${() => this.toggleFullscreen()} aria-label=${this.fullscreen ? 'Avslutt fullskjerm' : 'Fullskjerm'}>${this.fullscreen ? '⤡' : '⤢'}</button>
           </div>
@@ -817,7 +1181,7 @@ export class VioReel extends LitElement {
     const current = isActive && this.cueProductId === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
     return html`
-      <button class="card ${current ? 'current' : ''}" data-product=${ref.productId} role="listitem" @click=${() => this.openProduct(video, ref)} aria-label=${p?.title ?? `Produkt ${ref.productId}`}>
+      <button class="card ${current ? 'current' : ''} ${!p && !this.productsReady ? 'loading' : ''}" data-product=${ref.productId} role="listitem" @click=${() => this.openProduct(video, ref)} aria-label=${p?.title ?? `Produkt ${ref.productId}`}>
         ${current ? html`<span class="cue">${this.cueLabel}</span>` : nothing}
         ${img
           ? html`<img loading="lazy" src=${sources?.src ?? img} alt="" style=${focal} />`

@@ -5,8 +5,10 @@
  * rules are tested without a browser. A host's own player (Replit) follows
  * the same rules (README «Shoppable reel»):
  *
- *   video_start     first play of the video in this page view (autoplay
- *                   counts; `autoplay` says which). Once per video.
+ *   video_start     first play of the video in this visit (autoplay
+ *                   counts; `autoplay` says which). Once per video and
+ *                   visit: a reader who leaves the tab open and comes back
+ *                   in a new session starts again (see `visit`).
  *   video_progress  25 / 50 / 75 % of its length reached, once per mark.
  *   video_complete  its end reached the first time — a jump from the last
  *                   tenth to the first one is the loop wrapping, and counts as
@@ -39,6 +41,14 @@ export type ReelEmit = (name: ReelVideoEvent, video: ReelVideoRef, fields: ReelE
 export interface ReelTrackerOptions {
   /** Report the watch time every this many seconds of play (default 30). */
   heartbeatSeconds?: number
+  /**
+   * The reader's visit right now (the analytics session id). Asked each time a
+   * video starts or resumes: when it is another one than last time, what was
+   * «once per video» (start, marks, end, sound on) is once again — otherwise
+   * the new session would carry watch time with no start. Without it (or
+   * while it answers nothing) the whole page view is one visit.
+   */
+  visit?: () => string | null | undefined
 }
 
 /** A jump of `currentTime` larger than this between two updates is a seek. */
@@ -62,16 +72,21 @@ export class ReelTracker {
   private readonly pending = new Map<string, { video: ReelVideoRef; seconds: number }>()
   private playing: Playing | null = null
   private readonly heartbeat: number
+  private readonly visitOf: (() => string | null | undefined) | undefined
+  /** The visit of the last play; undefined before the first one that had any. */
+  private visit: string | undefined
 
   constructor(
     private readonly emit: ReelEmit,
     options: ReelTrackerOptions = {},
   ) {
     this.heartbeat = options.heartbeatSeconds ?? 30
+    this.visitOf = options.visit
   }
 
   /** The video started (or resumed) playing. */
   play(video: ReelVideoRef, { autoplay = false }: { autoplay?: boolean } = {}): void {
+    this.enterVisit()
     if (this.playing && this.playing.video.id !== video.id) this.stop(this.playing.video)
     if (!this.playing || this.playing.video.id !== video.id) this.playing = { video, last: null }
     if (!this.started.has(video.id)) {
@@ -117,6 +132,24 @@ export class ReelTracker {
   flush(): void {
     if (this.playing) this.playing.last = null
     for (const id of [...this.pending.keys()]) this.report(id)
+  }
+
+  /** A new visit forgets what the previous one had already reported once. */
+  private enterVisit(): void {
+    let now: string | null | undefined
+    try {
+      now = this.visitOf?.()
+    } catch {
+      now = undefined
+    }
+    if (!now) return
+    if (this.visit !== undefined && now !== this.visit) {
+      this.started.clear()
+      this.marks.clear()
+      this.completed.clear()
+      this.unmuted.clear()
+    }
+    this.visit = now
   }
 
   private stop(video: ReelVideoRef): void {

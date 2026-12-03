@@ -1,0 +1,455 @@
+import { describe, expect, it } from 'vitest'
+import {
+  STUDIO_LIMITS,
+  THEME_TOKENS,
+  activeCueProductId,
+  byExperienceNewest,
+  cueTime,
+  draftErrors,
+  errorAt,
+  fromCatalogProduct,
+  fromExperience,
+  fromMedia,
+  furtherMedia,
+  isDefaultVideoTitle,
+  isHttpsUrl,
+  isThemeName,
+  isThemeValue,
+  localErrorPath,
+  mediaUsedElsewhere,
+  normalizeDraft,
+  priceLabel,
+  revisionMediaIds,
+  searchCatalog,
+  slugifyVideoId,
+  titleError,
+  titleFromFileName,
+} from './draft.js'
+import type { StudioDraft, StudioVideo } from './types.js'
+
+/**
+ * The studio's pure logic: the service's answers mapped to the editor's
+ * model, the draft normalised for a save, and the draft checked against the
+ * service's limits before it is sent.
+ */
+
+const raw = {
+  id: 1,
+  surfaceId: 13,
+  campaignId: 12,
+  sponsorId: 1338,
+  slotId: null,
+  slot: null,
+  title: 'Smoke vio-reel QA',
+  version: 5,
+  publishedRevision: 1,
+  publishedAt: '2026-11-05T12:07:32.176Z',
+  etag: 'W/"exp-1-r1"',
+  draft: {
+    schemaVersion: 1,
+    theme: { '--vio-color-accent': '#f0f' },
+    videos: [
+      {
+        id: 'influencer',
+        title: 'Look 1',
+        mediaId: 1,
+        products: [{ productId: 416052, imageOverrideUrl: null, focal: null }],
+        cues: [{ productId: 416052, at: 4.5 }],
+      },
+    ],
+  },
+  media: [
+    {
+      id: 1,
+      experienceId: 1,
+      provider: 'url',
+      status: 'ready',
+      playbackUrl: 'https://x/v.m3u8',
+      posterUrl: 'https://x/p.jpg',
+      durationSeconds: 12.5,
+      width: 1080,
+      height: 1920,
+      createdAt: '2026-11-05T11:30:00.000Z',
+    },
+  ],
+  revisions: [
+    { number: 1, publishedBy: 'management', publishedAt: '2026-11-05T12:07:32.176Z', videos: 1 },
+    { number: 2, publishedBy: 'dashboard', publishedAt: '2026-11-05T13:00:00.000Z', videos: 1 },
+  ],
+  createdAt: '2026-11-05T11:00:00.000Z',
+  updatedAt: '2026-11-05T12:07:32.176Z',
+}
+
+describe('fromExperience', () => {
+  it('maps what the editor uses: counters, published revision, version, draft and media as they are, newest revision first', () => {
+    expect(fromExperience(raw)).toEqual({
+      id: 1,
+      surfaceId: 13,
+      campaignId: 12,
+      sponsorId: 1338,
+      slotId: null,
+      slot: null,
+      title: 'Smoke vio-reel QA',
+      version: 5,
+      publishedRevision: 1,
+      publishedAt: '2026-11-05T12:07:32.176Z',
+      etag: 'W/"exp-1-r1"',
+      videoCount: 1,
+      mediaCount: 1,
+      draft: {
+        schemaVersion: 1,
+        theme: { '--vio-color-accent': '#f0f' },
+        videos: [
+          {
+            id: 'influencer',
+            title: 'Look 1',
+            mediaId: 1,
+            products: [{ productId: 416052, imageOverrideUrl: null, focal: null }],
+            cues: [{ productId: 416052, at: 4.5 }],
+          },
+        ],
+      },
+      media: [
+        {
+          id: 1,
+          provider: 'url',
+          status: 'ready',
+          playbackUrl: 'https://x/v.m3u8',
+          dashUrl: null,
+          posterUrl: 'https://x/p.jpg',
+          durationSeconds: 12.5,
+          width: 1080,
+          height: 1920,
+          errorText: null,
+          createdAt: '2026-11-05T11:30:00.000Z',
+        },
+      ],
+      revisions: [
+        { number: 2, publishedBy: 'dashboard', publishedAt: '2026-11-05T13:00:00.000Z', videos: 1, document: null },
+        { number: 1, publishedBy: 'management', publishedAt: '2026-11-05T12:07:32.176Z', videos: 1, document: null },
+      ],
+      createdAt: '2026-11-05T11:00:00.000Z',
+      updatedAt: '2026-11-05T12:07:32.176Z',
+    })
+  })
+
+  it('a list entry has no media and no revisions (null = the answer did not bring them); a new draft has no published revision', () => {
+    const { media: _media, revisions: _revisions, ...listed } = raw
+    const fromList = fromExperience(listed)!
+    expect(fromList.mediaCount).toBe(0)
+    expect(fromList.media).toEqual([])
+    expect(fromList.revisions).toBeNull()
+    expect(fromList.videoCount).toBe(1)
+    const fresh = fromExperience({ id: 2, campaignId: 12, title: 'New', version: 1, publishedRevision: null, draft: { videos: [] } })
+    expect(fresh).toMatchObject({
+      publishedRevision: null,
+      publishedAt: null,
+      videoCount: 0,
+      mediaCount: 0,
+      etag: null,
+      draft: { schemaVersion: 1, theme: {}, videos: [] },
+    })
+    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, videos: [] })
+    expect(fromExperience(null)).toBeNull()
+    expect(fromExperience('nope')).toBeNull()
+  })
+
+  it('keeps the slot the service names, and a video the service stored without a title gets an empty one', () => {
+    const exp = fromExperience({ ...raw, slotId: 77, slot: { id: 77, name: 'article-196-reel-1', platform: 'web' } })!
+    expect(exp.slotId).toBe(77)
+    expect(exp.slot).toEqual({ id: 77, name: 'article-196-reel-1' })
+    expect(fromExperience({ id: 1, draft: { videos: [{ id: 'a', title: null, mediaId: null }] } })!.draft.videos[0]).toEqual({
+      id: 'a',
+      title: '',
+      mediaId: null,
+      products: [],
+      cues: [],
+    })
+  })
+
+  it('a video without products or cues gets empty lists, and a focal point that is not two numbers is dropped', () => {
+    const exp = fromExperience({ id: 1, draft: { videos: [{ id: 'a', products: [{ productId: 1, focal: { x: 'no' } }] }] } })!
+    expect(exp.draft.videos[0]).toEqual({ id: 'a', title: '', mediaId: null, products: [{ productId: 1, imageOverrideUrl: null, focal: null }], cues: [] })
+  })
+
+  it('a stable order: newest first, the same date by id', () => {
+    const list = [
+      { id: 1, createdAt: '2026-11-01T00:00:00Z' },
+      { id: 3, createdAt: '2026-11-05T00:00:00Z' },
+      { id: 2, createdAt: '2026-11-05T00:00:00Z' },
+      { id: 4, createdAt: null },
+    ]
+    expect([...list].sort(byExperienceNewest).map((x) => x.id)).toEqual([3, 2, 1, 4])
+  })
+
+  it('fromMedia: provider url and pending by default', () => {
+    expect(fromMedia({ id: 9 })).toMatchObject({ id: 9, provider: 'url', status: 'pending', playbackUrl: null, errorText: null })
+    expect(fromMedia({ id: 9, status: 'weird' })!.status).toBe('pending')
+    expect(fromMedia(null)).toBeNull()
+  })
+
+  it('furtherMedia: of two readings of a media, the one further along wins', () => {
+    const pending = fromMedia({ id: 9, status: 'pending' })!
+    const ready = fromMedia({ id: 9, status: 'ready', playbackUrl: 'https://x/v.m3u8' })!
+    expect(furtherMedia(pending, ready)).toBe(ready)
+    expect(furtherMedia(ready, pending)).toBe(ready)
+    expect(furtherMedia(null, pending)).toBe(pending)
+    expect(furtherMedia(undefined, null)).toBeNull()
+  })
+})
+
+describe('the catalogue', () => {
+  const products = [
+    { id: 416052, name: 'Careless tights', sku: 'CT-1', imageUrl: 'https://x/t.jpg', price: 299, currency: 'NOK' },
+    { id: 416053, name: 'Careless top Été', sku: null, imageUrl: null, price: null, currency: 'NOK' },
+  ].map((p) => fromCatalogProduct(p)!)
+
+  it('fromCatalogProduct keeps what the picker shows and drops what has no id', () => {
+    expect(products[0]).toEqual({ id: 416052, name: 'Careless tights', sku: 'CT-1', imageUrl: 'https://x/t.jpg', price: 299, currency: 'NOK' })
+    expect(fromCatalogProduct({ id: 7 })).toEqual({ id: 7, name: '#7', sku: null, imageUrl: null, price: null, currency: '' })
+    expect(fromCatalogProduct({ name: 'no id' })).toBeNull()
+    expect(fromCatalogProduct(null)).toBeNull()
+  })
+
+  it('searchCatalog: every word, in the name, the sku or the id, without accents or case', () => {
+    expect(searchCatalog(products, '').map((p) => p.id)).toEqual([416052, 416053])
+    expect(searchCatalog(products, 'TIGHTS').map((p) => p.id)).toEqual([416052])
+    expect(searchCatalog(products, 'ct-1').map((p) => p.id)).toEqual([416052])
+    expect(searchCatalog(products, 'ete').map((p) => p.id)).toEqual([416053])
+    expect(searchCatalog(products, 'careless top').map((p) => p.id)).toEqual([416053])
+    expect(searchCatalog(products, '416053').map((p) => p.id)).toEqual([416053])
+    expect(searchCatalog(products, 'shoes')).toEqual([])
+  })
+
+  it('priceLabel writes the price as the language does, and nothing without a price', () => {
+    expect(priceLabel(299, 'NOK', 'en-GB')).toMatch(/299/)
+    expect(priceLabel(null, 'NOK')).toBeNull()
+    expect(priceLabel(10, 'not-a-currency')).toBe('10 not-a-currency')
+    expect(priceLabel(10, '')).toBe('10')
+  })
+})
+
+describe('the draft: normalise and check', () => {
+  const video = (over: Partial<StudioVideo> = {}): StudioVideo => ({
+    id: 'look-1',
+    title: 'Look 1',
+    mediaId: 3,
+    products: [{ productId: 416052, imageOverrideUrl: null, focal: null }],
+    cues: [],
+    ...over,
+  })
+  const paths = (draft: Partial<StudioDraft>) => draftErrors(draft).map((e) => e.path)
+
+  it('normalizeDraft: schemaVersion 1, numbers as numbers, cues by time, the focal point clamped, no empty theme values', () => {
+    const out = normalizeDraft({
+      theme: { '--vio-color-accent': ' #f0f ', '--vio-radius-lg': '' },
+      videos: [
+        {
+          id: ' look-1 ',
+          title: ' Look 1 ',
+          mediaId: '3' as unknown as number,
+          products: [
+            { productId: '416052' as unknown as number, imageOverrideUrl: ' ', focal: { x: 1.4, y: -0.2 } },
+            { productId: 7, imageOverrideUrl: 'https://x/a.jpg', focal: null },
+          ],
+          cues: [
+            { productId: '7' as unknown as number, at: '9' as unknown as number },
+            { productId: 416052, at: 4.5 },
+            { productId: 7, at: -3 },
+          ],
+        },
+      ],
+    })
+    expect(out).toEqual({
+      schemaVersion: 1,
+      theme: { '--vio-color-accent': '#f0f' },
+      videos: [
+        {
+          id: 'look-1',
+          title: 'Look 1',
+          mediaId: 3,
+          products: [
+            { productId: 416052, imageOverrideUrl: null, focal: { x: 1, y: 0 } },
+            { productId: 7, imageOverrideUrl: 'https://x/a.jpg', focal: null },
+          ],
+          cues: [
+            { productId: 7, at: 0 },
+            { productId: 416052, at: 4.5 },
+            { productId: 7, at: 9 },
+          ],
+        },
+      ],
+    })
+    expect(normalizeDraft({ videos: [video({ mediaId: '' as unknown as number })] }).videos[0]!.mediaId).toBeNull()
+    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, videos: [] })
+  })
+
+  it('a valid draft has no errors (an empty one too)', () => {
+    expect(draftErrors({ theme: {}, videos: [] })).toEqual([])
+    expect(draftErrors({ theme: { '--vio-color-accent': '#f0f' }, videos: [video({ cues: [{ productId: 416052, at: 0 }] })] })).toEqual([])
+    expect(draftErrors(null)).toEqual([])
+  })
+
+  it('video ids follow the service pattern and are unique', () => {
+    const bad = (id: string) => paths({ videos: [video({ id })] })
+    expect(bad('')).toEqual(['videos[0].id'])
+    expect(bad('Look 1')).toEqual(['videos[0].id'])
+    expect(bad('-x')).toEqual(['videos[0].id'])
+    expect(bad('a'.repeat(65))).toEqual(['videos[0].id'])
+    expect(bad('look_1-b')).toEqual([])
+    expect(draftErrors({ videos: [video(), video()] })).toEqual([
+      { path: 'videos[1].id', code: 'video_id_duplicate', message: 'Another video already uses the id "look-1".', id: 'look-1' },
+    ])
+  })
+
+  it('the limits (30 videos, 12 products, 60 cues), cue times, cues of a product of the video, https images, focal 0..1', () => {
+    const many = <T>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i))
+    expect(paths({ videos: many(31, (i) => video({ id: `v${i}` })) })).toContain('videos')
+    expect(paths({ videos: many(30, (i) => video({ id: `v${i}` })) })).not.toContain('videos')
+    const products = many(13, (i) => ({ productId: i + 1, imageOverrideUrl: null, focal: null }))
+    expect(paths({ videos: [video({ products })] })).toEqual(['videos[0].products'])
+    expect(paths({ videos: [video({ cues: many(61, () => ({ productId: 416052, at: 1 })) })] })).toEqual(['videos[0].cues'])
+    expect(paths({ videos: [video({ cues: [{ productId: 416052, at: -1 }] })] })).toEqual(['videos[0].cues[0].at'])
+    expect(paths({ videos: [video({ cues: [{ productId: 416052, at: 86_401 }] })] })).toEqual(['videos[0].cues[0].at'])
+    expect(paths({ videos: [video({ cues: [{ productId: 999, at: 1 }] })] })).toEqual(['videos[0].cues[0].productId'])
+    expect(paths({ videos: [video({ products: [{ productId: 1, imageOverrideUrl: 'http://x/a.jpg', focal: null }] })] })).toEqual([
+      'videos[0].products[0].imageOverrideUrl',
+    ])
+    expect(paths({ videos: [video({ products: [{ productId: 1, imageOverrideUrl: null, focal: { x: 2, y: 0 } }] })] })).toEqual([
+      'videos[0].products[0].focal',
+    ])
+    expect(
+      paths({
+        videos: [
+          video({
+            products: [
+              { productId: 1, imageOverrideUrl: null, focal: null },
+              { productId: 1, imageOverrideUrl: null, focal: null },
+            ],
+          }),
+        ],
+      }),
+    ).toEqual(['videos[0].products[1].productId'])
+    expect(paths({ videos: [video({ products: [{ productId: 0, imageOverrideUrl: null, focal: null }] })] })).toEqual(['videos[0].products[0].productId'])
+    expect(paths({ videos: [video({ title: 'x'.repeat(121) })] })).toEqual(['videos[0].title'])
+    expect(STUDIO_LIMITS).toMatchObject({ videos: 30, products: 12, cues: 60, title: 120 })
+  })
+
+  it('theme tokens are --vio-* names, with values that cannot load anything or leave their declaration', () => {
+    expect(draftErrors({ videos: [], theme: { '--color': 'red' } })).toEqual([
+      { path: 'theme.--color', code: 'theme_name', message: 'Theme tokens start with "--vio-".' },
+    ])
+    expect(paths({ videos: [], theme: { '--vio-color-accent': 'url(x)' } })).toEqual(['theme.--vio-color-accent'])
+    expect(paths({ videos: [], theme: { '--vio-radius-lg': '12px; }' } })).toEqual(['theme.--vio-radius-lg'])
+    expect(paths({ videos: [], theme: { '--vio-font-serif': 'x'.repeat(65) } })).toEqual(['theme.--vio-font-serif'])
+    const tooMany = Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`--vio-t${i}`, '1px']))
+    expect(paths({ videos: [], theme: tooMany })).toEqual(['theme'])
+    expect(isThemeName('--vio-reel-height')).toBe(true)
+    expect(isThemeName('--vioreel')).toBe(false)
+    expect(isThemeName('--vio-UPPER')).toBe(false)
+    expect(isThemeValue('Georgia, serif')).toBe(true)
+    expect(isThemeValue('a{b}')).toBe(false)
+    expect(isThemeValue('expression(alert(1))')).toBe(false)
+    expect(isThemeValue('<b>')).toBe(false)
+    expect(THEME_TOKENS.map((t) => t.name)).toEqual(['--vio-color-accent', '--vio-radius-lg', '--vio-reel-height', '--vio-reel-card-width', '--vio-font-serif'])
+  })
+
+  it('the experience title: required, at most 120 characters', () => {
+    expect(titleError('Winter looks')).toBeNull()
+    expect(titleError('   ')).toBe('title_required')
+    expect(titleError('x'.repeat(121))).toBe('title_long')
+  })
+
+  it('slugifyVideoId: from the title, in the service pattern, unique', () => {
+    expect(slugifyVideoId('Look 1 — Été!')).toBe('look-1-ete')
+    expect(slugifyVideoId('   ')).toBe('video')
+    expect(slugifyVideoId('---')).toBe('video')
+    expect(slugifyVideoId('Look 1', ['look-1'])).toBe('look-1-2')
+    expect(slugifyVideoId('Look 1', ['look-1', 'look-1-2'])).toBe('look-1-3')
+    expect(slugifyVideoId('x'.repeat(80)).length).toBe(64)
+    expect(slugifyVideoId('x'.repeat(80), ['x'.repeat(64)]).length).toBeLessThanOrEqual(64)
+  })
+
+  it('the title of an upload: the file name made readable, only over a default title', () => {
+    expect(titleFromFileName('look_otono-final.mp4')).toBe('look otono final')
+    expect(titleFromFileName('clip.final.MOV')).toBe('clip final')
+    expect(titleFromFileName('')).toBe('')
+    expect(isDefaultVideoTitle('Video 3')).toBe(true)
+    expect(isDefaultVideoTitle('  ')).toBe(true)
+    expect(isDefaultVideoTitle('Look 1')).toBe(false)
+  })
+
+  it('isHttpsUrl: https only, a real URL, no spaces', () => {
+    expect(isHttpsUrl('https://cdn.example.com/a.mp4')).toBe(true)
+    expect(isHttpsUrl(' https://cdn.example.com/a.mp4 ')).toBe(true)
+    expect(isHttpsUrl('http://cdn.example.com/a.mp4')).toBe(false)
+    expect(isHttpsUrl('https://')).toBe(false)
+    expect(isHttpsUrl('https://a b')).toBe(false)
+    expect(isHttpsUrl('')).toBe(false)
+  })
+})
+
+describe('what the service refuses, at the field it is about', () => {
+  it('localErrorPath drops the service prefix', () => {
+    expect(localErrorPath('draft.videos[0].id')).toBe('videos[0].id')
+    expect(localErrorPath('draft.theme.--vio-x')).toBe('theme.--vio-x')
+    expect(localErrorPath('draft')).toBe('')
+    expect(localErrorPath('videos[1].cues')).toBe('videos[1].cues')
+    expect(localErrorPath(undefined)).toBeNull()
+  })
+
+  it('errorAt: the field itself or a part of it, never an entry of a list for the list', () => {
+    expect(errorAt('videos[0].id', 'videos[0].id')).toBe(true)
+    expect(errorAt('videos[0].products[1].focal.x', 'videos[0].products[1].focal')).toBe(true)
+    expect(errorAt('videos[0].products[1].focal.x', 'videos[0].products')).toBe(false)
+    expect(errorAt('videos[10].id', 'videos[1].id')).toBe(false)
+  })
+})
+
+describe('helpers of the view', () => {
+  it('cueTime: m:ss with tenths when there are', () => {
+    expect(cueTime(0)).toBe('0:00')
+    expect(cueTime(4.5)).toBe('0:04.5')
+    expect(cueTime(65)).toBe('1:05')
+    expect(cueTime(-3)).toBe('0:00')
+    expect(cueTime('x')).toBe('0:00')
+    // A tenth that rounds up carries into the seconds (and the minutes).
+    expect(cueTime(4.96)).toBe('0:05')
+    expect(cueTime(59.97)).toBe('1:00')
+  })
+
+  it('activeCueProductId: the product of the last cue at or before the current time', () => {
+    const cues = [
+      { productId: 2, at: 10 },
+      { productId: 1, at: 2 },
+    ]
+    expect(activeCueProductId(cues, 0)).toBeNull()
+    expect(activeCueProductId(cues, 2)).toBe(1)
+    expect(activeCueProductId(cues, 9.9)).toBe(1)
+    expect(activeCueProductId(cues, 10)).toBe(2)
+    expect(activeCueProductId([], 5)).toBeNull()
+    expect(activeCueProductId(null, 5)).toBeNull()
+  })
+
+  it('mediaUsedElsewhere: another video of the draft uses the same file', () => {
+    const a = { mediaId: 1 }
+    const b = { mediaId: 2 }
+    const c = { mediaId: '1' as unknown as number }
+    const videos = [a, b, c]
+    expect(mediaUsedElsewhere(videos, 1, a)).toBe(true)
+    expect(mediaUsedElsewhere(videos, 2, b)).toBe(false)
+    expect(mediaUsedElsewhere(videos, 9, a)).toBe(false)
+    expect(mediaUsedElsewhere(null, 1)).toBe(false)
+  })
+
+  it('revisionMediaIds: the files the published revisions play', () => {
+    const revisions = [
+      { document: { videos: [{ id: 'a', media: { mediaId: 1 } }, { id: 'b', media: { mediaId: 2 } }] } },
+      { document: { videos: [{ id: 'a', media: { mediaId: 2 } }, { id: 'c', media: {} }, 'junk'] } },
+      // A summary, as the full read of the experience brings them: no document.
+      { document: null },
+    ]
+    expect([...revisionMediaIds(revisions)].sort()).toEqual([1, 2])
+    expect(revisionMediaIds(null).size).toBe(0)
+  })
+})

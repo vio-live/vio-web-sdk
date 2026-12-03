@@ -796,7 +796,19 @@ CMS, published in revisions. The page only names it
 
 ```html
 <vio-reel experience-id="7"></vio-reel>
+<!-- or only its place: Vio decides what plays there -->
+<vio-reel vio-slot="article-192-reel"></vio-reel>
 ```
+
+**That one tag is the whole integration.** The reel brings the player, the
+product cards, the product page, the cart (with its own cart button) and the
+checkout; the page places and wires nothing else.
+
+**The slot decides.** When an experience has been put in the reel's slot from
+the Vio dashboard (the bootstrap's `slots[].experienceId`), that one plays —
+with or without an `experience-id` — so what an article shows can change
+without touching the page. A reel with only a slot shows nothing while the
+slot is empty.
 
 What it does: vertical feed with snap and the neighbour visible during the
 swipe, loop, muted autoplay (tap for sound), only the next video preloaded,
@@ -808,11 +820,41 @@ same detail as a `<vio-product>` (plus `experienceId`, `videoId`, `revision`),
 so `<vio-product-detail>` opens, the cart and the checkout are the usual ones —
 and the video keeps playing.
 
+**The purchase comes with it.** A page with no `<vio-product-detail>`,
+`<vio-cart>` or `<vio-checkout>` of its own gets them from the reel at the
+first need (a product card, the cart button): added to `document.body`, marked
+`data-vio-shell`, with the experience's `theme` tokens. The reel opens the
+checkout it added when the cart or the product page ask for it
+(`vio:checkout-open`), as a host would. Once the cart has something, the reel
+shows a cart button beside mute and fullscreen. What the page already has is
+the page's: its own elements are used as they are and never doubled (also when
+they live inside the host's own component). A reel in fullscreen leaves it
+before opening anything that draws over the page. `no-shell` leaves all of it
+— the three elements and the cart button — to the page.
+
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
-`reel`); `currency` (NOK); `no-autoplay`; `cue-label`. The `experience`
-**property** takes the API's JSON directly (an editor's preview) and skips the
-fetch.
+`reel`); `currency` (NOK); `no-autoplay`; `cue-label`; `no-shell`; `preview`
+(an editor's preview: no slot is declared and nothing is reported). The
+`experience` **property** takes the API's JSON directly (an editor's preview)
+and skips the fetch.
+
+**The video goes first.** Measured on a 4G phone profile (1.6 Mbps, 150 ms,
+slow CPU), first visit, the first frame went from 5.0 s to 3.7 s (0.6 s on a
+repeat visit), with the poster on screen at 1.9 s:
+
+- the reel is drawn as soon as the experience is known; the products fill
+  their cards when they arrive, and a page's own `experience-id` does not wait
+  for the bootstrap (if the slot turns out to hold another experience, that
+  one takes its place);
+- until the first frame, what the page only needs later waits: the surface's
+  snapshot and the code of the detail, the cart and the checkout (5 s at
+  most; the bootstrap and the products come from the API meanwhile);
+- the first pieces of the stream are asked for at once, not one after the
+  other;
+- a reel more than a screen away from the reader downloads no video until
+  they get near;
+- `video_start` says how long each reader waited (`props.startup_ms`).
 
 Rules it keeps, so a page published once never needs republishing:
 
@@ -831,10 +873,16 @@ Rules it keeps, so a page published once never needs republishing:
   nothing else runs. Reel-only knobs: `--vio-reel-height` (default
   `min(85vh, 100vw·16/9)`), `--vio-reel-radius`, `--vio-reel-video-fit`
   (`cover`), `--vio-reel-card-width` (`232px`).
-- **Video.** Cloudflare Stream serves HLS: Safari plays it natively; elsewhere
+- **Video.** Cloudflare Stream serves HLS in five qualities. Apple's browsers
+  (Safari, everything on iOS) play it with their own player; everywhere else
   `hls.js` (pinned, `HLS_JS_URL`) is loaded once from the CDN, **only when a
-  reel is on the page** — the bundle does not grow without one. A plain file
-  (`url` media) goes straight into `<video src>`.
+  reel is on the page** — the bundle does not grow without one. Also in
+  Chrome, which says it plays HLS by itself: its player asked for every piece
+  in a row and stayed on the lowest quality. The first segment is the lightest
+  one on a slow or unknown connection and a middle quality on a fast one; from
+  there the measured speed decides, never above what the player draws. A plain
+  file (`url` media) goes straight into `<video src>` — one quality, so it
+  stalls on a slow connection: upload the video instead.
 - **Analytics.** `component_impression` (products shown as `commerce.items`),
   `view_item_list` per video when it becomes the one on screen, and the usual
   `select_item`, `add_to_cart`… from the detail. All of them carry
@@ -853,11 +901,15 @@ the dashboard reads both alike:
 
 | Event | When | Once per |
 |---|---|---|
-| `video_start` | first play of the video (`props.autoplay`: true when it started by itself, false after a tap) | page view × video |
-| `video_progress` | 25 / 50 / 75 % of its length reached (`context.videoPercent`) | page view × video × mark |
-| `video_complete` | its end reached the first time (a loop wrapping from the last tenth to the first counts); `videoPercent: 100` | page view × video |
+| `video_start` | first play of the video (`props.autoplay`: true when it started by itself, false after a tap). From `<vio-reel>` also `props.startup_ms` — how long the reader waited for the first frame, from the moment the reel wanted that video on screen — and `props.height`, the quality it started in; the event is sent with the first frame (or, if none came, before anything else of that video) | visit × video |
+| `video_progress` | 25 / 50 / 75 % of its length reached (`context.videoPercent`) | visit × video × mark |
+| `video_complete` | its end reached the first time (a loop wrapping from the last tenth to the first counts); `videoPercent: 100` | visit × video |
 | `video_watch` | seconds actually played since the last report (`context.watchSeconds`): the advance of `currentTime`, a jump of more than 2.5 s is a seek and does not count. Sent on pause, when another video takes over, when the reel leaves the screen, when the page hides (before the analytics beacon) and every 30 s of play | — |
-| `video_unmute` | the reader turned the sound on | page view × video |
+| `video_unmute` | the reader turned the sound on | visit × video |
+
+A visit is the analytics session (`Vio.analytics.currentSessionId()`): a
+reader who leaves the tab open and comes back in a new session starts again,
+so no session carries watch time without a start.
 
 Every one carries the experience (`experienceId`, `experienceRevision`), the
 video (`videoId`, its 0-based `videoIndex`) and the attribution the reel's
@@ -878,6 +930,144 @@ A product card of a host's player that emits `vio:product-click` with
 on its `select_item`, as `<vio-reel>`'s cards do.
 
 React: `import { VioReel } from '@vio-live/web-sdk/react'`.
+
+## Studio — the editor of Vio reel experiences
+
+The **editor** of the experiences `<vio-reel>` plays, as web components, in its
+own entry: `@vio-live/web-sdk/studio`. There is ONE editor: Vio's dashboard and
+a publisher's CMS mount the same elements. A publisher only connects it — no
+editing code of its own.
+
+What an editor does with it: the title; the videos in order (upload a file —
+it goes straight to the video provider, with progress — or paste an https
+URL; rename, reorder, remove); per video, the products from the sponsor's
+catalogue (search by name or SKU, up to 12, reorder, an optional replacement
+image with a focal point) and the cues («this product is on screen from second
+N», added at the player's current time, up to 60); a few theme tokens; save
+the draft (the button or Ctrl/⌘ S); preview it in the real `<vio-reel>`;
+publish; restore an earlier revision; delete.
+
+### The three steps for a publisher
+
+**1. Your server asks Vio for an editor session.** It holds the surface's
+**management key** (Vio dashboard → the surface). That key can change and
+delete every experience of the surface, so it never reaches a browser; what
+the browser gets is a short-lived session (one hour by default, 1 min – 8 h),
+optionally scoped to one campaign, that dies at once when the key is rotated.
+
+```ts
+// Node 18+, behind your CMS login. SERVER ONLY — never import this from page code.
+import { createEditorSession } from '@vio-live/web-sdk/studio/server'
+
+app.post('/cms/vio-session', requireEditor, async (_req, res) => {
+  const session = await createEditorSession({
+    managementKey: process.env.VIO_MANAGEMENT_KEY!,
+    environment: 'production', // or apiBase: 'https://…'
+    campaignId: 12,            // optional: only this campaign
+    // ttlSeconds: 3600,
+  })
+  res.set('Cache-Control', 'no-store').json({ token: session.token, expiresAt: session.expiresAt })
+})
+```
+
+**2. Your page hands that session to a transport.** Give it a function, not a
+token: when the session runs out mid-edit the transport asks again by itself
+and repeats the request, once.
+
+```ts
+import { createSessionTransport } from '@vio-live/web-sdk/studio' // also registers the elements
+
+const transport = createSessionTransport({
+  session: () => fetch('/cms/vio-session', { method: 'POST' }).then((r) => r.json()), // { token } or a string
+  // apiBase / environment: default to the ones of Vio.init() on this page
+})
+```
+
+**3. Mount the element.**
+
+```html
+<vio-reel-studio campaign-id="12" lang="nb"></vio-reel-studio>
+<script type="module">
+  document.querySelector('vio-reel-studio').transport = transport
+</script>
+```
+
+`<vio-reel-studio>` lists the campaign's experiences (title, draft or
+published, how many videos), creates one (a title, and the editor opens) and
+shows the editor in place, with Back. To edit ONE experience on a page of your
+own, mount `<vio-reel-editor experience-id="7">` with the same `transport`.
+
+| | `<vio-reel-studio>` | `<vio-reel-editor>` |
+|---|---|---|
+| `transport` (property, required) | ✓ | ✓ |
+| `campaign-id` | the campaign listed and created in | — |
+| `experience-id` | the experience that is open (0 = the list) | the experience to edit |
+| `slots` (property) | handed to the editor | `[{ id, name, displayName }]`: shows a **Placement** selector that sets the experience's slot. Absent: no placement at all |
+| `lang` | `en` (default) or `nb` | same |
+| `no-close` | — | hides Back |
+
+The **preview** is the real `<vio-reel>` with the draft the service resolved,
+so it needs the SDK on the page: `Vio.init({ apiKey })` with the surface's
+**public** key (the studio loads `@vio-live/web-sdk/ui` by itself the first
+time a preview opens, if the page has not). Without `Vio.init()` the preview
+says so; everything else works. The preview's reel declares itself as the slot
+`vio-studio-preview`, and — as any reel — reports analytics if the page
+started them: do not call `Vio.analytics.start()` on an editing page.
+
+### Events
+
+Bubbling and composed, on both elements:
+
+| Event | When | `detail` |
+|---|---|---|
+| `vio-studio-saved` | the draft was saved | `{ experienceId, version, experience }` |
+| `vio-studio-published` | readers get another revision: a publish, or an earlier one restored | `{ experienceId, revision, restored, experience }` |
+| `vio-studio-deleted` | the experience was deleted | `{ experienceId }` |
+| `vio-studio-close` | the editor asked to leave: Back (unsaved changes already confirmed) or after deleting | `{ experienceId, reason: 'back' \| 'deleted' }` |
+| `vio-studio-error` | the service or the network refused something | `{ action, experienceId, error: { status, code, message, details } }` — `action`: `load`, `save`, `publish`, `rollback`, `delete`, `media`, `catalog`, `preview`, `list`, `create` |
+
+### What it guarantees
+
+- **Nothing is saved by itself**, and Preview / Publish act on the *saved*
+  draft (they wait for a save).
+- **Two editors never overwrite each other silently.** Every write carries the
+  version that was read; when someone else saved first (`409
+  EXPERIENCE_STALE`) the editor says so and offers to reload. Writing over the
+  other version only happens when the editor explicitly chooses to.
+- **Problems are shown at the field**: the draft is checked against the
+  service's limits before it is sent, and what the service still refuses is
+  shown where it applies.
+- **A video file readers are watching is never deleted**: removing a video
+  "and its file" only deletes the file when no published revision plays it
+  (the service refuses it too: `409 MEDIA_IN_USE`).
+- **Every video is streaming.** An uploaded file goes straight from the
+  browser to the video provider; a file given by its address («Paste URL») is
+  copied there by Vio. Both come back in five qualities that adapt to each
+  reader's connection. Only an HLS manifest (`.m3u8`, streaming already) is
+  used as it is. Where the service has no streaming, a pasted file stays at
+  its address and the editor says it plays in one quality.
+
+### Language and look
+
+`lang="nb"` gives Norwegian Bokmål; anything else, English. The look is
+neutral and follows the page's `--vio-*` tokens when there are any
+(`applyVioTheme`), from ~360 px of width (it answers to the element's width,
+not the window's). Studio-only knobs: `--vio-studio-accent` (primary buttons),
+`--vio-studio-danger`, `--vio-studio-ok`, `--vio-studio-z` (stacking level of
+its dialogs and preview, default `10000`).
+
+### Another door: your own transport
+
+The elements talk through a `StudioTransport` — one method,
+`request({ method, path, query?, body?, ifMatch? })`, with `path` relative to
+the experiences root. `createSessionTransport` is the one for a publisher's
+CMS; Vio's dashboard writes its own over its bearer-token fetch
+(`createFetchTransport({ root, headers })` does it in three lines). The same
+operations are available from code as `new StudioClient(transport)`, and a
+failure is a `StudioError` with `status`, `code` and `details`.
+
+Dev demo: `npm run dev` → `/studio.html` (`examples/studio.ts` says how to get
+a session for it).
 
 ## Sponsor identity — name and logo
 
@@ -1616,6 +1806,8 @@ import { Vio, formatPrice, type Product } from '@vio-live/web-sdk/core'
 | `@vio-live/web-sdk/core` | same as above, explicit | no |
 | `@vio-live/web-sdk/ui` | registers the web components (+ injects design tokens) | yes |
 | `@vio-live/web-sdk/react` | typed React wrappers | yes |
+| `@vio-live/web-sdk/studio` | the editor of Vio reel experiences: `<vio-reel-studio>`, `<vio-reel-editor>`, `createSessionTransport`, `StudioClient` — see [Studio](#studio--the-editor-of-vio-reel-experiences). Not part of what a reader's page loads | only the studio's two |
+| `@vio-live/web-sdk/studio/server` | `createEditorSession()` — **server only** (it sends the management key) | no |
 
 > **Registration is explicit.** The root/`core` entries are headless so they tree-shake cleanly. Render the components by importing `/ui` (side-effect) or `/react`. `registerVioElements()` is also exported from `/ui` if you'd rather register manually.
 

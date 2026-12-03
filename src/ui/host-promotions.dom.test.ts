@@ -117,6 +117,26 @@ describe('a host\'s own card', () => {
     expect(text(card.querySelector('[data-vio-price]'))).toBe('1 199 kr')
   })
 
+  it('the CDN snapshot still loading at the first pass: the badge now, the prices when it settles', async () => {
+    block({ promotions: [PARTY25] })
+    const products = vi.spyOn(Vio, 'channelProducts').mockReturnValue([])
+    let arrive!: () => void
+    const loading = new Promise<void>((resolve) => (arrive = resolve))
+    const facadeWait = Vio as unknown as { whenSnapshotSettles: () => Promise<void> | null }
+    vi.spyOn(facadeWait, 'whenSnapshotSettles').mockReturnValueOnce(loading).mockReturnValue(null)
+    const card = replitCard()
+    decorateHostPage()
+    // The observer's pass for the card just added, before the snapshot is here.
+    await settle()
+    expect(card.querySelector('[data-vio-generated="badge"]')).not.toBeNull()
+    expect(text(card.querySelector('[data-vio-price]'))).toBe('1 199 kr')
+    products.mockReturnValue([DRESS] as any)
+    arrive()
+    await settle()
+    expect(text(card.querySelector('[data-vio-price]'))).toBe('899,25 Kr 1 199 Kr')
+    expect(card.querySelectorAll('[data-vio-generated="badge"]')).toHaveLength(1)
+  })
+
   it('a card added later is decorated as it comes (MutationObserver)', async () => {
     block({ promotions: [PARTY25] })
     const card = replitCard()

@@ -1005,6 +1005,28 @@ class VioFacade {
     }
   }
 
+  /**
+   * While the CDN snapshot is still loading, a promise that settles once it
+   * has arrived (or failed, timed out or was old); null when it is not
+   * loading. What is drawn from its products before then — the prices on a
+   * host's cards — draws once more when it settles: its `vio:snapshot` event
+   * fires a few microtasks before the snapshot can be read. Never throws.
+   */
+  whenSnapshotSettles(): Promise<void> | null {
+    try {
+      const target = this.snapshotTarget()
+      if (!target) return null
+      const state = snapshotState(target)
+      if (state.status !== 'pending') return null
+      return state.promise.then(
+        () => undefined,
+        () => undefined,
+      )
+    } catch {
+      return null
+    }
+  }
+
   /** Start loading the snapshot and open the connections the first paint needs. Never throws. */
   private startSnapshot(): void {
     try {

@@ -45,6 +45,7 @@ let observer: MutationObserver | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let scheduled = false
 let bootstrapAsked = false
+let snapshotWait: Promise<void> | null = null
 
 const num = (value: string | null | undefined): number | null => {
   if (value === null || value === undefined || value.trim() === '') return null
@@ -290,6 +291,25 @@ export function decorateHostPage(root: ParentNode = document): void {
   cards.forEach(decorateCard)
   containers.forEach(decorateCampaign)
   armTimer(cards, containers)
+  if (cards.length > 0) redrawWhenSnapshotSettles()
+}
+
+/**
+ * The cards' prices come from the CDN snapshot's products. Drawn while it is
+ * still loading — its `vio:snapshot` event comes a few microtasks before it can
+ * be read, and the bootstrap may answer first — the cards would keep the
+ * server's price with the badge on top (QA, 2026-12-03): one more pass when it
+ * settles.
+ */
+function redrawWhenSnapshotSettles(): void {
+  if (snapshotWait) return
+  const facade = Vio as unknown as { whenSnapshotSettles?: () => Promise<void> | null }
+  const pending = typeof facade.whenSnapshotSettles === 'function' ? facade.whenSnapshotSettles.call(Vio) : null
+  if (!pending) return
+  snapshotWait = pending.then(() => {
+    snapshotWait = null
+    schedule()
+  })
 }
 
 /** A redraw at the next start or end of a promotion of the brands on the page. */
@@ -370,5 +390,6 @@ export function startHostPromotions(): () => void {
     if (typeof window !== 'undefined') window.removeEventListener('vio:snapshot', onSnapshot)
     started = false
     bootstrapAsked = false
+    snapshotWait = null
   }
 }

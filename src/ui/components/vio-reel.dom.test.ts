@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle, unmountAll } from '../test-harness.js'
 import { Vio } from '../../core/client.js'
 import { experienceCacheKey, readCachedExperience } from '../../core/experience.js'
+import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
 function memoryStorage(): Storage {
@@ -79,10 +80,11 @@ const experience = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+// `options` too: a card's click now opens the product page the reel brings, which draws the product.
 const products = [
-  { id: 416052, brand: 'Faves', title: 'Dr. Michael Zangani Skin Restore', price: { amount: 524, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/52.jpg' }], variants: [] },
-  { id: 416053, brand: 'Faves', title: 'Hair spray', price: { amount: 299, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/53.jpg' }], variants: [] },
-  { id: 416056, brand: 'Faves', title: 'Texture spray', price: { amount: 199, currency_code: 'NOK' }, images: [], variants: [] },
+  { id: 416052, brand: 'Faves', title: 'Dr. Michael Zangani Skin Restore', price: { amount: 524, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/52.jpg' }], variants: [], options: [] },
+  { id: 416053, brand: 'Faves', title: 'Hair spray', price: { amount: 299, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/53.jpg' }], variants: [], options: [] },
+  { id: 416056, brand: 'Faves', title: 'Texture spray', price: { amount: 199, currency_code: 'NOK' }, images: [], variants: [], options: [] },
 ]
 
 const events: Array<Record<string, any>> = []
@@ -129,6 +131,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.removeEventListener('vio:analytics', onAnalytics)
+  resetCommerceShell()
   unmountAll()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -554,6 +557,63 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     const texts = await Promise.all(sent.map(read))
     expect(texts.some((t) => t.includes('"watch_seconds":1.5'))).toBe(true)
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+  })
+})
+
+describe('vio-reel — the purchase comes with it', () => {
+  const shell = () => Array.from(document.querySelectorAll(`[${SHELL_ATTR}]`)).map((el) => el.localName)
+
+  it('a page with no product page, cart or checkout gets them at the first product card — not before', async () => {
+    const el = await mountReel()
+    expect(shell()).toEqual([])
+    const heard: Array<Record<string, unknown>> = []
+    document.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail), { once: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual(['vio-product-detail', 'vio-cart', 'vio-checkout'])
+    // They were there before the event that opens the product page.
+    expect(heard).toHaveLength(1)
+    expect(heard[0]).toMatchObject({ productId: '416052', experienceId: 7 })
+    // The experience's look carries over.
+    expect((document.querySelector('vio-cart') as HTMLElement).style.getPropertyValue('--vio-color-accent')).toBe('#ff0066')
+  })
+
+  it('no-shell leaves the product page, the cart and the checkout to the page', async () => {
+    const el = await mountReel({ noShell: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual([])
+  })
+
+  it('the cart button shows once there is something in the cart, and opens the cart', async () => {
+    let count = 0
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => count)
+    const el = await mountReel()
+    const button = () => root(el).querySelector('.item[data-index="0"] .ctrl.cart') as HTMLButtonElement | null
+    expect(button()).toBeNull()
+
+    count = 2
+    Vio.cart.dispatchEvent(new CustomEvent('change'))
+    await settle(el)
+    expect(button()).not.toBeNull()
+    expect(button()!.getAttribute('aria-label')).toBe('Handlekurv (2)')
+    expect(button()!.querySelector('.count')!.textContent).toBe('2')
+
+    const show = vi.fn()
+    const own = document.createElement('vio-cart') as HTMLElement & { show: () => void }
+    own.show = show
+    document.body.appendChild(own)
+    try {
+      button()!.click()
+      await settle(el)
+      expect(show).toHaveBeenCalledTimes(1)
+    } finally {
+      own.remove()
+    }
+  })
+
+  it('with no-shell there is no cart button either', async () => {
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => 3)
+    const el = await mountReel({ noShell: true })
+    expect(root(el).querySelector('.ctrl.cart')).toBeNull()
   })
 })
 

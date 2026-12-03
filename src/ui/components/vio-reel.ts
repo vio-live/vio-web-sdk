@@ -15,6 +15,11 @@
  * that open `<vio-product-detail>` without stopping the video, a cue badge
  * («I videoen nå») on the product the current second names.
  *
+ * The purchase comes with it: a page that has no `<vio-product-detail>`,
+ * `<vio-cart>` or `<vio-checkout>` of its own gets them from the reel at the
+ * first need (commerce-shell.ts), and the reel shows a cart button once
+ * there is something in the cart. `no-shell` leaves all of that to the page.
+ *
  * What it reads: `GET /v2/experiences/:id` with the surface key, through
  * `Vio.api.experience()`; the products through the sponsor's commerce client
  * (`Vio.commerceFor(sponsorId, { campaignId })`), as the carousel does.
@@ -75,6 +80,7 @@ import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, wantsHls
 import { holdConnection } from '../../core/connection.js'
 import { preconnect } from '../../core/preload.js'
 import { ENVIRONMENT_URLS } from '../../core/environments.js'
+import { ensureCommerceShell, openCommerceCart } from '../commerce-shell.js'
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
@@ -120,6 +126,11 @@ export class VioReel extends LitElement {
   @property({ type: String, attribute: 'vio-content-title' }) vioContentTitle = ''
   /** An editor's preview: no slot is declared and nothing is reported. */
   @property({ type: Boolean }) preview = false
+  /**
+   * The page brings its own product page, cart and checkout — and its own way
+   * into the cart: the reel adds none of them and shows no cart button.
+   */
+  @property({ type: Boolean, attribute: 'no-shell' }) noShell = false
 
   private readonly slotRegistration = new SlotRegistration(this, 'reel')
 
@@ -134,6 +145,8 @@ export class VioReel extends LitElement {
   @state() private progress = 0
   @state() private cueProductId: number | null = null
   @state() private fullscreen = false
+  /** Items in the reader's cart (all brands): the reel's cart button shows from the first one. */
+  @state() private cartCount = 0
 
   private attached = new Map<number, AttachedSource | Promise<AttachedSource>>()
   private observer: IntersectionObserver | null = null
@@ -153,6 +166,13 @@ export class VioReel extends LitElement {
   private loadToken = 0
   private readonly onFullscreenChange = () => {
     this.fullscreen = typeof document !== 'undefined' && document.fullscreenElement === this
+  }
+  private readonly onCartChange = () => {
+    try {
+      this.cartCount = Number(Vio.cart.itemCount) || 0
+    } catch {
+      this.cartCount = 0
+    }
   }
 
   get effectiveSlot(): string {
@@ -202,6 +222,12 @@ export class VioReel extends LitElement {
       display: inline-flex; align-items: center; justify-content: center; font-size: 14px; padding: 0; font-family: inherit;
     }
     .ctrl:hover { background: rgba(255,255,255,.3); }
+    .ctrl.cart { position: relative; }
+    .ctrl.cart .count {
+      position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px;
+      background: var(--vio-color-accent, #c14a3b); color: var(--vio-color-text-on-primary, #fff);
+      font-size: 10px; line-height: 16px; font-weight: 600; text-align: center;
+    }
     .counter { position: absolute; right: 14px; top: 56px; color: #fff; font-size: 11px; opacity: .85; }
     .tap { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; padding: 0; }
     .play-hint {
@@ -260,6 +286,12 @@ export class VioReel extends LitElement {
       window.addEventListener('visibilitychange', this.onPageHidden, { capture: true })
       window.addEventListener('pagehide', this.onPageHidden, { capture: true })
     }
+    try {
+      Vio.cart.addEventListener('change', this.onCartChange)
+      this.onCartChange()
+    } catch {
+      /* no cart here: no cart button */
+    }
     void this.load()
   }
 
@@ -268,6 +300,11 @@ export class VioReel extends LitElement {
     this.loadToken++
     this.teardownPlayback()
     this.freeConnection()
+    try {
+      Vio.cart.removeEventListener('change', this.onCartChange)
+    } catch {
+      /* nothing to undo */
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('visibilitychange', this.onPageHidden, { capture: true })
       window.removeEventListener('pagehide', this.onPageHidden, { capture: true })
@@ -869,11 +906,37 @@ export class VioReel extends LitElement {
 
   // ── Products → the detail (and the cart, the analytics) ───────────────────
 
+  /** The tokens of the experience's look, for the elements the shell adds. */
+  private themeTokens(): Array<readonly [string, string]> {
+    return this.doc ? safeThemeEntries(this.doc.theme) : []
+  }
+
+  /**
+   * The product page, the cart and the checkout draw over the page, not inside
+   * the reel: a reel in fullscreen would cover them, so it leaves fullscreen
+   * first (the video keeps playing).
+   */
+  private async leaveFullscreen(): Promise<void> {
+    try {
+      if (typeof document !== 'undefined' && document.fullscreenElement === this) await document.exitFullscreen?.()
+    } catch {
+      /* not in fullscreen after all */
+    }
+  }
+
+  private async openCart(): Promise<void> {
+    await this.leaveFullscreen()
+    openCommerceCart(this.themeTokens())
+  }
+
   /** Same event a `<vio-product>` emits: `<vio-product-detail>` opens, the analytics listener records `select_item`. The video keeps playing. */
   private openProduct(video: ExperienceVideo, ref: ExperienceProduct): void {
     const doc = this.doc
     const product = this.products.get(ref.productId)
     if (!doc) return
+    // A page without its own product page, cart and checkout gets them now, before the event that opens the first.
+    if (!this.noShell && !this.quiet) ensureCommerceShell(this.themeTokens())
+    void this.leaveFullscreen()
     this.dispatchEvent(
       new CustomEvent('vio:product-click', {
         bubbles: true,
@@ -1091,6 +1154,12 @@ export class VioReel extends LitElement {
             </div>
           </div>
           <div class="controls">
+            ${this.cartCount > 0 && !this.noShell && !this.quiet
+              ? html`<button class="ctrl cart" @click=${() => void this.openCart()} aria-label=${`Handlekurv (${this.cartCount})`}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
+                  <span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>
+                </button>`
+              : nothing}
             <button class="ctrl" @click=${() => this.toggleMute()} aria-label=${this.muted ? 'Lyd på' : 'Lyd av'} aria-pressed=${!this.muted}>${this.muted ? '🔇' : '🔊'}</button>
             <button class="ctrl" @click=${() => this.toggleFullscreen()} aria-label=${this.fullscreen ? 'Avslutt fullskjerm' : 'Fullskjerm'}>${this.fullscreen ? '⤡' : '⤢'}</button>
           </div>

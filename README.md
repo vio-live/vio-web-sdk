@@ -796,7 +796,19 @@ CMS, published in revisions. The page only names it
 
 ```html
 <vio-reel experience-id="7"></vio-reel>
+<!-- or only its place: Vio decides what plays there -->
+<vio-reel vio-slot="article-192-reel"></vio-reel>
 ```
+
+**That one tag is the whole integration.** The reel brings the player, the
+product cards, the product page, the cart (with its own cart button) and the
+checkout; the page places and wires nothing else.
+
+**The slot decides.** When an experience has been put in the reel's slot from
+the Vio dashboard (the bootstrap's `slots[].experienceId`), that one plays —
+with or without an `experience-id` — so what an article shows can change
+without touching the page. A reel with only a slot shows nothing while the
+slot is empty.
 
 What it does: vertical feed with snap and the neighbour visible during the
 swipe, loop, muted autoplay (tap for sound), only the next video preloaded,
@@ -808,11 +820,41 @@ same detail as a `<vio-product>` (plus `experienceId`, `videoId`, `revision`),
 so `<vio-product-detail>` opens, the cart and the checkout are the usual ones —
 and the video keeps playing.
 
+**The purchase comes with it.** A page with no `<vio-product-detail>`,
+`<vio-cart>` or `<vio-checkout>` of its own gets them from the reel at the
+first need (a product card, the cart button): added to `document.body`, marked
+`data-vio-shell`, with the experience's `theme` tokens. The reel opens the
+checkout it added when the cart or the product page ask for it
+(`vio:checkout-open`), as a host would. Once the cart has something, the reel
+shows a cart button beside mute and fullscreen. What the page already has is
+the page's: its own elements are used as they are and never doubled (also when
+they live inside the host's own component). A reel in fullscreen leaves it
+before opening anything that draws over the page. `no-shell` leaves all of it
+— the three elements and the cart button — to the page.
+
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
-`reel`); `currency` (NOK); `no-autoplay`; `cue-label`. The `experience`
-**property** takes the API's JSON directly (an editor's preview) and skips the
-fetch.
+`reel`); `currency` (NOK); `no-autoplay`; `cue-label`; `no-shell`; `preview`
+(an editor's preview: no slot is declared and nothing is reported). The
+`experience` **property** takes the API's JSON directly (an editor's preview)
+and skips the fetch.
+
+**The video goes first.** Measured on a 4G phone profile (1.6 Mbps, 150 ms,
+slow CPU), first visit, the first frame went from 5.0 s to 3.7 s (0.6 s on a
+repeat visit), with the poster on screen at 1.9 s:
+
+- the reel is drawn as soon as the experience is known; the products fill
+  their cards when they arrive, and a page's own `experience-id` does not wait
+  for the bootstrap (if the slot turns out to hold another experience, that
+  one takes its place);
+- until the first frame, what the page only needs later waits: the surface's
+  snapshot and the code of the detail, the cart and the checkout (5 s at
+  most; the bootstrap and the products come from the API meanwhile);
+- the first pieces of the stream are asked for at once, not one after the
+  other;
+- a reel more than a screen away from the reader downloads no video until
+  they get near;
+- `video_start` says how long each reader waited (`props.startup_ms`).
 
 Rules it keeps, so a page published once never needs republishing:
 
@@ -831,10 +873,16 @@ Rules it keeps, so a page published once never needs republishing:
   nothing else runs. Reel-only knobs: `--vio-reel-height` (default
   `min(85vh, 100vw·16/9)`), `--vio-reel-radius`, `--vio-reel-video-fit`
   (`cover`), `--vio-reel-card-width` (`232px`).
-- **Video.** Cloudflare Stream serves HLS: Safari plays it natively; elsewhere
+- **Video.** Cloudflare Stream serves HLS in five qualities. Apple's browsers
+  (Safari, everything on iOS) play it with their own player; everywhere else
   `hls.js` (pinned, `HLS_JS_URL`) is loaded once from the CDN, **only when a
-  reel is on the page** — the bundle does not grow without one. A plain file
-  (`url` media) goes straight into `<video src>`.
+  reel is on the page** — the bundle does not grow without one. Also in
+  Chrome, which says it plays HLS by itself: its player asked for every piece
+  in a row and stayed on the lowest quality. The first segment is the lightest
+  one on a slow or unknown connection and a middle quality on a fast one; from
+  there the measured speed decides, never above what the player draws. A plain
+  file (`url` media) goes straight into `<video src>` — one quality, so it
+  stalls on a slow connection: upload the video instead.
 - **Analytics.** `component_impression` (products shown as `commerce.items`),
   `view_item_list` per video when it becomes the one on screen, and the usual
   `select_item`, `add_to_cart`… from the detail. All of them carry
@@ -853,11 +901,15 @@ the dashboard reads both alike:
 
 | Event | When | Once per |
 |---|---|---|
-| `video_start` | first play of the video (`props.autoplay`: true when it started by itself, false after a tap) | page view × video |
-| `video_progress` | 25 / 50 / 75 % of its length reached (`context.videoPercent`) | page view × video × mark |
-| `video_complete` | its end reached the first time (a loop wrapping from the last tenth to the first counts); `videoPercent: 100` | page view × video |
+| `video_start` | first play of the video (`props.autoplay`: true when it started by itself, false after a tap). From `<vio-reel>` also `props.startup_ms` — how long the reader waited for the first frame, from the moment the reel wanted that video on screen — and `props.height`, the quality it started in; the event is sent with the first frame (or, if none came, before anything else of that video) | visit × video |
+| `video_progress` | 25 / 50 / 75 % of its length reached (`context.videoPercent`) | visit × video × mark |
+| `video_complete` | its end reached the first time (a loop wrapping from the last tenth to the first counts); `videoPercent: 100` | visit × video |
 | `video_watch` | seconds actually played since the last report (`context.watchSeconds`): the advance of `currentTime`, a jump of more than 2.5 s is a seek and does not count. Sent on pause, when another video takes over, when the reel leaves the screen, when the page hides (before the analytics beacon) and every 30 s of play | — |
-| `video_unmute` | the reader turned the sound on | page view × video |
+| `video_unmute` | the reader turned the sound on | visit × video |
+
+A visit is the analytics session (`Vio.analytics.currentSessionId()`): a
+reader who leaves the tab open and comes back in a new session starts again,
+so no session carries watch time without a start.
 
 Every one carries the experience (`experienceId`, `experienceRevision`), the
 video (`videoId`, its 0-based `videoIndex`) and the attribution the reel's

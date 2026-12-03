@@ -1688,8 +1688,10 @@ hint (all exported, pure).
   by the SDK: `Vio.channelProducts()`); nothing is asked for them, and nothing shows when none
   qualifies.
 - **The product page**, with the brand's badge colour: «−25%» beside the struck price, and a
-  block in that colour with white text — «Rabatten din på 25 % er aktivert» and, underlined,
-  «Gjelder ved kjøp av 2 varer over 699 Kr totalt». Without a colour, the plain conditions line.
+  block in that colour with white text — «Rabatten din på 25 % er aktivert» («25 % ekstra» on a
+  product already on sale) and, underlined, «Gjelder ved kjøp av 2 varer over 699 Kr totalt» (the
+  brand's wording; the amount counts once it is reached). Without a colour, the plain conditions
+  line.
 - **Badge colours** — `badge: { background, text }` on a promotion colours the product badge,
   the cart's pill and the banner (`#rrggbb` or a colour name; anything else is ignored).
 
@@ -1718,10 +1720,15 @@ prices show as always), the cards (`<vio-product>`, the carousel) and the produc
   promotion's red (`--vio-promo-price-color`) when it is reduced;
 - **«Opprinnelig: <s>999 Kr</s> −30 %»** when the compare-at price is above it (the difference in
   kroner with `saveType: 'amount'`);
-- **«Siste laveste pris: <s>899 Kr</s> −22 %»** with `showLowest`, when the product has its lowest
-  price of the last 30 days (`lowest_price`) and it is not the compare-at price;
+- **«Siste laveste pris: <s>899 Kr</s> −22 %»** with `showLowest`, when the product shows a reduced
+  price (the promotion's or its compare-at), has its lowest price of the last 30 days
+  (`lowest_price`) and it is not the compare-at price — a product not reduced shows no such line;
 - **an info button** (`infoNote`) opening «Varens veiledende pris og vår laveste pris siste 30
   dager» (the two are the same) or «Varens veiledende pris».
+
+A shop priced in whole kroner (its sale price has no øre) shows every amount rounded to the krone,
+half up, as its web does: a 25 % promotion on 1 139 Kr shows «854 Kr» and charges 854,25. The
+percentages are worked out from the exact amounts.
 
 The labels are the brand's (`originalLabel`, `lowestLabel`), else «Opprinnelig» / «Siste laveste
 pris». Nothing to set up on the page; a host's own `<vio-product>` gives `compare-at-amount` and

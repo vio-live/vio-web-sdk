@@ -11,10 +11,16 @@
  *   is above the main price (X = round((main / compare-at − 1) × 100), or the
  *   difference in kroner with `saveType: 'amount'`);
  * - «Siste laveste pris: <s>laveste</s> −Y %» with `showLowest`, when the
- *   product has its lowest price of the last 30 days (`lowest_price`), it
- *   is not the compare-at price and the difference does not round to 0 —
- *   struck through only when it is above the main price (at or under it, it
- *   is shown as it is, with the signed difference: «+5 %»);
+ *   product shows a reduced price (the promotion's or its compare-at), it
+ *   has its lowest price of the last 30 days (`lowest_price`), it is not the
+ *   compare-at price and the difference does not round to 0 — struck through
+ *   only when it is above the main price (at or under it, it is shown as it
+ *   is, with the signed difference: «+5 %»). A product not reduced shows no
+ *   such line, as the brand's web (Villoid, 2026-12-04);
+ * - a shop whose prices are whole kroner (the sale price has no øre) shows
+ *   every amount rounded to the krone, as its web does («854 kr» for a 25 %
+ *   promotion on 1 139 kr, which charges 854,25): `whole`, with
+ *   `displayAmount`. The percentages are worked out from the exact amounts;
  * - an info button with «Varens veiledende pris og vår laveste pris siste 30
  *   dager» (the two are the same) or «Varens veiledende pris», with `infoNote`.
  *
@@ -76,6 +82,17 @@ export interface PriceDisplayView {
   lowest?: PriceReference
   /** `infoNote`: which note the info button opens. */
   note?: 'both' | 'original'
+  /** The shop's prices are whole kroner: the amounts are shown rounded to the krone (`displayAmount`). */
+  whole?: boolean
+}
+
+/**
+ * An amount as the product shows it: rounded to the krone when the shop's
+ * prices are whole kroner (`view.whole`, half up: 1 191,75 → 1 192), else as
+ * it is. Only for showing; the cart charges the exact amount.
+ */
+export function displayAmount(view: Pick<PriceDisplayView, 'whole'>, amount: number): number {
+  return view.whole && Number.isFinite(amount) ? Math.round(amount) : amount
 }
 
 const cents = (n: number): number => Math.round(n * 100) / 100
@@ -102,11 +119,12 @@ export function priceDisplayView(
   const compareAt = num(prices.compareAt)
   const lowest = num(prices.lowest)
   const view: PriceDisplayView = { main, reduced: main < unit }
+  if (Number.isInteger(unit)) view.whole = true
   if (compareAt !== undefined && compareAt > main) {
     view.original = reference(main, compareAt, config.saveType)
     view.reduced = true
   }
-  if (config.showLowest && lowest !== undefined && lowest > 0 && cents(lowest) !== cents(compareAt ?? NaN)) {
+  if (config.showLowest && view.reduced && lowest !== undefined && lowest > 0 && cents(lowest) !== cents(compareAt ?? NaN)) {
     // As the brand's theme: no line when the difference rounds to nothing.
     const line = reference(main, lowest, config.saveType)
     if (line.off !== 0) view.lowest = line

@@ -149,7 +149,8 @@ describe('a host\'s own card', () => {
     const card = replitCard()
     decorateCard(card)
     const price = card.querySelector('[data-vio-price]')!
-    expect(text(price.querySelector('.vio-price-main'))).toBe('899,25 Kr')
+    // Whole kroner, as the brand's web: 899,25 → 899.
+    expect(text(price.querySelector('.vio-price-main'))).toBe('899 Kr')
     expect(text(price.querySelector('.vio-price-ref'))).toBe('Opprinnelig: 1 199 Kr −25 %')
   })
 })

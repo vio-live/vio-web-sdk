@@ -28,7 +28,7 @@ import { Vio } from '../core/client.js'
 import { Configuration } from '../core/configuration.js'
 import { formatPrice, getGlobalCountryCode, type Product, type Sponsor, type SponsorPromotion } from '../core/types.js'
 import { livePromotionsOf, msUntilAnyPromotionChange, promotionPrices } from '../core/promotions.js'
-import { priceDisplayView } from '../core/price-display.js'
+import { displayAmount, priceDisplayView } from '../core/price-display.js'
 import { DISCOUNT_TEXT, priceOffText } from './discount-texts.js'
 
 const CARD = '[data-vio-product-id][data-vio-sponsor-id]'
@@ -143,13 +143,13 @@ function priceNodes(
       lowest: prices.lowest,
     })
     if (!view || (!view.reduced && !view.original && !view.lowest)) return null
-    wrap.appendChild(span('vio-price-main', formatPrice(view.main, prices.currency), view.reduced ? RED : ''))
+    wrap.appendChild(span('vio-price-main', formatPrice(displayAmount(view, view.main), prices.currency), view.reduced ? RED : ''))
     const line = (label: string, ref: NonNullable<typeof view.original>) => {
       const row = document.createElement('span')
       row.className = 'vio-price-ref'
       row.style.cssText = 'display:block;font-size:.8em;font-weight:400'
       row.append(`${label}: `)
-      const price = formatPrice(ref.price, prices.currency)
+      const price = formatPrice(displayAmount(view, ref.price), prices.currency)
       if (ref.struck) {
         const s = document.createElement('s')
         s.textContent = price
@@ -157,7 +157,7 @@ function priceNodes(
       } else {
         row.append(price)
       }
-      row.append(` ${priceOffText(ref, ref.saveType === 'amount' ? formatPrice(Math.abs(ref.off), prices.currency) : undefined)}`)
+      row.append(` ${priceOffText(ref, ref.saveType === 'amount' ? formatPrice(displayAmount(view, Math.abs(ref.off)), prices.currency) : undefined)}`)
       if (view.note) row.title = view.note === 'both' ? DISCOUNT_TEXT.priceNoteBoth : DISCOUNT_TEXT.priceNoteOriginal
       wrap.appendChild(row)
     }

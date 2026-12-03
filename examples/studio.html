@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vio Web SDK — Studio demo</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: -apple-system, Inter, sans-serif; margin: 0; background: #f6f6f4; color: #0a0a0a; }
+      .cms { max-width: 1180px; margin: 0 auto; padding: 24px 16px 96px; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      .hint { font-size: 13px; line-height: 1.5; color: #555; margin: 0 0 16px; }
+      .hint.error { color: #b3261e; }
+      code { background: #ececea; padding: 1px 4px; border-radius: 3px; font-size: 12px; overflow-wrap: anywhere; }
+      .panel { background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 16px; }
+      .log { margin: 16px 0 0; padding: 0; list-style: none; font: 12px/1.5 ui-monospace, Menlo, monospace; color: #555; max-height: 160px; overflow-y: auto; }
+    </style>
+  </head>
+  <body>
+    <main class="cms">
+      <h1>Studio demo — a publisher's CMS page</h1>
+      <p class="hint" id="hint">
+        <code>&lt;vio-reel-studio&gt;</code> against <code>api-staging.vio.live</code>. Everything comes from the query:
+        <code>?env=testing&amp;apiKey=&lt;surface public key&gt;&amp;campaign=&lt;id&gt;&amp;session=&lt;editor session token&gt;</code>
+        (optional: <code>&amp;lang=nb</code>, <code>&amp;experience=&lt;id&gt;</code>). Dev only: a real page never takes the session from its URL —
+        it asks its own server for one. Without <code>apiKey</code> the editor works and the preview explains what it needs.
+      </p>
+      <div class="panel">
+        <vio-reel-studio id="studio"></vio-reel-studio>
+      </div>
+      <ul class="log" id="log" aria-label="Studio events"></ul>
+    </main>
+    <script type="module" src="./studio.ts"></script>
+  </body>
+</html>

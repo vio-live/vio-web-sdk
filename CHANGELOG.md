@@ -16,6 +16,33 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **Studio: the editor of Vio reel experiences, as web components** — a new entry, `@vio-live/web-sdk/studio`, with
+  `<vio-reel-studio>` (the experiences of a campaign: list, create, edit in place) and `<vio-reel-editor>` (one
+  experience: title, videos by upload or https URL, products from the sponsor's catalogue, cues, theme tokens, save,
+  preview in the real `<vio-reel>`, publish, restore a revision, delete). The same editor for Vio's dashboard and for
+  a publisher's CMS; English and Norwegian Bokmål (`lang="nb"`). Events: `vio-studio-saved`, `vio-studio-published`,
+  `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`. README → *Studio*.
+- **`createSessionTransport({ session })`** (same entry): connects the editor to Vio with a short-lived editor session
+  your page gets from your own server; an expired session is renewed by itself. `StudioClient`, `createFetchTransport`
+  and `StudioError` for a host that talks to the experiences routes from code or through another door.
+- **`createEditorSession()`** in a second new entry, `@vio-live/web-sdk/studio/server`: what a publisher's server calls,
+  with the surface's management key, to open that session. **Server only.**
+
+### Changed
+- The build has two more entries. Nothing of the studio is in what the reader entries (`.`, `/core`, `/ui`, `/react`,
+  `/preload`) load; two small modules they already had (the environments table and the HLS loader) are now chunks of
+  their own because the studio uses them too.
+
+### ⚠️ Upgrade notes
+- **Nothing to do for a page that shows products or reels**: no element, event or API it uses changed.
+- **A CMS that mounts the studio**: the management key stays on your server — import `…/studio/server` only from server
+  code, never from a page (it refuses to run where there is a `document`). The preview needs `Vio.init({ apiKey })`
+  with the surface's public key on the editing page; do not start the analytics there (`Vio.analytics.start()`), the
+  preview's reel would report as a reader's.
+- **The campaigns service has to have the editor routes** (`/v2/experiences/sessions`, `/:id/catalog`,
+  `X-Editor-Session`) deployed in the environment the studio points at.
+
 ## 0.44.1 — 2026-11-30
 
 ### Fixed

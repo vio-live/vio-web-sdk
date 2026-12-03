@@ -879,6 +879,137 @@ on its `select_item`, as `<vio-reel>`'s cards do.
 
 React: `import { VioReel } from '@vio-live/web-sdk/react'`.
 
+## Studio — the editor of Vio reel experiences
+
+The **editor** of the experiences `<vio-reel>` plays, as web components, in its
+own entry: `@vio-live/web-sdk/studio`. There is ONE editor: Vio's dashboard and
+a publisher's CMS mount the same elements. A publisher only connects it — no
+editing code of its own.
+
+What an editor does with it: the title; the videos in order (upload a file —
+it goes straight to the video provider, with progress — or paste an https
+URL; rename, reorder, remove); per video, the products from the sponsor's
+catalogue (search by name or SKU, up to 12, reorder, an optional replacement
+image with a focal point) and the cues («this product is on screen from second
+N», added at the player's current time, up to 60); a few theme tokens; save
+the draft (the button or Ctrl/⌘ S); preview it in the real `<vio-reel>`;
+publish; restore an earlier revision; delete.
+
+### The three steps for a publisher
+
+**1. Your server asks Vio for an editor session.** It holds the surface's
+**management key** (Vio dashboard → the surface). That key can change and
+delete every experience of the surface, so it never reaches a browser; what
+the browser gets is a short-lived session (one hour by default, 1 min – 8 h),
+optionally scoped to one campaign, that dies at once when the key is rotated.
+
+```ts
+// Node 18+, behind your CMS login. SERVER ONLY — never import this from page code.
+import { createEditorSession } from '@vio-live/web-sdk/studio/server'
+
+app.post('/cms/vio-session', requireEditor, async (_req, res) => {
+  const session = await createEditorSession({
+    managementKey: process.env.VIO_MANAGEMENT_KEY!,
+    environment: 'production', // or apiBase: 'https://…'
+    campaignId: 12,            // optional: only this campaign
+    // ttlSeconds: 3600,
+  })
+  res.set('Cache-Control', 'no-store').json({ token: session.token, expiresAt: session.expiresAt })
+})
+```
+
+**2. Your page hands that session to a transport.** Give it a function, not a
+token: when the session runs out mid-edit the transport asks again by itself
+and repeats the request, once.
+
+```ts
+import { createSessionTransport } from '@vio-live/web-sdk/studio' // also registers the elements
+
+const transport = createSessionTransport({
+  session: () => fetch('/cms/vio-session', { method: 'POST' }).then((r) => r.json()), // { token } or a string
+  // apiBase / environment: default to the ones of Vio.init() on this page
+})
+```
+
+**3. Mount the element.**
+
+```html
+<vio-reel-studio campaign-id="12" lang="nb"></vio-reel-studio>
+<script type="module">
+  document.querySelector('vio-reel-studio').transport = transport
+</script>
+```
+
+`<vio-reel-studio>` lists the campaign's experiences (title, draft or
+published, how many videos), creates one (a title, and the editor opens) and
+shows the editor in place, with Back. To edit ONE experience on a page of your
+own, mount `<vio-reel-editor experience-id="7">` with the same `transport`.
+
+| | `<vio-reel-studio>` | `<vio-reel-editor>` |
+|---|---|---|
+| `transport` (property, required) | ✓ | ✓ |
+| `campaign-id` | the campaign listed and created in | — |
+| `experience-id` | the experience that is open (0 = the list) | the experience to edit |
+| `slots` (property) | handed to the editor | `[{ id, name, displayName }]`: shows a **Placement** selector that sets the experience's slot. Absent: no placement at all |
+| `lang` | `en` (default) or `nb` | same |
+| `no-close` | — | hides Back |
+
+The **preview** is the real `<vio-reel>` with the draft the service resolved,
+so it needs the SDK on the page: `Vio.init({ apiKey })` with the surface's
+**public** key (the studio loads `@vio-live/web-sdk/ui` by itself the first
+time a preview opens, if the page has not). Without `Vio.init()` the preview
+says so; everything else works. The preview's reel declares itself as the slot
+`vio-studio-preview`, and — as any reel — reports analytics if the page
+started them: do not call `Vio.analytics.start()` on an editing page.
+
+### Events
+
+Bubbling and composed, on both elements:
+
+| Event | When | `detail` |
+|---|---|---|
+| `vio-studio-saved` | the draft was saved | `{ experienceId, version, experience }` |
+| `vio-studio-published` | readers get another revision: a publish, or an earlier one restored | `{ experienceId, revision, restored, experience }` |
+| `vio-studio-deleted` | the experience was deleted | `{ experienceId }` |
+| `vio-studio-close` | the editor asked to leave: Back (unsaved changes already confirmed) or after deleting | `{ experienceId, reason: 'back' \| 'deleted' }` |
+| `vio-studio-error` | the service or the network refused something | `{ action, experienceId, error: { status, code, message, details } }` — `action`: `load`, `save`, `publish`, `rollback`, `delete`, `media`, `catalog`, `preview`, `list`, `create` |
+
+### What it guarantees
+
+- **Nothing is saved by itself**, and Preview / Publish act on the *saved*
+  draft (they wait for a save).
+- **Two editors never overwrite each other silently.** Every write carries the
+  version that was read; when someone else saved first (`409
+  EXPERIENCE_STALE`) the editor says so and offers to reload. Writing over the
+  other version only happens when the editor explicitly chooses to.
+- **Problems are shown at the field**: the draft is checked against the
+  service's limits before it is sent, and what the service still refuses is
+  shown where it applies.
+- **A video file readers are watching is never deleted**: removing a video
+  "and its file" only deletes the file when no published revision plays it.
+
+### Language and look
+
+`lang="nb"` gives Norwegian Bokmål; anything else, English. The look is
+neutral and follows the page's `--vio-*` tokens when there are any
+(`applyVioTheme`), from ~360 px of width (it answers to the element's width,
+not the window's). Studio-only knobs: `--vio-studio-accent` (primary buttons),
+`--vio-studio-danger`, `--vio-studio-ok`, `--vio-studio-z` (stacking level of
+its dialogs and preview, default `10000`).
+
+### Another door: your own transport
+
+The elements talk through a `StudioTransport` — one method,
+`request({ method, path, query?, body?, ifMatch? })`, with `path` relative to
+the experiences root. `createSessionTransport` is the one for a publisher's
+CMS; Vio's dashboard writes its own over its bearer-token fetch
+(`createFetchTransport({ root, headers })` does it in three lines). The same
+operations are available from code as `new StudioClient(transport)`, and a
+failure is a `StudioError` with `status`, `code` and `details`.
+
+Dev demo: `npm run dev` → `/studio.html` (`examples/studio.ts` says how to get
+a session for it).
+
 ## Sponsor identity — name and logo
 
 The elements say **who sells**: the sponsor's (brand's) display name and logo.
@@ -1616,6 +1747,8 @@ import { Vio, formatPrice, type Product } from '@vio-live/web-sdk/core'
 | `@vio-live/web-sdk/core` | same as above, explicit | no |
 | `@vio-live/web-sdk/ui` | registers the web components (+ injects design tokens) | yes |
 | `@vio-live/web-sdk/react` | typed React wrappers | yes |
+| `@vio-live/web-sdk/studio` | the editor of Vio reel experiences: `<vio-reel-studio>`, `<vio-reel-editor>`, `createSessionTransport`, `StudioClient` — see [Studio](#studio--the-editor-of-vio-reel-experiences). Not part of what a reader's page loads | only the studio's two |
+| `@vio-live/web-sdk/studio/server` | `createEditorSession()` — **server only** (it sends the management key) | no |
 
 > **Registration is explicit.** The root/`core` entries are headless so they tree-shake cleanly. Render the components by importing `/ui` (side-effect) or `/react`. `registerVioElements()` is also exported from `/ui` if you'd rather register manually.
 

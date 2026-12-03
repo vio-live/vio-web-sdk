@@ -218,8 +218,16 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
       // The brand's own text colour on its badge colour.
       expect(block.getAttribute('style')).toBe('background:#ff3366;color:#000000')
       expect(text(block.querySelector('.promo-activated-title'))).toBe('Rabatten din på 25 % er aktivert')
-      expect(text(block.querySelector('.promo-applies u'))).toBe('Gjelder ved kjøp av 2 varer for minst 699 Kr')
+      expect(text(block.querySelector('.promo-applies u'))).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
       expect(el.shadowRoot!.querySelector('.promo-condition')).toBeNull()
+    })
+
+    it('a product already on sale: «Rabatten din på 25 % ekstra er aktivert», as the brand\'s web says it', async () => {
+      withPromotions([{ ...PARTY25, badge: { background: '#ff3366', text: '#000000' } }])
+      const el = await openWith()
+      el.product = { ...el.product, price: { ...el.product.price, compare_at_incl_taxes: 1500 } }
+      await settle(el)
+      expect(text(el.shadowRoot!.querySelector('.promo-activated .promo-activated-title'))).toBe('Rabatten din på 25 % ekstra er aktivert')
     })
 
     it('one unit: badge and price stay, the conditions under the price', async () => {
@@ -394,7 +402,8 @@ describe('the price before and after, switched on in Vio (ADR-0046)', () => {
     withBlock({ promotions: [PARTY25], priceDisplay: PRICE_DISPLAY })
     const el = await card({ ...DRESS, 'compare-at-amount': '1199', 'lowest-price-amount': '999' })
     const root = el.shadowRoot!
-    expect(text(root.querySelector('.price-main'))).toBe('899,25 Kr')
+    // The shop's prices are whole kroner: shown rounded, as its web (899,25 → 899).
+    expect(text(root.querySelector('.price-main'))).toBe('899 Kr')
     expect(root.querySelector('.price-main')!.classList.contains('reduced')).toBe(true)
     expect(text(root.querySelector('[part="price-original"]'))).toBe('Opprinnelig: 1 199 Kr −25 %')
     expect(text(root.querySelector('[part="price-lowest"]'))).toBe('Siste laveste pris: 999 Kr −10 %')

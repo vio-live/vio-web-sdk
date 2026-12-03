@@ -241,20 +241,30 @@ export function promotionUntilText(day: string): string {
   return `t.o.m. ${day}`
 }
 
-/** On the product page, with the brand's badge colour: «Rabatten din på 25 % er aktivert». */
-export function promotionActivatedText(percentage: number): string {
-  return `Rabatten din på ${percentText(percentage)} er aktivert`
+/**
+ * On the product page, with the brand's badge colour: «Rabatten din på 25 %
+ * er aktivert», and «… 25 % ekstra …» when the product is already on sale
+ * (`onSale`: its compare-at price is above its price) — as the brand's web
+ * says it (Villoid, 2026-12-04).
+ */
+export function promotionActivatedText(percentage: number, onSale = false): string {
+  return `Rabatten din på ${percentText(percentage)}${onSale ? ' ekstra' : ''} er aktivert`
 }
 
 /**
- * Under it, underlined, the conditions — «minst»: the amount counts when it
- * is reached, not only above it: «Gjelder ved kjøp av 2 varer for minst
- * 699 Kr», «… av 2 varer», «Gjelder ved kjøp for minst 699 Kr»; `null`
- * without any. `minSubtotal` formatted.
+ * Under it, underlined, the conditions in the brand's own words (Villoid,
+ * 2026-12-04): «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «Gjelder
+ * ved kjøp av 2 varer», «Gjelder ved kjøp over 699 Kr totalt»; `null`
+ * without any. «over» is the wording only: the amount counts when it is
+ * reached. `minSubtotal` formatted.
  */
 export function promotionAppliesText(conditions: { minQuantity?: number | null; minSubtotal?: string | null }): string | null {
-  const phrase = promotionConditions(conditions)
-  return phrase ? `Gjelder ${phrase}` : null
+  const units = Number(conditions.minQuantity) > 1 ? Math.floor(Number(conditions.minQuantity)) : 0
+  const amount = typeof conditions.minSubtotal === 'string' ? conditions.minSubtotal.trim() : ''
+  if (units && amount) return `Gjelder ved kjøp av ${units} varer over ${amount} totalt`
+  if (units) return `Gjelder ved kjøp av ${units} varer`
+  if (amount) return `Gjelder ved kjøp over ${amount} totalt`
+  return null
 }
 
 /** Beside the struck price on the product page: «−25%» — the reduction against THAT struck price (`percentage` already worked out from the two). */

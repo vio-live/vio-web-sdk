@@ -16,6 +16,28 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.45.1 — 2026-12-04
+
+The brand's promotions and its price before and after, now exactly as the brand's web shows them
+(compared with villoid.no on the same products).
+
+### Changed
+- **Whole kroner**: a shop priced in whole kroner shows every amount of its price display rounded to
+  the krone, half up — the main price, «Opprinnelig» and «Siste laveste pris» (a 25 % promotion on
+  1 139 Kr shows «854 Kr»; the cart still charges 854,25). The percentages are worked out from the
+  exact amounts. On the cards, the product page and a host's own cards. See
+  [README → The price before and after](README.md#the-price-before-and-after--switched-on-per-brand-in-vio-adr-0046).
+- **«Siste laveste pris» only on a reduced product**: a product that shows no reduced price (no
+  promotion, compare-at not above its price) shows no lowest-price line, even with a lowest price.
+- **The product page's promotion block**, in the brand's words: «Rabatten din på 25 % ekstra er
+  aktivert» on a product already on sale (else «… 25 % er aktivert»), and «Gjelder ved kjøp av 2
+  varer over 699 Kr totalt» (it said «for minst 699 Kr»; the amount still counts once it is
+  reached). The banner and the other condition lines keep «for minst».
+
+### Upgrade notes
+- Nothing to do. A host that reads the texts of the product page's block, or the main price of a
+  card with the price display on, sees the new ones.
+
 ## 0.45.0 — 2026-12-03
 
 ### Added

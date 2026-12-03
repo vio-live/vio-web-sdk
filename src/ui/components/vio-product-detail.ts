@@ -3369,7 +3369,7 @@ export class VioProductDetail extends LitElement {
 
   /**
    * Under the price, the promotion's own block: with the brand's badge colour
-   * (as on its web), «Rabatten din på 25 % er aktivert» and the conditions
+   * (as on its web), «Rabatten din på 25 % (ekstra) er aktivert» and the conditions
    * underlined; without it, the plain conditions line when this purchase
    * lacks them.
    */
@@ -3382,7 +3382,7 @@ export class VioProductDetail extends LitElement {
         minSubtotal: minSubtotal ? formatPrice(minSubtotal.amount, minSubtotal.currency) : null,
       })
       parts.push(html`<div class="promo-activated" part="promotion-activated" style=${`background:${badge.background};color:${badge.text}`}>
-          <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage)}</p>
+          <p class="promo-activated-title">${promotionActivatedText(promo.promotion.percentage, (this.compareAt ?? 0) > this.unitPrice)}</p>
           ${applies ? html`<p class="promo-applies"><u>${applies}</u></p>` : ''}
         </div>`)
     } else if (condition) {

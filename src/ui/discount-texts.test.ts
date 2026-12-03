@@ -196,11 +196,14 @@ describe('free shipping, the pill, the banner and the product page\'s block (ADR
     expect(promotionConditions({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('ved kjøp av 2 varer for minst 699 Kr')
   })
 
-  it('the product page with the brand\'s colour: «Rabatten din på 25 % er aktivert», «Gjelder ved kjøp av 2 varer for minst 699 Kr», «−25%»', () => {
+  it('the product page with the brand\'s colour, in the brand\'s words (villoid.no): «Rabatten din på 25 % (ekstra) er aktivert», «Gjelder ved kjøp av 2 varer over 699 Kr totalt», «−25%»', () => {
     expect(promotionActivatedText(25)).toBe('Rabatten din på 25 % er aktivert')
-    // «minst»: the amount counts once it is reached.
-    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp av 2 varer for minst 699 Kr')
-    expect(promotionAppliesText({ minQuantity: null, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp for minst 699 Kr')
+    // A product already on sale: «ekstra».
+    expect(promotionActivatedText(25, true)).toBe('Rabatten din på 25 % ekstra er aktivert')
+    // «over … totalt» is the brand's wording; the amount still counts once it is reached.
+    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp av 2 varer over 699 Kr totalt')
+    expect(promotionAppliesText({ minQuantity: null, minSubtotal: '699 Kr' })).toBe('Gjelder ved kjøp over 699 Kr totalt')
+    expect(promotionAppliesText({ minQuantity: 2, minSubtotal: null })).toBe('Gjelder ved kjøp av 2 varer')
     expect(promotionAppliesText({})).toBeNull()
     expect(percentOffText(25)).toBe('−25%')
     expect(percentOffText(12.5)).toBe('−12,5%')

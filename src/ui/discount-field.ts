@@ -61,6 +61,13 @@ export interface DiscountFieldOptions {
   sponsorIds: () => number[]
   /** `true` when the host already redraws on every cart change (the cart drawer). */
   followsCart?: boolean
+  /**
+   * `true`: the host shows the code on the cart in its own list (the cart's
+   * «Dine rabatter»), with `removeCode()` for its «Fjern»; the field then
+   * draws only the box to type a code — and, while a code is on, only why it
+   * could not be taken off.
+   */
+  appliedInList?: boolean
 }
 
 export class DiscountField {
@@ -122,6 +129,19 @@ export class DiscountField {
   private redraw(): void {
     this.opts.host.requestUpdate()
   }
+
+  /** The code on the carts this field is about: its text, `''` for a campaign's, `undefined` without one. */
+  currentCode(): string | undefined {
+    return this.appliedCode(this.opts.sponsorIds())
+  }
+
+  /** It is being taken off right now. */
+  isRemoving(): boolean {
+    return this.busy(this.opts.sponsorIds())?.kind === 'removing'
+  }
+
+  /** Takes the code off (the «Fjern» of the host's list). */
+  removeCode = (): Promise<void> => this.onRemove()
 
   private onInput = (e: Event): void => {
     this.value = (e.target as HTMLInputElement).value
@@ -194,6 +214,7 @@ export class DiscountField {
     const said = this.error && !stale ? this.error.text : null
     const error = said ? html`<p class="discount-error" part="discount-error" role="alert">${said}</p>` : nothing
 
+    if (showsCode && this.opts.appliedInList) return error
     if (showsCode) {
       const removing = busy?.kind === 'removing'
       return html`

@@ -16,6 +16,25 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **«Dine rabatter» in the cart**: every discount the cart has, together, over the totals — the brand's
+  promotions that apply («EKSTRA25 · 25 % rabatt · −1 067 Kr»), the code on the cart with its «Fjern» (a
+  campaign's code is named by its free shipping's title when it has one, else «Kampanjekode»; never by its
+  code), a free shipping, and the promotions still locked with what they lack («Legg til én vare til for å låse
+  opp 25 % rabatt.»). In a soft green (`--vio-discount-bg`, `--vio-discount-border`, `--vio-discount-color`,
+  `--vio-discount-strong`); a locked one dashed. The code no longer shows in a field that looks like one to fill
+  in; the field stays only to type a code.
+- **«Du sparer»**: what the discounts and the free shipping save together, over «Totalt».
+- **No promotion pill over the lines**: the promotion and what it lacks are in «Dine rabatter»; over the lines
+  only the products that would unlock it, under «Legg til for å få PARTY25».
+- Several discounts are one «Rabatter» row in the totals (each is named in the list); one keeps its own row.
+
+### Upgrade notes
+- A host that styled `::part(promotion-pill)` in the cart: the cart has none now (the product badges keep
+  theirs). New parts: `discount-list`, `discount-entry`, `discount-entry-title`, `discount-entry-detail`,
+  `discount-entry-value`, `cart-savings`.
+- The checkout's own code field is unchanged.
+
 ## 0.45.1 — 2026-12-04
 
 The brand's promotions and its price before and after, now exactly as the brand's web shows them

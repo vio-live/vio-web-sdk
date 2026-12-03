@@ -1946,6 +1946,7 @@ export class VioReelEditor extends LitElement {
                 ? html`<p class="notice error" role="alert" data-preview-error>${t.previewFailed} ${preview.message}</p>`
                 : html`<div class="preview-frame">
                     <vio-reel
+                      preview
                       .experience=${preview.doc}
                       vio-slot=${PREVIEW_SLOT}
                       vio-slot-name="Studio preview"

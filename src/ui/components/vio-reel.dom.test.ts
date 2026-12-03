@@ -27,7 +27,10 @@ function memoryStorage(): Storage {
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = []
   observed: Element[] = []
-  constructor(readonly cb: (entries: unknown[]) => void) {
+  constructor(
+    readonly cb: (entries: unknown[]) => void,
+    readonly options: { rootMargin?: string } = {},
+  ) {
     FakeIntersectionObserver.instances.push(this)
   }
   observe(el: Element): void {
@@ -206,6 +209,50 @@ describe('vio-reel — what it shows', () => {
     pause.mockClear()
     io.show(0)
     expect(pause).toHaveBeenCalled()
+  })
+
+  it('draws the videos before the products are in; the cards fill when they arrive, and the list is reported then', async () => {
+    let arrive!: (list: unknown) => void
+    getByIds.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    const el = await mountReel()
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(cards(el).map((c) => c.classList.contains('loading'))).toEqual([true, true])
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    // The video does not wait for them.
+    expect(root(el).querySelector('video')!.getAttribute('src')).toBe('https://v.test/a.mp4')
+    expect(play).toHaveBeenCalled()
+    expect(events.filter((e) => e.name === 'view_item_list')).toHaveLength(0)
+
+    arrive(products)
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(cards(el).map((c) => c.classList.contains('loading'))).toEqual([false, false])
+    expect(cards(el)[1]!.textContent).toContain('Hair spray')
+    const lists = events.filter((e) => e.name === 'view_item_list')
+    expect(lists).toHaveLength(1)
+    expect(lists[0]!.commerce.items.map((i: any) => i.name)).toEqual(['Dr. Michael Zangani Skin Restore', 'Hair spray'])
+  })
+
+  it('a reel far from the screen downloads no video; near it the first one is wired, and only on screen it plays', async () => {
+    const el = await mountReel()
+    const ios = FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
+    const near = ios.find((o) => o.options.rootMargin)!
+    expect(near).toBeTruthy()
+    ios.forEach((o) => o.show(0))
+    await new Promise((r) => setTimeout(r, 500))
+    await settle(el)
+    const first = root(el).querySelector('video')!
+    expect(first.getAttribute('src')).toBeNull()
+    expect(play).not.toHaveBeenCalled()
+
+    near.show(1)
+    await settle(el)
+    expect(first.getAttribute('src')).toBe('https://v.test/a.mp4')
+    expect(play).not.toHaveBeenCalled()
+
+    ios.forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(play).toHaveBeenCalled()
   })
 
   it('without any observer callback the first video still starts after a moment', async () => {
@@ -413,9 +460,53 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     const { el, video } = await playing({ noAutoplay: true })
     ;(root(el).querySelector('.item[data-index="0"] .tap') as HTMLButtonElement).click()
     video.dispatchEvent(new Event('play'))
-    expect(named('video_start')[0]!.props).toEqual({ autoplay: false })
+    video.dispatchEvent(new Event('playing'))
+    expect(named('video_start')[0]!.props).toMatchObject({ autoplay: false })
     ;(root(el).querySelector('.item[data-index="0"] .controls .ctrl') as HTMLButtonElement).click()
     expect(named('video_unmute').map((e) => e.context.video_id)).toEqual(['influencer'])
+  })
+
+  it('video_start waits for the first frame and says how long the reader waited for it, and in which height', async () => {
+    const { video } = await playing()
+    video.dispatchEvent(new Event('play'))
+    expect(named('video_start')).toHaveLength(0)
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 426 })
+    video.dispatchEvent(new Event('playing'))
+    const start = named('video_start')
+    expect(start).toHaveLength(1)
+    expect(start[0]!.props).toMatchObject({ autoplay: true, height: 426 })
+    expect(start[0]!.props.startup_ms).toBeGreaterThanOrEqual(0)
+    // Frames again after a stall: nothing more to say.
+    video.dispatchEvent(new Event('playing'))
+    expect(named('video_start')).toHaveLength(1)
+  })
+
+  it('a start whose frame never came is still sent — before anything else of its video, or when the page hides', async () => {
+    const { video, at } = await playing()
+    video.dispatchEvent(new Event('play'))
+    at(0)
+    at(0.4)
+    expect(named('video_start')).toHaveLength(0)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    const start = named('video_start')
+    expect(start).toHaveLength(1)
+    expect(start[0]!.props).toEqual({ autoplay: true })
+  })
+
+  it('an editor\'s preview declares no slot and reports nothing', async () => {
+    const el = await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }), preview: true, vioSlot: 'vio-studio-preview' })
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    const video = root(el).querySelectorAll('video')[0]!
+    video.dispatchEvent(new Event('play'))
+    video.dispatchEvent(new Event('playing'))
+    video.dispatchEvent(new Event('pause'))
+    cards(el)[0]!.click()
+    expect((el as any).effectiveSlot).toBe('')
+    expect(events.filter((e) => /^video_|view_item_list|impression|sdk_error/.test(e.name))).toEqual([])
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/components/manifest'))).toHaveLength(0)
   })
 
   it('the list, the impression and the product click carry the experience (and the click, the video)', async () => {

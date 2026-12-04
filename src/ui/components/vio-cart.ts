@@ -424,8 +424,17 @@ export class VioCart extends LitElement {
       border-radius: var(--vio-radius-lg, 8px);
       background: var(--vio-color-surface-muted, #f1f1f1);
     }
-    .footer {
+    /* What the cart comes to — discounts, «Delsum», «Frakt», «Totalt» — and the
+       brand's promises sit right under the lines and scroll with them; only the
+       ways to pay stay fixed at the bottom, so the last thing in the sheet is
+       the payment button (Angelo, 2026-12-04: with everything in the fixed
+       footer the lines got a sliver of the sheet on a phone). */
+    .summary {
       padding: var(--vio-space-lg, 24px);
+    }
+    .footer {
+      flex-shrink: 0;
+      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px);
       border-top: 1px solid var(--vio-color-border, #e5e5e5);
       background: var(--vio-color-surface, #fff);
     }
@@ -1271,18 +1280,21 @@ export class VioCart extends LitElement {
                     </div>
                   `,
                 )}
+                <div class="summary" part="cart-summary">
+                  ${this.renderDiscountList()}
+                  ${this.discountField.render()}
+                  <div class="subtotal-row">
+                    <span class="subtotal-label">${this.subtotalLabel}</span>
+                    <span class="subtotal-value">
+                      ${formatPrice(this.totalAcrossSponsors, this.primaryCurrency)}
+                    </span>
+                  </div>
+                  ${this.renderDiscountRow()}
+                  ${this.renderShippingRows()}
+                  ${this.renderBrandHighlights()}
+                </div>
               </div>
               <div class="footer">
-                ${this.renderDiscountList()}
-                ${this.discountField.render()}
-                <div class="subtotal-row">
-                  <span class="subtotal-label">${this.subtotalLabel}</span>
-                  <span class="subtotal-value">
-                    ${formatPrice(this.totalAcrossSponsors, this.primaryCurrency)}
-                  </span>
-                </div>
-                ${this.renderDiscountRow()}
-                ${this.renderShippingRows()}
                 ${this.renderCartNotice()}
                 <button
                   class="checkout-btn"
@@ -1374,7 +1386,6 @@ export class VioCart extends LitElement {
                       `
                   : ''}
                 ${renderPaymentMarks(this.availableMethods)}
-                ${this.renderBrandHighlights()}
               </div>
             `}
       </aside>
@@ -1382,7 +1393,7 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * The selling brand's promises under the ways to pay, as in the product
+   * The selling brand's promises under what the cart comes to, as in the product
    * detail (one article = one brand: the cart's brand). Hidden with the theme's
    * `cartHighlightsDisplay: 'none'`; nothing when the brand has none.
    */

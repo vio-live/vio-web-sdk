@@ -16,6 +16,17 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **The cart's totals scroll with the lines**: «Dine rabatter», the code field, «Sum», «Frakt», «Du sparer»,
+  «Totalt» and the brand's promises sit right under the products and scroll with them. Only the ways to pay
+  stay fixed at the bottom of the cart, so the last thing in it is the payment button (with the totals in the
+  fixed footer, the products got a sliver of the sheet on a phone).
+
+### Upgrade notes
+- A host that styled the cart's footer (`.footer` has no part) to hold the totals: they are in a new part,
+  `cart-summary`, inside the scrolling body. The parts of the rows (`cart-shipping`, `cart-total`,
+  `cart-discount`, `discount-list`, `highlight`, …) are unchanged.
+
 ## 0.46.0 — 2026-12-04
 
 The cart names every discount together and says what they save, and the brand's prices show exactly as its web

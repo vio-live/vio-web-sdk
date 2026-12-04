@@ -1478,24 +1478,26 @@ export class VioCart extends LitElement {
     const from = rate !== null && rate > 0 && [...this.carts.values()].some(
       (cart) => cart.items.length > 0 && cartShippingIsFrom(cart.items, cart.currency),
     )
-    // What takes the shipping off (ADR-0045) — only for a known rate: the price
+    // What takes the shipping off (ADR-0045) — for a known rate: the price
     // before struck through and «Gratis (KODE)» when it covers it. An unknown
-    // rate stays «Beregnes i kassen», a «from» price stays one (which rate is
-    // chosen, and whether a cap covers it, is not known yet).
-    const discounted = from
-      ? null
-      : shippingDiscountView(
-          rate,
-          [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
-          this.primaryCurrency,
-        )
+    // rate stays «Beregnes i kassen». A «from» price takes it off too: before
+    // a rate is chosen, shopcart judges the free shipping against the
+    // cheapest one and its amount is what comes off that one, so the «from»
+    // price and the «from» total are that rate less it — what «Dine rabatter»
+    // and «Du sparer» already count. The «fra» stays on the total: the rate,
+    // and whether a cap covers a dearer one, is chosen in Vipps.
+    const discounted = shippingDiscountView(
+      rate,
+      [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
+      this.primaryCurrency,
+    )
     const shipping = discounted ? discounted.after : rate
     const fra = from ? 'fra ' : ''
     return html`
       <div class="shipping-row" part="cart-shipping">
         <span class="subtotal-label">Frakt</span>
         <span>${discounted
-          ? html`${discounted.before ? html`<s class="shipping-before">${discounted.before}</s>` : ''}${discounted.value}`
+          ? html`${discounted.before ? html`<s class="shipping-before">${fra}${discounted.before}</s>` : ''}${discounted.after > 0 ? fra : ''}${discounted.value}`
           : shipping === null
           ? 'Beregnes i kassen'
           : shipping <= 0

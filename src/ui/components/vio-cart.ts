@@ -59,6 +59,8 @@ import { onlyVariantId, promotionSuggestionStyles, renderPromotionSuggestions, s
 import type { Product } from '../../core/types.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
+import { discountListEntries, discountListStyles, renderDiscountList, renderSavingsRow, savingsOf } from '../discount-list.js'
+import { promotionHintLead } from '../discount-texts.js'
 
 /** Stripe wordmark, inlined so the published article needs no asset path. */
 const STRIPE_LOGO_SRC =
@@ -108,6 +110,15 @@ function cartShippingIsFrom(items: ReadonlyArray<{ shipping?: unknown; available
   return items.some(
     (item) => (item.availableShippings ?? []).filter((r) => ratePrice(r, currency) !== null).length > 1,
   )
+}
+
+/** The code the carts carry, as their answers say it: its text, `''` for a campaign's, `undefined` without one. */
+function codeOnCarts(carts: ReadonlyArray<{ discountCode?: string; discountSource?: string }>): string | undefined {
+  for (const cart of carts) {
+    if (cart.discountCode) return cart.discountCode
+    if (cart.discountSource === 'CAMPAIGN') return ''
+  }
+  return undefined
 }
 
 export class VioCart extends LitElement {
@@ -196,6 +207,7 @@ export class VioCart extends LitElement {
     host: this,
     sponsorIds: () => [...this.carts.values()].filter((c) => c.items.length > 0).map((c) => c.sponsorId),
     followsCart: true,
+    appliedInList: true,
   })
 
   private boundOnCartChange = (e: Event): void => {
@@ -621,6 +633,7 @@ export class VioCart extends LitElement {
     promotionHintStyles,
     promotionSuggestionStyles,
     discountFieldStyles,
+    discountListStyles,
     paymentMarksStyles,
     vippsOnlyStyles,
   ]
@@ -1260,6 +1273,7 @@ export class VioCart extends LitElement {
                 )}
               </div>
               <div class="footer">
+                ${this.renderDiscountList()}
                 ${this.discountField.render()}
                 <div class="subtotal-row">
                   <span class="subtotal-label">${this.subtotalLabel}</span>
@@ -1408,6 +1422,7 @@ export class VioCart extends LitElement {
       return renderPromotionHint(hint, cart.currency, {
         badge: promotion?.badge,
         onALine,
+        pill: false,
         after: renderPromotionSuggestions(suggestions, {
           hint,
           promotion,
@@ -1476,6 +1491,7 @@ export class VioCart extends LitElement {
             ? 'Gratis'
             : `${fra}${formatPrice(shipping, this.primaryCurrency)}`}</span>
       </div>
+      ${this.renderSavings()}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span>Totalt</span>
@@ -1500,6 +1516,48 @@ export class VioCart extends LitElement {
     return carts.length > 0 && carts.every((cart) => this.shippingPickedAtCheckoutOf(cart))
   }
 
+  /** The carts with lines. */
+  private cartsWithLines(): SponsorCartState[] {
+    return [...this.carts.values()].filter((c) => c.items.length > 0)
+  }
+
+  /**
+   * «Dine rabatter»: the brand's promotions that apply, the code on the cart
+   * (with its «Fjern»), a free shipping and the promotions still locked —
+   * together, over the totals.
+   */
+  private renderDiscountList() {
+    const carts = this.cartsWithLines()
+    if (carts.length === 0) return ''
+    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
+    const percentages = new Map<string, number | null | undefined>()
+    for (const cart of carts) for (const p of cart.promotions ?? []) percentages.set(p.id, p.percentage)
+    const shippingDiscounts = carts.flatMap((c) => c.shippingDiscounts ?? [])
+    const current = this.discountField.currentCode() ?? codeOnCarts(carts)
+    const code = current === undefined ? null : { label: current || this.campaignCodeLabel(shippingDiscounts) }
+    const locked = carts.flatMap((cart) =>
+      promotionHintsToShow(cart.promotionHints).map((hint) => ({
+        title: hint.title,
+        lead: promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), hint.currency || cart.currency)) ?? '',
+      })),
+    )
+    const entries = discountListEntries({ parts, percentages, code, shippingDiscounts, locked, currency: this.primaryCurrency })
+    return renderDiscountList(entries, { onRemove: this.discountField.removeCode, removing: this.discountField.isRemoving() })
+  }
+
+  /** A campaign's code is not shown: its free shipping's own title when it says one, else «Kampanjekode». */
+  private campaignCodeLabel(shippingDiscounts: ReadonlyArray<{ source?: string; title?: string | null }>): string {
+    const titled = shippingDiscounts.find((d) => d?.source === 'CODE' && d.title && d.title !== DISCOUNT_TEXT.freeShipping)
+    return titled?.title || DISCOUNT_TEXT.campaignCode
+  }
+
+  /** «Du sparer»: the discounts and the free shipping together. */
+  private renderSavings() {
+    const carts = this.cartsWithLines()
+    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
+    return renderSavingsRow(savingsOf(parts, carts.flatMap((c) => c.shippingDiscounts ?? [])), this.primaryCurrency)
+  }
+
   /**
    * «Rabatt (KODE)  −52 Kr» — what the discount code takes off the lines —
    * and «Kampanje (PARTY25)  −300 Kr» for each brand promotion (ADR-0044);
@@ -1511,6 +1569,14 @@ export class VioCart extends LitElement {
     const parts = mergeDiscountParts(
       [...this.carts.values()].filter((c) => c.items.length > 0).map((c) => cartDiscountParts(c)),
     )
+    // Each one is named in «Dine rabatter»: several are one row here.
+    if (parts.length > 1) {
+      const total = parts.reduce((sum, part) => sum + part.amount, 0)
+      return html`<div class="discount-row" part="cart-discount">
+        <span class="subtotal-label">${DISCOUNT_TEXT.discountsTotal}</span>
+        <span>−${formatPrice(Math.round(total * 100) / 100, this.primaryCurrency)}</span>
+      </div>`
+    }
     return parts.map((part) => {
       const row = discountPartRow(part, this.primaryCurrency)
       return html`<div class="discount-row" part=${part.kind === 'promotion' ? 'cart-discount cart-promotion' : 'cart-discount'}>

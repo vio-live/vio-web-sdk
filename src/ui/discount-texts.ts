@@ -66,6 +66,18 @@ export const DISCOUNT_TEXT = {
   /** In the field, in place of the code, when the cart carries its campaign's — whose code is never shown. */
   fieldCampaignApplied: 'Rabatt lagt til',
 
+  // ── «Dine rabatter» in the cart: every discount together, and what they save ──
+  /** Over the list of the cart's discounts (and read out for it). */
+  discountListLabel: 'Dine rabatter',
+  /** The name of a campaign's code in that list, when it is not shown and says no title of its own. */
+  campaignCode: 'Kampanjekode',
+  /** After a promotion's percentage in that list («25 % rabatt»). */
+  discountWord: 'rabatt',
+  /** The totals' row of several discounts together. */
+  discountsTotal: 'Rabatter',
+  /** What the discounts and the free shipping save together. */
+  youSave: 'Du sparer',
+
   // ── Why a code was refused (said for a code the shopper typed; never for the page's own) ──
   couponNotFound: 'Rabattkoden finnes ikke.',
   couponExpired: 'Rabattkoden er ikke lenger gyldig.',
@@ -234,6 +246,11 @@ export function promotionConditions(conditions: { minQuantity?: number | null; m
   if (units) return `ved kjøp av ${units} varer`
   if (amount) return `ved kjøp for minst ${amount}`
   return null
+}
+
+/** Over the products that would unlock a promotion, in the cart: «Legg til for å få PARTY25». */
+export function promotionSuggestionsHeading(title: string): string {
+  return `Legg til for å få ${title}`
 }
 
 /** The last day in the banner: «t.o.m. 06.12» (`day` already «dd.mm»). */

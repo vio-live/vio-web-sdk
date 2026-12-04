@@ -29,6 +29,7 @@ import {
   promotionHintLead,
   promotionPillStatus,
   promotionRowLabel,
+  promotionSuggestionsHeading,
 } from './discount-texts.js'
 
 /** The part of a line its price is drawn from. */
@@ -194,6 +195,8 @@ export function renderPromotionHint(
     onALine?: boolean
     /** What goes under it (the suggested products). */
     after?: unknown
+    /** `false`: no pill — the cart names the promotion in «Dine rabatter» and keeps here what to add. */
+    pill?: boolean
   } = {},
 ) {
   if (!hint) return ''
@@ -203,6 +206,14 @@ export function renderPromotionHint(
   const saving = hint.potentialSaving > 0 ? formatPrice(hint.potentialSaving, currency) : ''
   const status = promotionPillStatus(hint.potentialSaving, saving, opts.onALine)
   const style = opts.badge ? `background:${opts.badge.background};color:${opts.badge.text}` : ''
+  if (opts.pill === false) {
+    // The promotion and what it lacks are in «Dine rabatter»; here, only the products that would unlock it.
+    if (!opts.after) return ''
+    return html`<div class="promo-hint" part="promotion-hint">
+      <p class="promo-lead" part="promotion-lead">${promotionSuggestionsHeading(hint.title)}</p>
+      ${opts.after}
+    </div>`
+  }
   return html`<div class="promo-hint" part="promotion-hint" role="status">
     <span class="promo-pill" part="promotion-pill" style=${style}
       ><svg class="promo-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label=${DISCOUNT_TEXT.promotionLocked}

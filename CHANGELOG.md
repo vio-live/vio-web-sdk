@@ -16,6 +16,12 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.46.0 — 2026-12-04
+
+The cart names every discount together and says what they save, and the brand's prices show exactly as its web
+does (compared with villoid.no on the same products). 0.45.1 was prepared but never published: its changes are
+here.
+
 ### Changed
 - **«Dine rabatter» in the cart**: every discount the cart has, together, over the totals — the brand's
   promotions that apply («EKSTRA25 · 25 % rabatt · −1 067 Kr»), the code on the cart with its «Fjern» (a
@@ -28,19 +34,6 @@ and *when*, and links there.
 - **No promotion pill over the lines**: the promotion and what it lacks are in «Dine rabatter»; over the lines
   only the products that would unlock it, under «Legg til for å få PARTY25».
 - Several discounts are one «Rabatter» row in the totals (each is named in the list); one keeps its own row.
-
-### Upgrade notes
-- A host that styled `::part(promotion-pill)` in the cart: the cart has none now (the product badges keep
-  theirs). New parts: `discount-list`, `discount-entry`, `discount-entry-title`, `discount-entry-detail`,
-  `discount-entry-value`, `cart-savings`.
-- The checkout's own code field is unchanged.
-
-## 0.45.1 — 2026-12-04
-
-The brand's promotions and its price before and after, now exactly as the brand's web shows them
-(compared with villoid.no on the same products).
-
-### Changed
 - **Whole kroner**: a shop priced in whole kroner shows every amount of its price display rounded to
   the krone, half up — the main price, «Opprinnelig» and «Siste laveste pris» (a 25 % promotion on
   1 139 Kr shows «854 Kr»; the cart still charges 854,25). The percentages are worked out from the
@@ -54,8 +47,12 @@ The brand's promotions and its price before and after, now exactly as the brand'
   reached). The banner and the other condition lines keep «for minst».
 
 ### Upgrade notes
-- Nothing to do. A host that reads the texts of the product page's block, or the main price of a
-  card with the price display on, sees the new ones.
+- A host that styled `::part(promotion-pill)` in the cart: the cart has none now (the product badges keep
+  theirs). New parts: `discount-list`, `discount-entry`, `discount-entry-title`, `discount-entry-detail`,
+  `discount-entry-value`, `cart-savings`.
+- The checkout's own code field is unchanged.
+- A host that reads the texts of the product page's block, or the main price of a card with the price
+  display on, sees the new ones.
 
 ## 0.45.0 — 2026-12-03
 

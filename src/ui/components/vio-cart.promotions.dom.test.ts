@@ -194,9 +194,26 @@ describe('ADR-0045 in the cart', () => {
     expect(el.shadowRoot!.querySelector('.total-row')).toBeNull()
   })
 
-  it('several rates and none chosen: the «fra» price stays — never «Gratis» for a rate not chosen yet', async () => {
+  it('several rates and none chosen: the free shipping comes off the cheapest, and the total stays a «fra» without it', async () => {
+    // QA, 2026-12-04: «Du sparer 29» and «Totalt fra 1 708» side by side for
+    // a dress of 1 679 that cost 1 679 in Vipps.
     const two = { ...DRESS, availableShippings: [rate(49), { ...rate(149), id: 'home' }] }
     const el = await cart([two], { shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 49, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row .shipping-before'))).toBe('fra 49 Kr')
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt fra 49 KrGratis (FRIFRAKT)')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt fra 1 199 Kr')
+  })
+
+  it('several rates and a free shipping that takes off only part of the cheapest: the rest, still «fra»', async () => {
+    const two = { ...DRESS, availableShippings: [rate(49), { ...rate(149), id: 'home' }] }
+    const el = await cart([two], { shippingDiscounts: [{ source: 'CODE', code: 'HALV', amount: 20, currency: 'NOK' }] })
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt fra 49 Krfra 29 Kr')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt fra 1 228 Kr')
+  })
+
+  it('several rates and no free shipping: the «fra» price as always', async () => {
+    const two = { ...DRESS, availableShippings: [rate(49), { ...rate(149), id: 'home' }] }
+    const el = await cart([two])
     expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt fra 49 Kr')
     expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt fra 1 248 Kr')
   })

@@ -69,6 +69,8 @@ export const priceDisplayStyles = css`
     color: var(--vio-color-text-secondary, #666);
   }
   .price-ref s { color: var(--vio-color-text-tertiary, #999); }
+  /* «−48 %» in the reduced price's red, as the brand's web shows it. */
+  .price-ref-off { color: var(--vio-promo-price-color, var(--vio-color-accent, #c14a3b)); }
   .price-info {
     align-self: flex-start;
     width: 18px;

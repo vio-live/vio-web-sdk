@@ -16,6 +16,21 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.46.2 — 2026-12-04
+
+The product page says when the cart already has free shipping from a code.
+
+### Added
+- **Free shipping from a code on the product page**: under the price, after the brand's promotion, the free
+  shipping the brand's cart has from a code, as the cart names it: «ALLERFRAKT · Gratis frakt» when the campaign
+  shows its code (or the shopper typed it), just «Gratis frakt» when it does not. The line under the price says
+  «Gratis frakt» instead of «Frakt fra 39 Kr» when the code takes the cheapest delivery off. In the soft green of
+  «Dine rabatter» (same variables); part `free-shipping`.
+
+### Upgrade notes
+- It shows once the brand's cart has a line: before, the page knows the campaign's code only by reference
+  (`discount: { ref }` of the bootstrap), so on the first product, with the cart empty, it does not show.
+
 ## 0.46.1 — 2026-12-04
 
 On a phone the cart shows its products and what they come to together.

@@ -64,6 +64,7 @@ import { DialogFocus } from '../dialog-focus.js'
 import { BottomSheet } from '../bottom-sheet.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { HIGHLIGHT_ICONS, highlightsStyles, renderHighlights } from '../highlights.js'
+import { freeShippingNoteStyles, renderFreeShippingNote } from '../discount-list.js'
 import { emitCta, trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
 import { toCampaignId } from '../../core/slots.js'
@@ -1434,6 +1435,7 @@ export class VioProductDetail extends LitElement {
     }
   `,
     highlightsStyles('detail'),
+    freeShippingNoteStyles,
     vippsOnlyStyles,
     promotionPriceStyles,
     priceDisplayStyles,
@@ -3042,15 +3044,16 @@ export class VioProductDetail extends LitElement {
   }
 
   /**
-   * Under the price: «Frakt fra X · 14 dagers angrerett» (or «Gratis frakt · …»,
-   * or «Frakt beregnes i kassen · …» when the checkout picks the delivery).
+   * Under the price: «Frakt fra X · 14 dagers angrerett» (or «Gratis frakt · …»
+   * — also when the cart's code takes the cheapest delivery off, as ALLERFRAKT
+   * does —, or «Frakt beregnes i kassen · …» when the checkout picks the delivery).
    */
   private renderDeliveryNote() {
     const ship = this.shippingFrom
     const shipping = this.shippingAtCheckout
       ? 'Frakt beregnes i kassen'
       : ship
-        ? ship.price <= 0
+        ? ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price
           ? 'Gratis frakt'
           : `Frakt fra ${formatPrice(ship.price, ship.currency)}`
         : ''
@@ -3316,6 +3319,7 @@ export class VioProductDetail extends LitElement {
               ${promo ? renderPromotionBadge(promo) : ''}
             </div>`)
         this.pushPromotionBlock(parts, promo, condition)
+        this.pushFreeShippingNote(parts)
       } else {
         parts.push(html`<div class="price-row">
               <span class="price ${promo ? 'promo' : ''}" part="price">${promo
@@ -3335,6 +3339,7 @@ export class VioProductDetail extends LitElement {
               ${promo ? renderPromotionBadge(promo) : ''}
             </div>`)
         this.pushPromotionBlock(parts, promo, condition)
+        this.pushFreeShippingNote(parts)
       }
     }
     return html`<div class="headline">
@@ -3365,6 +3370,32 @@ export class VioProductDetail extends LitElement {
     } catch {
       return null
     }
+  }
+
+  /**
+   * The free shipping the brand's cart already has from a code — the
+   * campaign's (ALLERFRAKT) or one the shopper typed — with what it takes off
+   * the shipping. `code` is its name when the cart may show it (a typed code,
+   * or a campaign that shows its code), else null. The page only knows it once
+   * the cart has a line: before, the campaign's code is only a reference
+   * (`campaign-discount.ts`). null without one.
+   */
+  private cartFreeShipping(): { code: string | null; amount: number } | null {
+    const cart = Vio.cart.getCart(this.sponsorId)
+    if (!cart || cart.items.length === 0) return null
+    const free = (cart.shippingDiscounts ?? []).find((d) => d?.source === 'CODE' && Number(d.amount) > 0)
+    if (!free) return null
+    const named = free.code || (free.title && free.title !== DISCOUNT_TEXT.freeShipping ? free.title : '')
+    return { code: named || null, amount: Number(free.amount) }
+  }
+
+  /**
+   * Under the price, after the brand's promotion: the cart's free shipping
+   * from a code, as the cart names it (Angelo, 2026-12-04).
+   */
+  private pushFreeShippingNote(parts: unknown[]): void {
+    const free = this.cartFreeShipping()
+    if (free) parts.push(renderFreeShippingNote(free.code))
   }
 
   /**

@@ -16,6 +16,10 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.46.1 — 2026-12-04
+
+On a phone the cart shows its products and what they come to together.
+
 ### Changed
 - **The cart's totals scroll with the lines**: «Dine rabatter», the code field, «Sum», «Frakt», «Du sparer»,
   «Totalt» and the brand's promises sit right under the products and scroll with them. Only the ways to pay

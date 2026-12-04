@@ -134,6 +134,40 @@ export function renderDiscountList(entries: ReadonlyArray<DiscountListEntry>, op
   </div>`
 }
 
+/**
+ * On the product page, under the price: the free shipping the brand's cart
+ * already has from a code, as the cart names it — the code when the cart may
+ * show it («ALLERFRAKT · Gratis frakt»), else just «Gratis frakt».
+ */
+export function renderFreeShippingNote(code: string | null) {
+  return html`<div class="free-shipping-note" part="free-shipping" role="status">
+    <span class="discount-entry-icon">${ICONS.truck}</span>
+    ${code
+      ? html`<span class="free-shipping-code">${code}</span> <span class="free-shipping-detail">${DISCOUNT_TEXT.freeShipping}</span>`
+      : html`<span class="free-shipping-code">${DISCOUNT_TEXT.freeShipping}</span>`}
+  </div>`
+}
+
+/** Its styles, in the soft green of «Dine rabatter» (same variables). */
+export const freeShippingNoteStyles = css`
+  .free-shipping-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: var(--vio-radius-md, 4px);
+    background: var(--vio-discount-bg, #f3f8ee);
+    border: 1px solid var(--vio-discount-border, #dcebc8);
+    color: var(--vio-discount-color, #3b6d11);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .free-shipping-note .discount-entry-icon { display: inline-flex; flex: 0 0 auto; }
+  .free-shipping-note .discount-entry-icon svg { width: 18px; height: 18px; }
+  .free-shipping-code { font-weight: 700; color: var(--vio-discount-strong, #27500a); overflow-wrap: anywhere; }
+`
+
 /** «Du sparer 1 106 Kr», or nothing when nothing is saved. */
 export function renderSavingsRow(savings: number, currency?: string) {
   if (!(savings > 0)) return nothing

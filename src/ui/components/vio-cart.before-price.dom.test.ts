@@ -92,7 +92,7 @@ describe('the footer', () => {
   it('no row adds the cuts up: the rows are the ones a cart always had, then «Til kassen»', async () => {
     const el = await cart([{ ...CREAM, shipping: rate(49) }, BALM])
     expect(el.shadowRoot!.textContent).not.toMatch(/Du sparer/i)
-    const order = [...el.shadowRoot!.querySelectorAll('.footer > div, .footer > .checkout-btn')].map((n) => n.className)
+    const order = [...el.shadowRoot!.querySelectorAll('.summary > div, .footer > .checkout-btn')].map((n) => n.className)
     expect(order).toEqual(['subtotal-row', 'shipping-row', 'total-row', 'checkout-btn'])
   })
 

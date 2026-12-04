@@ -129,7 +129,7 @@ describe('where the field shows', () => {
     const el = await cart()
     expect(field(el)?.tagName).toBe('FORM')
     expect(input(el).value).toBe('')
-    expect(el.shadowRoot!.querySelector('.footer')!.firstElementChild).toBe(field(el))
+    expect(el.shadowRoot!.querySelector('.summary')!.firstElementChild).toBe(field(el))
   })
 
   it('so does a page whose link carried ?vio_discount=', async () => {
@@ -157,7 +157,7 @@ describe('where the field shows', () => {
     expect(text(applyButton(el))).toBe('Bruk')
     // Nothing typed: nothing to send.
     expect(applyButton(el).disabled).toBe(true)
-    expect(el.shadowRoot!.querySelector('.footer')!.firstElementChild).toBe(field(el))
+    expect(el.shadowRoot!.querySelector('.summary')!.firstElementChild).toBe(field(el))
     // Marked for button tracking, like every button of the cart.
     expect(applyButton(el).getAttribute('data-vio-cta')).toBe('discount_apply')
   })
@@ -391,7 +391,7 @@ describe('the page\'s own code (discountCode) — nobody typed it', () => {
     page({ discountCode: 'gratis_face_mask' })
     busy = pageCode
     const el = await cart()
-    const seen = () => el.shadowRoot!.querySelector('.footer')!.textContent ?? ''
+    const seen = () => ['.summary', '.footer'].map((s) => el.shadowRoot!.querySelector(s)!.textContent ?? '').join(' ')
     expect(seen()).not.toContain('gratis_face_mask')
     busy = undefined
     await cartChanged(el)

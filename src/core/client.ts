@@ -846,8 +846,9 @@ class VioFacade {
    * the campaign in context, or the cart's channel) — the live one
    * (`[startsAt, endsAt)` by this browser's clock) whose products include
    * `productId`, for the page's market (`markets`) and, when given, the
-   * product's currency (and `quantity` — units bought at once — within its
-   * `maxQuantity`); the largest percentage when there are several.
+   * product's currency (`quantity`, units bought at once, hides nothing: its
+   * `maxQuantity` is how many units it discounts, the cheapest first); the
+   * largest percentage when there are several.
    * `null` before the bootstrap or when none. What the cards and the product
    * page draw their badge and promotion price from — a host drawing its own
    * cards asks the same, and works the price out with `promotionUnitPrice`.

@@ -2572,8 +2572,9 @@ export class VioProductDetail extends LitElement {
   /**
    * The open product's promotion and whether THIS purchase gets it: the
    * chosen quantity at its list price, with the brand's cart as it is (its
-   * lines count too) — units against `minQuantity` / `maxQuantity`, amount
-   * against `minSubtotal` (`promotionConditionsMet`). `null` without a promotion.
+   * lines count too) — units against `minQuantity`, amount against
+   * `minSubtotal` (`promotionConditionsMet`; over `maxQuantity` it is still
+   * met, on that many units). `null` without a promotion.
    */
   private promotionPurchase(): { view: NonNullable<ReturnType<VioProductDetail['promotionView']>>; check: PromotionCheck } | null {
     const view = this.promotionView()

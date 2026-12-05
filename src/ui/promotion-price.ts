@@ -38,7 +38,7 @@ export interface ProductPromotionInput {
   currency?: string
   campaignId?: CampaignHint
   now?: number
-  /** Units bought at once (the product page's quantity): above the promotion's `maxQuantity` nothing is shown. */
+  /** Units bought at once (the product page's quantity). Its `maxQuantity` hides nothing: it is how many units it discounts. */
   quantity?: number
 }
 

@@ -173,14 +173,20 @@ export interface PromotionContext {
   country?: string
   /** The product's currency; a promotion whose minimum is in another one is not applied by Commerce. */
   currency?: string
-  /** Units bought at once (the product page's quantity): above the promotion's `maxQuantity` it is not shown. */
+  /**
+   * Units bought at once (the product page's quantity). Accepted, and no
+   * longer hides anything: a promotion's `maxQuantity` is how many units it
+   * discounts, the cheapest first — more units still get it on that many
+   * (shopcart, 2026-12).
+   */
   quantity?: number
 }
 
 /**
  * Whether Commerce would apply the promotion to a cart of this market and
- * currency, for this many units (ADR-0044 → shopcart). `markets: []` is
- * nowhere; `null` every market.
+ * currency (ADR-0044 → shopcart). `markets: []` is nowhere; `null` every
+ * market. However many units: its `maxQuantity` only says how many of them
+ * it discounts.
  */
 function appliesIn(promotion: SponsorPromotion, ctx: PromotionContext): boolean {
   if (Array.isArray(promotion.markets)) {
@@ -190,8 +196,6 @@ function appliesIn(promotion: SponsorPromotion, ctx: PromotionContext): boolean 
   }
   const currency = text(ctx.currency).toUpperCase()
   if (promotion.minSubtotal && currency && promotion.minSubtotal.currency !== currency) return false
-  const quantity = num(ctx.quantity)
-  if (quantity !== undefined && promotion.maxQuantity && quantity > promotion.maxQuantity) return false
   return true
 }
 
@@ -313,11 +317,12 @@ export interface PromotionLine {
   currency?: string
 }
 
-/** What a purchase lacks to get a promotion (`met`: nothing), and whether it buys more units than it takes. */
+/** What a purchase lacks to get a promotion (`met`: nothing), and whether it buys more units than it discounts. */
 export interface PromotionCheck {
   met: boolean
   itemsMissing: number
   amountMissing: number
+  /** More units of its products than its `maxQuantity`: the dearest of them go at list price. Not a condition. */
   overMax: boolean
 }
 
@@ -325,11 +330,13 @@ export interface PromotionCheck {
  * Whether these lines — the brand's cart as it is plus what is about to be
  * bought — meet the promotion's conditions, counted as Commerce counts them
  * (ADR-0044 → shopcart): the lines of its products (`productIds`), their
- * units against `minQuantity` (at least one) and `maxQuantity`, their list
- * prices in the minimum's currency against `minSubtotal`. A line in another
- * currency counts no amount. What the page knows of the products is the
- * channel's products the promotion is for: an estimate of Commerce's own
- * check, which decides in the cart.
+ * units against `minQuantity` (at least one), their list prices in the
+ * minimum's currency against `minSubtotal`. A line in another currency
+ * counts no amount. `maxQuantity` is no condition: over it the promotion is
+ * still met, on that many units, the cheapest first (`overMax` says so).
+ * What the page knows of the products is the channel's products the
+ * promotion is for: an estimate of Commerce's own check, which decides in
+ * the cart.
  */
 export function promotionConditionsMet(
   promotion: Pick<SponsorPromotion, 'productIds' | 'minQuantity' | 'maxQuantity' | 'minSubtotal'>,
@@ -349,7 +356,7 @@ export function promotionConditionsMet(
   const itemsMissing = Math.max(0, Math.max(1, promotion.minQuantity ?? 1) - units)
   const amountMissing = promotion.minSubtotal ? Math.max(0, Math.round((promotion.minSubtotal.amount - amount) * 100) / 100) : 0
   const overMax = !!promotion.maxQuantity && units > promotion.maxQuantity
-  return { met: itemsMissing === 0 && amountMissing <= 0 && !overMax, itemsMissing, amountMissing, overMax }
+  return { met: itemsMissing === 0 && amountMissing <= 0, itemsMissing, amountMissing, overMax }
 }
 
 /**
@@ -589,24 +596,58 @@ export interface PromotionCartLine extends PromotionLine {
 }
 
 /**
+ * How many units of each line (by position) a promotion discounts: every
+ * unit of its products' lines, or — with a `maxQuantity` — that many of
+ * them, the cheapest first, as Commerce hands them out (shopcart
+ * `promotionAllotment`). Units of the same price go in the lines' order.
+ */
+export function promotionUnitsOf(
+  lines: ReadonlyArray<PromotionLine>,
+  promotion: Pick<SponsorPromotion, 'productIds'> & Partial<Pick<SponsorPromotion, 'maxQuantity'>>,
+): number[] {
+  const ids = Array.isArray(promotion.productIds) ? promotion.productIds : []
+  const max = num(promotion.maxQuantity)
+  let left = max !== undefined && max >= 1 ? Math.floor(max) : Infinity
+  const units = lines.map(() => 0)
+  const order = lines
+    .map((line, index) => ({
+      index,
+      productId: Number(line?.productId),
+      qty: Math.floor(num(line?.quantity) ?? 0),
+      unitMinor: Math.round((num(line?.unitPrice) ?? 0) * 100),
+    }))
+    .filter((line) => line.qty > 0 && line.unitMinor > 0 && ids.includes(line.productId))
+    .sort((a, b) => a.unitMinor - b.unitMinor || a.index - b.index)
+  for (const line of order) {
+    if (left <= 0) break
+    const taken = Math.min(line.qty, left)
+    units[line.index] = taken
+    left -= taken
+  }
+  return units
+}
+
+/**
  * What the brand's cart will cost once Commerce applies the promotion to it —
- * for a purchase that meets it, before Commerce has said (ADR-0044): each
- * line of the promotion's products at the promotion's price per unit, rounded
- * to the øre as Commerce rounds it (`promotionUnitPrice`) — or what Commerce
- * already takes off that line when that is more (per line the larger of a
- * code and a promotion wins; a line the promotion is on already keeps the
- * server's own amount) — and every other line at what it costs now. `null`
- * when the lines are not all in one currency: no total rather than a wrong one.
+ * for a purchase that meets it, before Commerce has said (ADR-0044): the
+ * units of the promotion's products it discounts (`promotionUnitsOf`: all,
+ * or the cheapest up to its `maxQuantity`) at the promotion's price per unit,
+ * rounded to the øre as Commerce rounds it (`promotionUnitPrice`) — or what
+ * Commerce already takes off that line when that is more (per line the
+ * larger of a code and a promotion wins; a line the promotion is on already
+ * keeps the server's own amount) — and every other unit at what it costs
+ * now. `null` when the lines are not all in one currency: no total rather
+ * than a wrong one.
  */
 export function promotionCartTotal(
   lines: ReadonlyArray<PromotionCartLine>,
-  promotion: Pick<SponsorPromotion, 'productIds' | 'percentage'>,
+  promotion: Pick<SponsorPromotion, 'productIds' | 'percentage'> & Partial<Pick<SponsorPromotion, 'maxQuantity'>>,
   currency?: string,
 ): number | null {
   const money = text(currency).toUpperCase()
-  const ids = Array.isArray(promotion.productIds) ? promotion.productIds : []
+  const units = promotionUnitsOf(lines, promotion)
   let totalMinor = 0
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const lineCurrency = text(line?.currency).toUpperCase()
     if (money && lineCurrency && lineCurrency !== money) return null
     const qty = num(line?.quantity) ?? 0
@@ -615,9 +656,9 @@ export function promotionCartTotal(
     const listMinor = Math.round(unit * 100) * qty
     const hadMinor = Math.min(listMinor, Math.max(0, Math.round((num(line.discount) ?? 0) * 100)))
     let offMinor = hadMinor
-    if (ids.includes(Number(line.productId))) {
+    if (units[index]! > 0) {
       const perUnitOff = Math.round(unit * 100) - Math.round(promotionUnitPrice(unit, promotion.percentage) * 100)
-      offMinor = Math.max(hadMinor, perUnitOff * qty)
+      offMinor = Math.max(hadMinor, perUnitOff * units[index]!)
     }
     totalMinor += listMinor - offMinor
   }

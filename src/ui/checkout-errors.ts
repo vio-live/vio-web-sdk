@@ -28,6 +28,21 @@ export const EMPTY_CART_MESSAGE = 'Handlekurven er tom. Legg til et produkt og p
 /** A newer checkout replaced this one — the cart changed in another tab. */
 export const CART_CHANGED_MESSAGE =
   'Handlekurven ble endret i en annen fane. Last siden på nytt og prøv igjen.'
+/**
+ * The cart changed while the payment was being started (shopcart
+ * `CART_CHANGED`): an update landed between pricing and charging, so
+ * nothing was started — not another tab, so it says nothing about one.
+ */
+export const CART_CHANGED_WHILE_STARTING_MESSAGE = 'Handlekurven ble endret. Se over handlekurven og prøv igjen.'
+/** A payment for this cart is already being started (shopcart `PAYMENT_IN_PROGRESS`, a double tap). */
+export const PAYMENT_IN_PROGRESS_MESSAGE = 'En betaling for denne handlekurven pågår allerede. Vent litt og prøv igjen.'
+/**
+ * Back from Vipps: the payment was authorized for another cart than the one
+ * there is now (shopcart refused the order, `CART_CHANGED` or
+ * `ORDER_AMOUNT_MISMATCH`, and cancelled the authorization).
+ */
+export const CART_CHANGED_WHILE_PAYING_MESSAGE =
+  'Handlekurven ble endret mens du betalte, så betalingen ble avbrutt. Ingenting er trukket. Se over handlekurven og prøv igjen.'
 /** This cart was already paid for. */
 export const CART_PAID_MESSAGE = 'Denne handlekurven er allerede betalt. Start en ny handlekurv.'
 /** Everything else. */
@@ -71,6 +86,8 @@ export function friendlyPaymentError(raw: string, method: string): string {
   if (lower.includes('already been paid') || text.includes('CART_ALREADY_PAID')) {
     return CART_PAID_MESSAGE
   }
+  if (text.includes('PAYMENT_IN_PROGRESS')) return PAYMENT_IN_PROGRESS_MESSAGE
+  if (text.includes('CART_CHANGED')) return CART_CHANGED_WHILE_STARTING_MESSAGE
   if (text.includes(SHIPS_APART)) return norwegianSentence(text)
   return PAYMENT_START_FAILED_MESSAGE
 }

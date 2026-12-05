@@ -61,7 +61,7 @@ import { DialogFocus } from '../dialog-focus.js'
 import { trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
 import { BottomSheet } from '../bottom-sheet.js'
-import { errorText, friendlyPaymentError, paymentErrorText, withoutOtherMethodHint, CART_PAID_MESSAGE } from '../checkout-errors.js'
+import { errorText, friendlyPaymentError, paymentErrorText, withoutOtherMethodHint, CART_PAID_MESSAGE, CART_CHANGED_WHILE_PAYING_MESSAGE } from '../checkout-errors.js'
 import { isCheckoutSuperseded } from '../../core/checkout/checkout-manager.js'
 import { isGiftOnlyCart } from '../../core/cart/discount.js'
 import { discountReasonOfError } from '../../core/cart/discount-code.js'
@@ -1225,7 +1225,10 @@ export class VioCheckout extends LitElement {
   private async pollVippsStatus(
     checkoutId: string,
     sponsorId: number,
-  ): Promise<{ outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled' | 'market'; sawStatus: boolean }> {
+  ): Promise<{
+    outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'cancelled' | 'market' | 'cart-changed'
+    sawStatus: boolean
+  }> {
     let sawStatus = false
     for (let attempt = 0; attempt < VioCheckout.VIPPS_STATUS_MAX_ATTEMPTS; attempt++) {
       if (attempt > 0) {
@@ -1252,6 +1255,10 @@ export class VioCheckout extends LitElement {
         // promotion or free shipping (ADR-0044/0045): Commerce released the
         // reservation and made no order — said as such, the cart kept.
         if (state === 'PROMOTION_MARKET_MISMATCH') return { outcome: 'market', sawStatus }
+        // The payment was authorized for another cart than the one there is
+        // now (a unit added while the shopper was in the app): Commerce made
+        // no order and cancelled the authorization — said as such.
+        if (state === 'CART_CHANGED' || state === 'ORDER_AMOUNT_MISMATCH') return { outcome: 'cart-changed', sawStatus }
         if (state === 'AUTHORIZED') return { outcome: 'paid', sawStatus }
         if (state === 'CREATED') continue
         return { outcome: 'failed', sawStatus }
@@ -1274,7 +1281,7 @@ export class VioCheckout extends LitElement {
    * is the GetCheckout answer that said "paid", when there was one: the
    * receipt is read from it instead of asking again. */
   private applyReturnOutcome(
-    outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'market',
+    outcome: 'paid' | 'failed' | 'pending' | 'duplicate' | 'market' | 'cart-changed',
     sawStatus: boolean,
     vioMethod: string,
     sponsorId: number,
@@ -1312,6 +1319,10 @@ export class VioCheckout extends LitElement {
       const cart = sponsorId > 0 ? Vio.cart.getCart(sponsorId) : undefined
       const ctx = sponsorId > 0 ? marketRefusalContext(cart ?? { sponsorId }) : { markets: [], freeShipping: false }
       this.paymentError = promotionMarketText(ctx.markets, { freeShipping: ctx.freeShipping })
+      this.open = true
+      returnCancelled({ method: vioMethod, sponsorId, source: 'checkout', checkoutId })
+    } else if (outcome === 'cart-changed') {
+      this.paymentError = CART_CHANGED_WHILE_PAYING_MESSAGE
       this.open = true
       returnCancelled({ method: vioMethod, sponsorId, source: 'checkout', checkoutId })
     } else if (outcome === 'failed') {

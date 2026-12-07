@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.47.0 — 2026-12-07
+
 ### Added
 - **The campaign's free shipping** (ADR-0051): a campaign can make one of the brand's shipping methods free, set
   per campaign and brand in Vio's dashboard, with no code. The product page shows «Gratis frakt» under the price,

@@ -16,6 +16,39 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.46.5 — 2026-12-07
+
+The brand's promotions discount at most their maximum of units, and the checkout says why a payment stopped
+when the cart changed. Also brings 0.46.3 and 0.46.4, which were tagged on `main` but never published.
+
+### Fixed
+- **A promotion's maximum is how many units it discounts, not a condition**
+  ([#194](https://github.com/vio-live/vio-web-sdk/pull/194)): with more units than the promotion's maximum (80 in
+  the brand's shop), the product page and the cart still show the promotion and its price, and the total discounts
+  at most that many units, the cheapest first, as the brand's shop and Commerce do. Before, the page hid the
+  promotion and called the purchase unmet. See
+  [The brand's own promotions](README.md#the-brands-own-promotions--applied-by-commerce-no-code-adr-0044).
+- **Why a payment stopped, in Norwegian** ([#195](https://github.com/vio-live/vio-web-sdk/pull/195)):
+  - the cart changed while Vipps was being started: «Handlekurven ble endret. Se over handlekurven og prøv igjen.»;
+  - a payment for this cart is already starting (a double tap): «En betaling for denne handlekurven pågår
+    allerede. Vent litt og prøv igjen.»;
+  - back from Vipps, the payment was for another cart than the one there is now, so Commerce made no order and
+    cancelled the authorization: the checkout opens again with «Handlekurven ble endret mens du betalte, så
+    betalingen ble avbrutt. Ingenting er trukket. Se over handlekurven og prøv igjen.»
+- **Free shipping comes off the «fra» shipping and total too** (0.46.3,
+  [#190](https://github.com/vio-live/vio-web-sdk/pull/190)): with several rates and none chosen, «Frakt» shows the
+  cheapest rate struck through and «Gratis (CODE)», and «Totalt fra» is that much lower, as in «Dine rabatter» and
+  «Du sparer».
+- **The «−n %» beside the reference price** is in the reduced price's colour, as on the brand's web (0.46.4,
+  [#192](https://github.com/vio-live/vio-web-sdk/pull/192)).
+
+### ⚠️ Upgrade notes
+- Needs Commerce with ADR-0049 (shopcart `CART_CHANGED` and `PAYMENT_IN_PROGRESS`, promotions discounting at most
+  their maximum of units). In production since 2026-12-05; with an older Commerce the new texts never show and the
+  rest behaves as before.
+- No API, attribute or event changes. A host on 0.44.x or older should also read the upgrade notes of 0.45.0 to
+  0.46.2 below.
+
 ## 0.46.2 — 2026-12-04
 
 The product page says when the cart already has free shipping from a code.

@@ -134,6 +134,7 @@ import {
   type CartQueryOptions,
 } from '../api/cart-queries.js'
 import { getGlobalCountryCode, getGlobalCurrency, getGlobalLocale } from '../types.js'
+import { campaignFreeShippingOf } from '../campaign-free-shipping.js'
 
 /**
  * Best-effort human-readable string for an unknown thrown/rejected value.
@@ -1172,8 +1173,9 @@ export class CheckoutManager extends EventTarget {
    * A discount may be on a checkout of this sponsor — so GetCheckout asks for
    * the promotions and the shipping discounts: its cart carries a code, a
    * promotion, a shipping discount or a discounted line; or its selling block
-   * has promotions or ways to pay that take discounts (a cart already cleared,
-   * a return in another tab). Without a sponsor: asked, as before.
+   * has promotions, ways to pay that take discounts or the campaign's free
+   * shipping (a cart already cleared, a return in another tab). Without a
+   * sponsor: asked, as before.
    */
   private discountsMayBeOn(sponsorId: number | undefined): boolean {
     if (!sponsorId) return true
@@ -1190,11 +1192,20 @@ export class CheckoutManager extends EventTarget {
         return true
       }
       const facade = (globalThis as { __VIO_FACADE__?: { sponsorCommerce?: (id: number, ctx?: object) => unknown } }).__VIO_FACADE__
-      const block = facade?.sponsorCommerce?.(sponsorId, {}) as { commerce?: { promotions?: unknown; discountMethods?: unknown } } | null | undefined
+      const block = facade?.sponsorCommerce?.(sponsorId, {}) as
+        | { commerce?: { promotions?: unknown; discountMethods?: unknown; freeShipping?: unknown } }
+        | null
+        | undefined
       if (!block) return true
       const promotions = block.commerce?.promotions
       const methods = block.commerce?.discountMethods
-      return (Array.isArray(promotions) && promotions.length > 0) || !Array.isArray(methods) || methods.length > 0
+      return (
+        (Array.isArray(promotions) && promotions.length > 0) ||
+        !Array.isArray(methods) ||
+        methods.length > 0 ||
+        // The campaign's free shipping (ADR-0051), applied with no code.
+        campaignFreeShippingOf(block.commerce?.freeShipping) !== null
+      )
     } catch {
       return true
     }

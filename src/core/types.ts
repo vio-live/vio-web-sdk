@@ -128,6 +128,18 @@ export interface SponsorCommerceBlock {
     saveType?: 'percent' | 'amount'
     infoNote?: boolean
   } | null
+  /**
+   * The campaign makes one of the brand's shipping methods free (ADR-0051):
+   * the method (`shipping.id`), its name and the countries it has a price
+   * for. Absent when it does not (and from a Commerce that predates it).
+   * Read through `campaignFreeShippingOf` (core/campaign-free-shipping.ts),
+   * which drops what is malformed.
+   */
+  freeShipping?: {
+    shippingId: string
+    name: string
+    countries: string[]
+  } | null
 }
 
 /**

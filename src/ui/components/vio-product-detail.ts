@@ -50,8 +50,10 @@ import {
 } from '../promotion-price.js'
 import { shippingDescriptionOf } from '../../core/api/commerce.js'
 import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
+import { campaignFreeShippingAppliesIn, type CampaignFreeShipping } from '../../core/campaign-free-shipping.js'
 import {
   formatPrice,
+  getGlobalCountryCode,
   getGlobalCurrency,
   type Product,
   type ProductImage,
@@ -364,7 +366,7 @@ export class VioProductDetail extends LitElement {
    */
   @state() private shippingAtCheckout = false
   /** Every rate for the page's country, cheapest first — for «Frakt & retur». */
-  @state() private shippingRates: Array<{ name: string; price: number; currency: string; description: string; logoUrl: string }> = []
+  @state() private shippingRates: Array<{ id: string; name: string; price: number; currency: string; description: string; logoUrl: string }> = []
   @state() private isLoading = false
   @state() private fetchError = ''
   @state() private selectedOptions: SelectedOptions = {}
@@ -2839,13 +2841,13 @@ export class VioProductDetail extends LitElement {
       this.shippingAtCheckout = true
       return
     }
-    let rates: Array<{ name?: string; price: number; currency: string; description?: string; logoUrl?: string }> | null = null
+    let rates: Array<{ id?: string; name?: string; price: number; currency: string; description?: string; logoUrl?: string }> | null = null
     try {
       const product = Vio.commerceFor(this.sponsorId, { campaignId: this.commerceCampaigns() }).channel.product as {
         getShippingRates?: (
           id: number,
           o?: { currency?: string },
-        ) => Promise<Array<{ name?: string; price: number; currency: string; description?: string; logoUrl?: string }> | null>
+        ) => Promise<Array<{ id?: string; name?: string; price: number; currency: string; description?: string; logoUrl?: string }> | null>
       }
       rates = typeof product.getShippingRates === 'function'
         ? await product.getShippingRates(productId, { currency: this.currency })
@@ -2860,6 +2862,7 @@ export class VioProductDetail extends LitElement {
     const cheapest = usable[0]
     this.shippingFrom = cheapest ? { price: cheapest.price, currency: cheapest.currency || currency } : null
     this.shippingRates = usable.map((r) => ({
+      id: String(r.id ?? ''),
       name: String(r.name ?? ''),
       price: r.price,
       currency: r.currency || currency,
@@ -3046,15 +3049,16 @@ export class VioProductDetail extends LitElement {
 
   /**
    * Under the price: «Frakt fra X · 14 dagers angrerett» (or «Gratis frakt · …»
-   * — also when the cart's code takes the cheapest delivery off, as ALLERFRAKT
-   * does —, or «Frakt beregnes i kassen · …» when the checkout picks the delivery).
+   * — also when the cart's code or the campaign takes the cheapest delivery
+   * off —, or «Frakt beregnes i kassen · …» when the checkout picks the
+   * delivery).
    */
   private renderDeliveryNote() {
     const ship = this.shippingFrom
     const shipping = this.shippingAtCheckout
       ? 'Frakt beregnes i kassen'
       : ship
-        ? ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price
+        ? ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price || this.campaignFreeCovers(ship.price)
           ? 'Gratis frakt'
           : `Frakt fra ${formatPrice(ship.price, ship.currency)}`
         : ''
@@ -3375,28 +3379,70 @@ export class VioProductDetail extends LitElement {
 
   /**
    * The free shipping the brand's cart already has from a code — the
-   * campaign's (ALLERFRAKT) or one the shopper typed — with what it takes off
-   * the shipping. `code` is its name when the cart may show it (a typed code,
-   * or a campaign that shows its code), else null. The page only knows it once
-   * the cart has a line: before, the campaign's code is only a reference
-   * (`campaign-discount.ts`). null without one.
+   * campaign's or one the shopper typed — or, without one, from the campaign
+   * itself (ADR-0051), with what it takes off the shipping.
+   * `code` is its name when the cart may show it (a typed code, or a campaign
+   * that shows its code), else null — always null for the campaign's free
+   * shipping. The page only knows it once the cart has a line: before, the
+   * campaign's code is only a reference (`campaign-discount.ts`), and the
+   * campaign's free shipping is what the bootstrap says
+   * (`campaignFreeShippingHere`). null without one.
    */
   private cartFreeShipping(): { code: string | null; amount: number } | null {
     const cart = Vio.cart.getCart(this.sponsorId)
     if (!cart || cart.items.length === 0) return null
-    const free = (cart.shippingDiscounts ?? []).find((d) => d?.source === 'CODE' && Number(d.amount) > 0)
+    const off = (cart.shippingDiscounts ?? []).filter((d) => Number(d?.amount) > 0)
+    const free = off.find((d) => d?.source === 'CODE') ?? off.find((d) => d?.source === 'CAMPAIGN')
     if (!free) return null
+    if (free.source === 'CAMPAIGN') return { code: null, amount: Number(free.amount) }
     const named = free.code || (free.title && free.title !== DISCOUNT_TEXT.freeShipping ? free.title : '')
     return { code: named || null, amount: Number(free.amount) }
   }
 
   /**
+   * Before the brand's cart has a line: the campaign's free shipping
+   * (ADR-0051) the bootstrap gives the product's sponsor in the page's
+   * campaign — chosen as its promotions and price display are — when it is
+   * for the page's country. null once the cart has a line (its answer
+   * counts then), or without one.
+   */
+  private campaignFreeShippingHere(): CampaignFreeShipping | null {
+    const cart = Vio.cart.getCart(this.sponsorId)
+    if (cart && cart.items.length > 0) return null
+    try {
+      const facade = Vio as unknown as { campaignFreeShipping?: typeof Vio.campaignFreeShipping }
+      const config = typeof facade.campaignFreeShipping === 'function'
+        ? facade.campaignFreeShipping.call(Vio, this.sponsorId, { campaignId: this.commerceCampaigns() })
+        : null
+      return config && campaignFreeShippingAppliesIn(config, getGlobalCountryCode()) ? config : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Before the cart has a line, the campaign's free shipping takes the
+   * cheapest delivery (`price`) off: its method is among the product's rates
+   * here, and Commerce makes free any rate that costs no more than it.
+   */
+  private campaignFreeCovers(price: number): boolean {
+    const free = this.campaignFreeShippingHere()
+    if (!free) return false
+    const name = free.name.toLowerCase()
+    const method = this.shippingRates.find((r) => (r.id && r.id === free.shippingId) || (!!name && r.name.trim().toLowerCase() === name))
+    return !!method && price <= method.price
+  }
+
+  /**
    * Under the price, after the brand's promotion: the cart's free shipping
-   * from a code, as the cart names it (Angelo, 2026-12-04).
+   * from a code, as the cart names it (Angelo, 2026-12-04), or from the
+   * campaign — before the cart has a line, as the bootstrap says it
+   * (ADR-0051) — just «Gratis frakt».
    */
   private pushFreeShippingNote(parts: unknown[]): void {
     const free = this.cartFreeShipping()
     if (free) parts.push(renderFreeShippingNote(free.code))
+    else if (this.campaignFreeShippingHere()) parts.push(renderFreeShippingNote(null))
   }
 
   /**

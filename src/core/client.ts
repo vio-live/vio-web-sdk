@@ -106,6 +106,7 @@ import { getGlobalCountryCode, getGlobalCurrency } from './types.js'
 import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
 import { rememberedChannelProducts } from './channel-products.js'
 import { priceDisplayOf, type PriceDisplayConfig } from './price-display.js'
+import { campaignFreeShippingOf, type CampaignFreeShipping } from './campaign-free-shipping.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -360,6 +361,7 @@ class VioFacade {
         campaignDiscountNow: (sponsorId, campaignId) => this.campaignDiscountNowOf(created, sponsorId, campaignId),
         discountAllowed: (sponsorId, channelId) => this.discountAllowedOf(created, sponsorId, channelId),
         promotionsFor: (sponsorId, channelId) => this.promotionsOf(created, sponsorId, channelId),
+        freeShippingFor: (sponsorId) => this.freeShippingOf(created, sponsorId),
       })
       // Only the current connection's events reach the page's listeners.
       for (const type of ['change', 'error']) {
@@ -437,6 +439,23 @@ class VioFacade {
       if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
       const block = this.sponsorCommerce(sponsorId, channelId ? { channelId, retired: true } : {})
       return sponsorPromotionsOf(block?.commerce?.promotions)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Whether a campaign of the bootstrap makes one of the sponsor's shipping
+   * methods free somewhere (ADR-0051) — any of its selling blocks: a line
+   * from that campaign gets it in any cart of the brand. `undefined` — not
+   * yet — before the bootstrap, or for a manager of another connection.
+   */
+  private freeShippingOf(manager: CartManager, sponsorId: number): boolean | undefined {
+    try {
+      if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
+      return sellingBlocksIn(this.cachedBootstrap, sponsorId).some(
+        (b) => (campaignFreeShippingOf(b.sponsor.commerce.freeShipping)?.countries.length ?? 0) > 0,
+      )
     } catch {
       return undefined
     }
@@ -977,6 +996,26 @@ class VioFacade {
   ): PriceDisplayConfig | null {
     try {
       return priceDisplayOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.priceDisplay)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The campaign's free shipping (ADR-0051) on a sponsor's selling block —
+   * chosen as `sponsorCommerce` chooses it — when the campaign makes one of
+   * the brand's shipping methods free: the method, its name and its
+   * countries (`campaignFreeShippingAppliesIn` for the page's). `null`
+   * otherwise. What the product page shows «Gratis frakt» from before the
+   * brand's cart has a line; once it has one, the cart's answer counts.
+   * Never throws.
+   */
+  campaignFreeShipping(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): CampaignFreeShipping | null {
+    try {
+      return campaignFreeShippingOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.freeShipping)
     } catch {
       return null
     }

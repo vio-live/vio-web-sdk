@@ -449,6 +449,12 @@ export function promotionHintsOf(raw: unknown): CartPromotionHint[] {
   return out
 }
 
+/** Where a shipping discount comes from: `PROMOTION`, `CAMPAIGN` (ADR-0051), else `CODE` (as before both). */
+function shippingDiscountSourceOf(value: unknown): CartShippingDiscount['source'] {
+  const source = text(value).toUpperCase()
+  return source === 'PROMOTION' || source === 'CAMPAIGN' ? source : 'CODE'
+}
+
 /** What a cart or checkout answer says takes the shipping off (`shipping_discounts[]`, snake_case). `[]` for anything else. */
 export function shippingDiscountsOf(raw: unknown): CartShippingDiscount[] {
   if (!Array.isArray(raw)) return []
@@ -458,12 +464,14 @@ export function shippingDiscountsOf(raw: unknown): CartShippingDiscount[] {
     const d = entry as Record<string, unknown>
     const amount = num(d.amount)
     if (amount === undefined || !(amount > 0)) continue
-    const code = text(d.code)
+    const source = shippingDiscountSourceOf(d.source)
+    // The campaign's free shipping (ADR-0051) has no code: it is never shown as one.
+    const code = source === 'CAMPAIGN' ? '' : text(d.code)
     const promotionId = promotionIdOf(d.promotion_id)
     const title = text(d.title)
     const currency = text(d.currency_code).toUpperCase()
     out.push({
-      source: text(d.source).toUpperCase() === 'PROMOTION' ? 'PROMOTION' : 'CODE',
+      source,
       ...(code ? { code } : {}),
       ...(promotionId ? { promotionId } : {}),
       ...(title ? { title } : {}),
@@ -477,9 +485,11 @@ export function shippingDiscountsOf(raw: unknown): CartShippingDiscount[] {
 /**
  * What a shipping discount is called on the row: a code's code — none for a
  * campaign's code, whose text the page never shows (just «Gratis», never its
- * description) — or a promotion's title.
+ * description) — or a promotion's title. None for the campaign's free
+ * shipping (ADR-0051): just «Gratis».
  */
 export function shippingDiscountLabel(discount: Pick<CartShippingDiscount, 'source' | 'code' | 'title'>): string {
+  if (discount.source === 'CAMPAIGN') return ''
   return (discount.source === 'PROMOTION' ? discount.title || discount.code : discount.code) || ''
 }
 

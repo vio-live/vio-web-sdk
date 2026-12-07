@@ -50,6 +50,15 @@ describe('cartDiscountIsPromotion — the notes and errors say «kampanjerabatt�
     expect(cartDiscountIsPromotion({ discountSource: 'CAMPAIGN', promotions: applied })).toBe(false)
   })
 
+  it('a free shipping of the brand\'s promotion or of the campaign (ADR-0051) cannot be removed either; a code\'s is the code\'s', () => {
+    expect(cartDiscountIsPromotion({ shippingDiscounts: [{ source: 'PROMOTION', title: 'FRIFRAKT', amount: 49 }] })).toBe(true)
+    expect(cartDiscountIsPromotion({ shippingDiscounts: [{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39 }] })).toBe(true)
+    expect(cartDiscountIsPromotion({ shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 39 }] })).toBe(false)
+    expect(cartDiscountIsPromotion({ discountSource: 'CAMPAIGN', shippingDiscounts: [{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39 }] })).toBe(false)
+    expect(cartCarriesDiscount({ shippingDiscounts: [{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39 }] })).toBe(true)
+    expect(cartCarriesCode({ shippingDiscounts: [{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39 }] })).toBe(false)
+  })
+
   it('a discounted line that names nothing is the promotion\'s only when the brand has live promotions', () => {
     expect(cartDiscountIsPromotion({ items: [{ discount: 10 }] })).toBe(false)
     expect(cartDiscountIsPromotion({ items: [{ discount: 10 }] }, true)).toBe(true)

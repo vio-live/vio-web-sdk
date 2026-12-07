@@ -325,13 +325,13 @@ describe('<vio-product-detail> with the brand\'s promotion', () => {
       })
     })
 
-    it('more units than the promotion takes (maxQuantity): no promotion price at all', async () => {
+    it('more units than the promotion discounts (maxQuantity): the promotion stays — Commerce discounts that many, the cheapest first', async () => {
       withPromotions([{ ...PARTY25, maxQuantity: 3 }])
       const el = await openWith()
       el.quantity = 4
       await settle(el)
-      expect(el.shadowRoot!.querySelector('.promo-badge')).toBeNull()
-      expect(text(el.shadowRoot!.querySelector('.price-row .price'))).toBe('1 199 Kr')
+      expect(text(el.shadowRoot!.querySelector('.promo-badge'))).toBe('Kampanje PARTY25')
+      expect(text(el.shadowRoot!.querySelector('.price-row .price'))).toBe('Kampanjepris 899,25 Kr')
     })
   })
 

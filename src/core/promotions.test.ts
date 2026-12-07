@@ -17,6 +17,7 @@ import {
   promotionPrices,
   promotionCartTotal,
   promotionConditionsMet,
+  promotionUnitsOf,
   promotionUnitPrice,
   sponsorPromotionsOf,
 } from './promotions.js'
@@ -143,9 +144,9 @@ describe('livePromotionFor — the promotion a product shows now', () => {
     expect(livePromotionFor(sponsorPromotionsOf([{ ...PARTY25, markets: [] }]), 422163, { now, country: 'NO' })).toBeNull()
   })
 
-  it('more units at once than its maxQuantity: not shown', () => {
+  it('more units at once than its maxQuantity: still shown — it discounts that many of them, the cheapest first', () => {
     expect(livePromotionFor(list, 422163, { now, quantity: 80 })?.id).toBe(PARTY25.id)
-    expect(livePromotionFor(list, 422163, { now, quantity: 81 })).toBeNull()
+    expect(livePromotionFor(list, 422163, { now, quantity: 81 })?.id).toBe(PARTY25.id)
   })
 
   it('a promotion for every market applies anywhere', () => {
@@ -307,8 +308,9 @@ describe('promotionConditionsMet — does this purchase, with the brand\'s cart,
     })
   })
 
-  it('more units than it takes (maxQuantity): not met', () => {
-    expect(promotionConditionsMet(PARTY25, [dress(81)])).toMatchObject({ met: false, overMax: true })
+  it('more units than it discounts (maxQuantity): still met — overMax only says the dearest go at list price', () => {
+    expect(promotionConditionsMet(PARTY25, [dress(80)])).toMatchObject({ met: true, overMax: false })
+    expect(promotionConditionsMet(PARTY25, [dress(81)])).toMatchObject({ met: true, overMax: true })
   })
 
   it('without conditions one unit is enough', () => {
@@ -340,5 +342,30 @@ describe('promotionCartTotal — what Vipps will charge once the promotion is on
 
   it('lines in another currency: no total rather than a wrong one', () => {
     expect(promotionCartTotal([{ ...top, currency: 'SEK' }, dress], PARTY25, 'NOK')).toBeNull()
+  })
+
+  it('with a maxQuantity, only that many units, the cheapest first: 90 units of it, the 10 dearest at list price', () => {
+    // The shop's own checkout (2026-12-05): 30 × 1 139 + 30 × 1 499 + 30 × 1 319 under a maximum of 80 → 92 780.
+    const promo = { productIds: [1, 2, 3], percentage: 25, maxQuantity: 80 }
+    const lines = [
+      { productId: 1, quantity: 30, unitPrice: 1139, currency: 'NOK' },
+      { productId: 2, quantity: 30, unitPrice: 1499, currency: 'NOK' },
+      { productId: 3, quantity: 30, unitPrice: 1319, currency: 'NOK' },
+    ]
+    expect(promotionUnitsOf(lines, promo)).toEqual([30, 20, 30])
+    expect(promotionCartTotal(lines, promo, 'NOK')).toBe(92780)
+    // 21 of the third: one unit, the dearest, at list price → 80 504.
+    expect(promotionCartTotal([lines[0]!, lines[1]!, { ...lines[2]!, quantity: 21 }], promo, 'NOK')).toBe(80504)
+    // Exactly 80: every unit.
+    expect(promotionUnitsOf([lines[0]!, lines[1]!, { ...lines[2]!, quantity: 20 }], promo)).toEqual([30, 30, 20])
+    // No maximum: every unit, as before.
+    expect(promotionUnitsOf(lines, { productIds: [1, 2, 3] })).toEqual([30, 30, 30])
+  })
+
+  it('the maximum is per promotion: other products\' units do not use it up', () => {
+    const promo = { productIds: [1], percentage: 25, maxQuantity: 2 }
+    const lines = [{ productId: 9, quantity: 5, unitPrice: 100 }, { productId: 1, quantity: 3, unitPrice: 200 }]
+    expect(promotionUnitsOf(lines, promo)).toEqual([0, 2])
+    expect(promotionCartTotal(lines, promo)).toBe(500 + 200 * 3 - 50 * 2)
   })
 })

@@ -204,16 +204,17 @@ export interface SponsorCartState {
   promotionHints?: CartPromotionHint[]
   /**
    * What takes the shipping off (ADR-0045): a free-shipping code
-   * (`source: 'CODE'`, with the code unless it is a campaign's) or the
-   * brand's free-shipping promotion (`PROMOTION`, with its title). Absent
-   * without any.
+   * (`source: 'CODE'`, with the code unless it is a campaign's), the
+   * brand's free-shipping promotion (`PROMOTION`, with its title) or the
+   * campaign's free shipping (`CAMPAIGN`, ADR-0051: no code, title «Gratis
+   * frakt»). Absent without any.
    */
   shippingDiscounts?: CartShippingDiscount[]
 }
 
 /** A discount on a cart's shipping (`shipping_discounts[]`). */
 export interface CartShippingDiscount {
-  source: 'CODE' | 'PROMOTION'
+  source: 'CODE' | 'PROMOTION' | 'CAMPAIGN'
   code?: string
   promotionId?: string
   title?: string

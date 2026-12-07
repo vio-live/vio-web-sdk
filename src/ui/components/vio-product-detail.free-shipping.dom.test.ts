@@ -61,7 +61,7 @@ async function openDetail(): Promise<HTMLElement & { open: boolean; buyWithVipps
   return el
 }
 
-type ShippingDiscount = { source: 'CODE' | 'PROMOTION'; code?: string; title?: string; amount: number; currency?: string }
+type ShippingDiscount = { source: 'CODE' | 'PROMOTION' | 'CAMPAIGN'; code?: string; title?: string; amount: number; currency?: string }
 
 /** The brand's cart with one line and, when given, its free shippings. */
 function seedCart(shippingDiscounts?: ShippingDiscount[], items = 1) {
@@ -161,5 +161,156 @@ describe('vio-product-detail — the cart\'s free shipping from a code', () => {
     seedCart([SHOWN])
     await settle(el)
     expect(shipping()).toBe('Gratis frakt')
+  })
+})
+
+describe('vio-product-detail — the campaign\'s free shipping (ADR-0051)', () => {
+  const POSTEN = { shippingId: 'ship-posten', name: 'Posten', countries: ['NO'] }
+  const CAMPAIGN_FREE: ShippingDiscount = { source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39, currency: 'NOK' }
+  const CODE_FREE: ShippingDiscount = { source: 'CODE', code: 'FRIFRAKT', title: 'FRIFRAKT', amount: 39, currency: 'NOK' }
+  const block = (freeShipping?: unknown) => ({
+    id: SPONSOR,
+    name: 'Brand',
+    logoUrl: null,
+    avatarUrl: null,
+    commerce: { apiKey: 'key-4', ...(freeShipping !== undefined ? { freeShipping } : {}) },
+  })
+  /** The default campaign 10 without it; campaign 11 of the same brand with it, when given. */
+  const bootWith = (freeShipping: unknown, onDefault = true): BootstrapResponse =>
+    ({
+      campaign: { id: 10, name: 'Default' },
+      primarySponsor: block(onDefault ? freeShipping : undefined),
+      campaigns: [
+        { id: 10, name: 'Default', status: 'active', isDefault: true, primarySponsor: block(onDefault ? freeShipping : undefined), slots: [] },
+        { id: 11, name: 'Article', status: 'active', primarySponsor: block(onDefault ? undefined : freeShipping), slots: [] },
+      ],
+    }) as never
+
+  async function openIn(campaignId?: number) {
+    const el = await mount<HTMLElement & { open: boolean }>('vio-product-detail')
+    document.dispatchEvent(
+      new CustomEvent('vio:product-click', {
+        detail: { productId: '9', sponsorId: String(SPONSOR), ...(campaignId !== undefined ? { campaignId } : {}) },
+      }),
+    )
+    for (let i = 0; i < 5; i++) await settle(el)
+    expect(el.open).toBe(true)
+    return el
+  }
+
+  const g = globalThis as { __VIO_COUNTRY__?: string }
+
+  beforeEach(() => {
+    storage.clear()
+    Vio.cart.clearAllCarts()
+    resetFailedLogos()
+    const proto = VioProductDetail.prototype as unknown as Record<string, unknown>
+    for (const m of ['loadAvailablePaymentMethods', 'loadVippsButton']) {
+      if (typeof proto[m] === 'function') vi.spyOn(proto as never, m as never).mockResolvedValue(undefined as never)
+    }
+    vi.spyOn(Vio.checkout, 'prepareApplePayFor').mockResolvedValue({ available: false, show: async () => {} } as never)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true)
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({
+      channel: {
+        product: {
+          getByIds: vi.fn().mockResolvedValue([product]),
+          getSellerCompany: vi.fn().mockResolvedValue('Brand AS'),
+        },
+      },
+    } as never)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(async () => {
+    await Vio.cart.waitForCartMutations(SPONSOR)
+    unmountAll()
+    Vio.cart.clearAllCarts()
+    facade().cachedBootstrap = null
+    delete g.__VIO_COUNTRY__
+    vi.restoreAllMocks()
+  })
+
+  it('in the cart: just «Gratis frakt», and «Frakt fra 39 Kr» says «Gratis frakt»', async () => {
+    facade().cachedBootstrap = BOOT
+    const el = await openDetail()
+    ;(el as unknown as { shippingFrom: { price: number; currency: string } }).shippingFrom = { price: 39, currency: 'NOK' }
+    seedCart([CAMPAIGN_FREE])
+    await settle(el)
+    expect(text(freeNote(el))).toBe('Gratis frakt')
+    expect(freeNote(el)?.closest('.headline')).toBeTruthy()
+    expect(text(el.shadowRoot!.querySelector('[part="delivery-shipping"]'))).toBe('Gratis frakt')
+  })
+
+  it('a code\'s free shipping beside it: the code\'s note, as before («FRIFRAKT · Gratis frakt»)', async () => {
+    facade().cachedBootstrap = BOOT
+    seedCart([CAMPAIGN_FREE, CODE_FREE])
+    const el = await openDetail()
+    expect(text(freeNote(el))).toBe('FRIFRAKT Gratis frakt')
+  })
+
+  it('before the cart has a line: from the bootstrap, for the sponsor in the page\'s campaign', async () => {
+    facade().cachedBootstrap = bootWith(POSTEN)
+    const el = await openDetail()
+    expect(text(freeNote(el))).toBe('Gratis frakt')
+    unmountAll()
+    seedCart([], 0)
+    const empty = await openDetail()
+    expect(text(freeNote(empty))).toBe('Gratis frakt')
+  })
+
+  it('only the page\'s campaign counts: the brand\'s other campaign that gives it is not this page\'s', async () => {
+    facade().cachedBootstrap = bootWith(POSTEN, false)
+    const inDefault = await openIn(10)
+    expect(freeNote(inDefault)).toBeNull()
+    unmountAll()
+    const inArticle = await openIn(11)
+    expect(text(freeNote(inArticle))).toBe('Gratis frakt')
+  })
+
+  it('not for the page\'s country, malformed or absent: nothing', async () => {
+    facade().cachedBootstrap = bootWith(POSTEN)
+    g.__VIO_COUNTRY__ = 'SE'
+    const abroad = await openDetail()
+    expect(freeNote(abroad)).toBeNull()
+    unmountAll()
+    delete g.__VIO_COUNTRY__
+    for (const broken of [{ shippingId: '', name: 'Posten', countries: ['NO'] }, { shippingId: 'x', countries: 'NO' }, null]) {
+      facade().cachedBootstrap = bootWith(broken)
+      const el = await openDetail()
+      expect(freeNote(el)).toBeNull()
+      unmountAll()
+    }
+    facade().cachedBootstrap = BOOT
+    const none = await openDetail()
+    expect(freeNote(none)).toBeNull()
+  })
+
+  it('once the cart has a line its answer counts: no free shipping in it, no note — whatever the bootstrap says', async () => {
+    facade().cachedBootstrap = bootWith(POSTEN)
+    seedCart()
+    const el = await openDetail()
+    expect(freeNote(el)).toBeNull()
+    seedCart([CAMPAIGN_FREE])
+    await settle(el)
+    expect(text(freeNote(el))).toBe('Gratis frakt')
+  })
+
+  it('before a line, «Frakt fra 39 Kr» says «Gratis frakt» when the free method is among the product\'s rates; not otherwise', async () => {
+    facade().cachedBootstrap = bootWith(POSTEN)
+    const el = await openDetail()
+    const set = (rates: Array<{ id: string; name: string; price: number }>) => {
+      const host = el as unknown as { shippingFrom: unknown; shippingRates: unknown }
+      host.shippingRates = rates.map((r) => ({ ...r, currency: 'NOK', description: '', logoUrl: '' }))
+      host.shippingFrom = rates[0] ? { price: rates[0].price, currency: 'NOK' } : null
+    }
+    const shipping = () => text(el.shadowRoot!.querySelector('[part="delivery-shipping"]'))
+    set([{ id: 'ship-pickup', name: 'Hent i butikk', price: 29 }, { id: 'ship-posten', name: 'Posten', price: 39 }, { id: 'ship-home', name: 'Hjem', price: 99 }])
+    await settle(el)
+    expect(shipping()).toBe('Gratis frakt')
+    set([{ id: 'other-id', name: 'posten', price: 39 }])
+    await settle(el)
+    expect(shipping()).toBe('Gratis frakt')
+    set([{ id: 'ship-home', name: 'Hjem', price: 99 }])
+    await settle(el)
+    expect(shipping()).toBe('Frakt fra 99 Kr')
   })
 })

@@ -78,6 +78,17 @@ describe('receiptFromCheckout and free shipping (ADR-0045)', () => {
     expect(r.shippingDiscount).toEqual({ amount: 49, label: 'FRIFRAKT' })
   })
 
+  it('the campaign\'s free shipping (ADR-0051): the amount, no name — «Gratis»', () => {
+    const r = receiptFromCheckout(
+      checkout([line('a', {})], {
+        totals: { currency_code: 'NOK', total: 1199, shipping: 39, shipping_discount: 39 },
+        shipping_discounts: [{ source: 'CAMPAIGN', code: null, promotion_id: null, title: 'Gratis frakt', amount: 39, currency_code: 'NOK' }],
+      }),
+      1323,
+    )!
+    expect(r.shippingDiscount).toEqual({ amount: 39 })
+  })
+
   it('only the checkout\'s figure: the amount, no name', () => {
     const r = receiptFromCheckout(checkout([line('a', {})], { totals: { currency_code: 'NOK', total: 1199, shipping_discount: 49 } }), 1323)!
     expect(r.shippingDiscount).toEqual({ amount: 49 })

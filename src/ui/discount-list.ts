@@ -46,7 +46,10 @@ const cents = (n: number): number => Math.round(n * 100) / 100
 const minus = (amount: number, currency?: string): string => `−${formatPrice(amount, currency)}`
 const amountOf = (d: CartShippingDiscount): number => Math.max(0, Number(d?.amount) || 0)
 
-/** The rows, in the order they show: the promotions that apply, the code, the brand's free shipping, the locked ones. */
+/**
+ * The rows, in the order they show: the promotions that apply, the code, the
+ * free shippings of the brand's promotion and of the campaign, the locked ones.
+ */
 export function discountListEntries(input: DiscountListInput): DiscountListEntry[] {
   const { currency } = input
   const shipping = Array.isArray(input.shippingDiscounts) ? input.shippingDiscounts : []
@@ -74,10 +77,11 @@ export function discountListEntries(input: DiscountListInput): DiscountListEntry
     })
   }
   for (const d of shipping) {
-    if (d?.source !== 'PROMOTION') continue
+    if (d?.source !== 'PROMOTION' && d?.source !== 'CAMPAIGN') continue
     entries.push({
       kind: 'shipping',
-      title: d.title || DISCOUNT_TEXT.freeShipping,
+      // The campaign's free shipping (ADR-0051) has no code nor name: «Gratis frakt», never a code, no «Fjern».
+      title: d.source === 'CAMPAIGN' ? DISCOUNT_TEXT.freeShipping : d.title || DISCOUNT_TEXT.freeShipping,
       detail: DISCOUNT_TEXT.freeShipping,
       value: amountOf(d) > 0 ? minus(amountOf(d), d.currency || currency) : '',
     })
@@ -137,7 +141,8 @@ export function renderDiscountList(entries: ReadonlyArray<DiscountListEntry>, op
 /**
  * On the product page, under the price: the free shipping the brand's cart
  * already has from a code, as the cart names it — the code when the cart may
- * show it («ALLERFRAKT · Gratis frakt»), else just «Gratis frakt».
+ * show it («FRIFRAKT · Gratis frakt»), else just «Gratis frakt» — or from
+ * the campaign (ADR-0051), just «Gratis frakt».
  */
 export function renderFreeShippingNote(code: string | null) {
   return html`<div class="free-shipping-note" part="free-shipping" role="status">

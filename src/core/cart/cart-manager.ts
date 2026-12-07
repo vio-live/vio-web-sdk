@@ -265,6 +265,14 @@ export interface CartManagerHooks {
    * `undefined` when it cannot be told (no bootstrap yet).
    */
   promotionsFor?: (sponsorId: number, channelId?: string) => ReadonlyArray<SponsorPromotion> | undefined
+  /**
+   * Whether a campaign makes one of the sponsor's shipping methods free
+   * (bootstrap `commerce.freeShipping`, ADR-0051): Commerce applies it with
+   * no code, so the cart asks what takes its shipping off (GetCart
+   * `shipping_discounts`), also after every change of its lines.
+   * `undefined` when it cannot be told (no bootstrap yet).
+   */
+  freeShippingFor?: (sponsorId: number) => boolean | undefined
 }
 
 /**
@@ -1622,8 +1630,8 @@ export class CartManager extends EventTarget {
   private readBackendCart(sponsorId: number, live: { cartId: string; opts: CartQueryOptions }): Promise<any> {
     const discountCode = this.discountInPlay(sponsorId)
     const promotions = this.promotionsInPlay(sponsorId)
-    if (!discountCode && !promotions) return gqlGetCart(live.cartId, live.opts)
-    // A code or a promotion may take the shipping off (ADR-0045): asked with either.
+    if (!discountCode && !promotions && !this.freeShippingInPlay(sponsorId)) return gqlGetCart(live.cartId, live.opts)
+    // A code, a promotion or the campaign may take the shipping off (ADR-0045, ADR-0051): asked with any.
     return gqlGetCart(live.cartId, live.opts, {
       ...(discountCode ? { discountCode: true } : {}),
       ...(promotions ? { promotions: true } : {}),
@@ -1652,6 +1660,22 @@ export class CartManager extends EventTarget {
     }
   }
 
+  /**
+   * The campaign's free shipping is in play for this sponsor's cart
+   * (ADR-0051): a campaign of the bootstrap gives the brand one
+   * (`hooks.freeShippingFor`), or the cart was told of a shipping discount —
+   * so the next read also says when it is gone.
+   */
+  private freeShippingInPlay(sponsorId: number): boolean {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if ((cart?.shippingDiscounts?.length ?? 0) > 0 || this.shippingRereadPending.has(sponsorId)) return true
+    try {
+      return this.hooks.freeShippingFor?.(sponsorId) === true
+    } catch {
+      return false
+    }
+  }
+
   /** The promotion read in flight per sponsor, and the sponsors that changed again while it was (`syncPromotions`). */
   private promotionSyncs = new Map<number, Promise<void>>()
   private promotionSyncAgain = new Set<number>()
@@ -1659,18 +1683,19 @@ export class CartManager extends EventTarget {
   private shippingRereadPending = new Set<number>()
 
   /**
-   * The cart is to be read again after a change of its lines: a promotion is
-   * in play, or a shipping discount was dropped by the change's answer (a
-   * free-shipping code's included). `withCode`: after a change of its
-   * shipping, a cart that carries a code too — a free-shipping code's amount
-   * follows the rate (its cap). Not after every change of a code's cart: the
-   * read runs the code's own reconciliation, which follows its own reads.
+   * The cart is to be read again after a change of its lines: a promotion or
+   * the campaign's free shipping is in play, or a shipping discount was
+   * dropped by the change's answer (a free-shipping code's included).
+   * `withCode`: after a change of its shipping, a cart that carries a code
+   * too — a free-shipping code's amount follows the rate (its cap). Not after
+   * every change of a code's cart: the read runs the code's own
+   * reconciliation, which follows its own reads.
    */
   private rereadAfterChange(sponsorId: number, withCode = false): boolean {
     const cart = this.cartsBySponsor.get(sponsorId)
     if (this.shippingRereadPending.has(sponsorId) || (cart?.shippingDiscounts?.length ?? 0) > 0) return true
     if (withCode && cart && (cart.discountCode || cart.discountSource === 'CAMPAIGN')) return true
-    return this.promotionsInPlay(sponsorId)
+    return this.promotionsInPlay(sponsorId) || this.freeShippingInPlay(sponsorId)
   }
 
   /**

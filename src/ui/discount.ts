@@ -115,7 +115,8 @@ export function cartCarriesDiscount(cart: DiscountCarrier | null | undefined): b
 /**
  * The discount a cart carries is only the brand's promotion — no code: the
  * notes and errors say «kampanjerabatt», and nothing offers to remove it.
- * Known from the cart's `promotions` or a line's `promotionId`; a discounted
+ * Known from the cart's `promotions`, a promotion's or the campaign's free
+ * shipping (ADR-0051: neither can be removed) or a line's `promotionId`; a discounted
  * line that names neither counts too when the brand has live promotions
  * (`brandHasPromotions`: the answer to the change that unlocked it, before
  * the cart is read again).
@@ -123,7 +124,7 @@ export function cartCarriesDiscount(cart: DiscountCarrier | null | undefined): b
 export function cartDiscountIsPromotion(cart: DiscountCarrier | null | undefined, brandHasPromotions = false): boolean {
   if (!cart || cartCarriesCode(cart)) return false
   if (Array.isArray(cart.promotions) && cart.promotions.length > 0) return true
-  if (Array.isArray(cart.shippingDiscounts) && cart.shippingDiscounts.some((d) => d?.source === 'PROMOTION')) return true
+  if (Array.isArray(cart.shippingDiscounts) && cart.shippingDiscounts.some((d) => d?.source === 'PROMOTION' || d?.source === 'CAMPAIGN')) return true
   const items = Array.isArray(cart.items) ? cart.items : []
   if (items.some((i) => !!i?.promotionId && Number(i?.discount) > 0)) return true
   return brandHasPromotions && items.some((i) => Number(i?.discount) > 0)

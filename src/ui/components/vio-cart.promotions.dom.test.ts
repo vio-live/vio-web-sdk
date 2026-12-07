@@ -300,3 +300,42 @@ describe('ADR-0045 in the cart', () => {
   })
 })
 
+
+describe('the campaign\'s free shipping (ADR-0051)', () => {
+  const rate = (amount: number) => ({ id: 'r', name: 'Posten', price: { amount: amount * 0.8, amount_incl_taxes: amount, currency_code: 'NOK' } })
+  const CAMPAIGN_FREE = { source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39, currency: 'NOK' }
+
+  it('«Dine rabatter»: a row «Gratis frakt» with its amount — never a code, no «Fjern»; «Du sparer» counts it, the shipping row says «Gratis»', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(39) }], { shippingDiscounts: [CAMPAIGN_FREE] })
+    expect(entries(el)).toEqual(['Gratis frakt | Gratis frakt | −39 Kr'])
+    expect(el.shadowRoot!.querySelector('.discount-entry.is-shipping')).not.toBeNull()
+    expect(el.shadowRoot!.querySelector('.discount-entry.is-code')).toBeNull()
+    expect(el.shadowRoot!.querySelector('.discount-entry .discount-remove')).toBeNull()
+    expect(text(el.shadowRoot!.querySelector('.savings-row'))).toBe('Du sparer 39 Kr')
+    expect(text(el.shadowRoot!.querySelector('.shipping-row'))).toBe('Frakt 39 KrGratis')
+    expect(text(el.shadowRoot!.querySelector('.total-row'))).toBe('Totalt 1 199 Kr')
+  })
+
+  it('with a code on the cart too: the code\'s row is only what the code takes off, the free shipping its own row', async () => {
+    const el = await cart([{ ...DRESS, discount: 119.9, shipping: rate(39) }], { discountCode: 'VELKOMMEN10', shippingDiscounts: [CAMPAIGN_FREE] })
+    expect(entries(el)).toEqual(['VELKOMMEN10 | Rabattkode | −119,90 Kr', 'Gratis frakt | Gratis frakt | −39 Kr'])
+    expect(el.shadowRoot!.querySelectorAll('.discount-entry .discount-remove')).toHaveLength(1)
+    expect(el.shadowRoot!.querySelector('.discount-entry.is-code .discount-remove')).not.toBeNull()
+  })
+
+  it('a free-shipping code as before: one row, the code\'s, with «Gratis frakt»', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(39) }], {
+      discountCode: 'FRIFRAKT',
+      shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', title: 'FRIFRAKT', amount: 39, currency: 'NOK' }],
+    })
+    expect(entries(el)).toEqual(['FRIFRAKT | Gratis frakt | −39 Kr'])
+    expect(el.shadowRoot!.querySelector('.discount-entry.is-code .discount-remove')).not.toBeNull()
+  })
+
+  it('a way to pay that takes no discounts is off, with the promotion\'s note — nothing to remove', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(39) }], { shippingDiscounts: [CAMPAIGN_FREE] }, [VIPPS, KLARNA])
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.klarna-btn')!.disabled).toBe(true)
+    expect(text(el.shadowRoot!.querySelector('.vipps-only-note'))).toBe('Med kampanjerabatt kan du bare betale med Vipps.')
+    expect(el.shadowRoot!.querySelector('.discount-dead-end')).toBeNull()
+  })
+})

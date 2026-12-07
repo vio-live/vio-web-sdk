@@ -359,3 +359,58 @@ describe('what takes the shipping off (ADR-0045)', () => {
   })
 })
 
+
+describe('the campaign\'s free shipping (ADR-0051)', () => {
+  const CAMPAIGN_FREE = { source: 'CAMPAIGN', code: null, promotion_id: null, title: 'Gratis frakt', amount: 39, currency_code: 'NOK' }
+
+  it('a campaign that gives the brand free shipping: GetCart asks what takes the shipping off, and it lands on the cart without a code', async () => {
+    const m = managerWithCart({ promotionsFor: () => [], freeShippingFor: () => true })
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], shipping_discounts: [CAMPAIGN_FREE] })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ shippingDiscounts: true })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toEqual([{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 39, currency: 'NOK' }])
+  })
+
+  it('after a change of the lines: one GetCart for it (the mutation\'s answer does not say)', async () => {
+    const m = managerWithCart({ promotionsFor: () => [], freeShippingFor: () => true })
+    gql.addItem.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {}), line('l2', 422164, {})] })
+    gql.getCart.mockResolvedValue({
+      cart_id: 'cart-1',
+      line_items: [line('l1', 422163, {}), line('l2', 422164, {})],
+      shipping_discounts: [CAMPAIGN_FREE],
+    })
+    m.addProduct({ product: PRODUCT(422164), sponsorId: SPONSOR })
+    await m.waitForCartMutations(SPONSOR)
+    await vi.waitFor(() => expect(m.getCart(SPONSOR)!.shippingDiscounts?.[0]?.source).toBe('CAMPAIGN'))
+    expect(gql.getCart).toHaveBeenCalledTimes(1)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ shippingDiscounts: true })
+  })
+
+  it('no campaign gives it (or no bootstrap yet): GetCart as it always was, and no extra GetCart after a change', async () => {
+    for (const freeShippingFor of [() => false, () => undefined]) {
+      gql.getCart.mockReset()
+      gql.addItem.mockReset()
+      const m = managerWithCart({ promotionsFor: () => [], freeShippingFor })
+      gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})] })
+      await m.refreshFromServer(SPONSOR)
+      expect(gql.getCart.mock.calls[0]!.length).toBe(2)
+      gql.getCart.mockReset()
+      gql.addItem.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {}), line('l2', 422164, {})] })
+      m.addProduct({ product: PRODUCT(422164), sponsorId: SPONSOR })
+      await m.waitForCartMutations(SPONSOR)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(gql.getCart).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a cart that has it, after the campaign stops giving it: the next read still asks, and it is gone', async () => {
+    let gives = true
+    const m = managerWithCart({ promotionsFor: () => [], freeShippingFor: () => gives })
+    m.updateFromBackendCart(SPONSOR, { line_items: [line('l1', 422163, {})], shipping_discounts: [CAMPAIGN_FREE] })
+    gives = false
+    gql.getCart.mockResolvedValueOnce({ cart_id: 'cart-1', line_items: [line('l1', 422163, {})], shipping_discounts: [] })
+    await m.refreshFromServer(SPONSOR)
+    expect(gql.getCart.mock.calls[0]![2]).toEqual({ shippingDiscounts: true })
+    expect(m.getCart(SPONSOR)!.shippingDiscounts).toBeUndefined()
+  })
+})

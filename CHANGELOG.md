@@ -16,6 +16,30 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **The campaign's free shipping** (ADR-0051): a campaign can make one of the brand's shipping methods free, set
+  per campaign and brand in Vio's dashboard, with no code. The product page shows «Gratis frakt» under the price,
+  as for a code whose name is hidden:
+  - once the brand's cart has a line, from the cart (`shipping_discounts` with `source: "CAMPAIGN"`): the cart is
+    the truth, so without it in the cart nothing shows;
+  - before, from the bootstrap (`commerce.freeShipping: { shippingId, name, countries }` on the brand's block of
+    the page's campaign), only for the page's country. «Frakt fra 39 Kr» says «Gratis frakt» when that method is
+    among the product's rates (Commerce makes free any rate that costs no more than it).
+- **«Dine rabatter» names it**: its own row «Gratis frakt» with what it takes off, never as a code and with no
+  «Fjern»; «Du sparer» counts it and «Frakt» says «Gratis». A code on the cart keeps its own row, as before.
+- `Vio.campaignFreeShipping(sponsorId, { campaignId })`: the bootstrap's, checked (`null` without one).
+
+### Changed
+- The cart of a brand whose campaign gives free shipping asks Commerce what takes its shipping off (GetCart
+  `shipping_discounts`), also after every change of its lines, as with a code or a promotion.
+- With only the campaign's free shipping on the cart, the notes and errors about the ways to pay say
+  «kampanjerabatt» and never offer to remove it, as with the brand's promotion.
+
+### ⚠️ Upgrade notes
+- Needs Commerce with ADR-0051 (campaigns sends `commerce.freeShipping`, shopcart answers `source: "CAMPAIGN"`).
+  With an older Commerce, or a campaign without it, nothing changes. Codes and the brand's promotions
+  show as before.
+
 ## 0.46.5 — 2026-12-07
 
 The brand's promotions discount at most their maximum of units, and the checkout says why a payment stopped

@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   CART_CHANGED_MESSAGE,
+  CART_CHANGED_WHILE_STARTING_MESSAGE,
   CART_PAID_MESSAGE,
+  PAYMENT_IN_PROGRESS_MESSAGE,
   EMPTY_CART_MESSAGE,
   PAYMENT_START_FAILED_MESSAGE,
   errorText,
@@ -26,6 +28,19 @@ describe('friendlyPaymentError', () => {
   it('a checkout replaced from another tab says to reload', () => {
     expect(friendlyPaymentError('checkout replaced by a newer one', 'vipps')).toBe(CART_CHANGED_MESSAGE)
     expect(friendlyPaymentError('Error: CHECKOUT_SUPERSEDED', 'stripe')).toBe(CART_CHANGED_MESSAGE)
+  })
+
+  it('a cart that changed while the payment was being started says to look at it again', () => {
+    expect(
+      friendlyPaymentError('The cart changed while the payment was being started; look at it again [CART_CHANGED]', 'vipps'),
+    ).toBe(CART_CHANGED_WHILE_STARTING_MESSAGE)
+    expect(friendlyPaymentError('CART_CHANGED', 'vipps')).toBe(CART_CHANGED_WHILE_STARTING_MESSAGE)
+  })
+
+  it('a payment already being started for the cart (a double tap) says to wait', () => {
+    expect(friendlyPaymentError('A payment for this cart is being started [PAYMENT_IN_PROGRESS]', 'vipps')).toBe(
+      PAYMENT_IN_PROGRESS_MESSAGE,
+    )
   })
 
   it('a cart that was already paid says so', () => {

@@ -540,6 +540,23 @@ export class AnalyticsManager extends EventTarget {
     this.record(this.buildEvent(name, opts))
   }
 
+  /**
+   * The reader's visit right now: the id the next event would carry. Asking
+   * counts as activity, exactly as tracking an event does — a session idle
+   * past its limit is rotated here (and its `session_start` sent), so a
+   * component can tell «the reader came back» BEFORE it reports anything.
+   * `null` without a DOM or when no session can be kept.
+   */
+  currentSessionId(): string | null {
+    if (!hasDom()) return null
+    try {
+      this.ensureSession()
+    } catch {
+      return null
+    }
+    return this.sessionId
+  }
+
   /** The sinks and the queue for one built event — `track`'s second half. */
   private record(event: WireEvent | null): void {
     if (!event) return

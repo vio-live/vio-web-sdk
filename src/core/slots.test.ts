@@ -30,6 +30,7 @@ import {
   slotDeclarationStorageKey,
   slotKeyId,
   componentKindOf,
+  findSlotExperienceId,
 } from './slots.js'
 
 const sponsor = (id: number) => ({ id, name: `Sponsor ${id}`, commerce: { apiKey: `key-${id}` } })
@@ -478,5 +479,52 @@ describe('componentKindOf — the kind of element as Commerce and the collector 
     expect(componentKindOf(undefined, 'sidebar')).toBeUndefined()
     expect(componentKindOf(undefined, undefined)).toBeUndefined()
     expect(componentKindOf(7 as never, 9 as never)).toBeUndefined()
+  })
+})
+
+describe('findSlotExperienceId — the reel Vio put in a slot (ADR-0042 point 4)', () => {
+  const boot = {
+    campaign: { id: 1, name: 'Default' },
+    campaigns: [
+      { id: 1, name: 'Default', status: 'active', slots: [{ name: 'home-reel' }] },
+      {
+        id: 12,
+        name: 'Careless',
+        status: 'active',
+        slots: [
+          { name: 'article-196-reel-1', experienceId: 9 },
+          { name: 'article-196-reel-2', experienceId: null },
+          { name: 'later', experienceId: 4, startDate: '2999-01-01T00:00:00.000Z' },
+          { name: 'ios-only', platform: 'ios', experienceId: 5 },
+          { name: 'odd', experienceId: '11' },
+          { name: 'bad', experienceId: -3 },
+        ],
+      },
+      { id: 30, name: 'Paused', status: 'paused', slots: [{ name: 'paused-reel', experienceId: 8 }] },
+    ],
+  } as never
+
+  it('is the experience of the slot of an active campaign', () => {
+    expect(findSlotExperienceId(boot, 'article-196-reel-1')).toBe(9)
+    expect(findSlotExperienceId(boot, ' article-196-reel-1 ')).toBe(9)
+    // A number that arrived as text is still that experience.
+    expect(findSlotExperienceId(boot, 'odd')).toBe(11)
+  })
+
+  it('is null for a slot without one, an unknown slot, no slot and no bootstrap', () => {
+    expect(findSlotExperienceId(boot, 'article-196-reel-2')).toBeNull()
+    expect(findSlotExperienceId(boot, 'home-reel')).toBeNull()
+    expect(findSlotExperienceId(boot, 'nope')).toBeNull()
+    expect(findSlotExperienceId(boot, '')).toBeNull()
+    expect(findSlotExperienceId(boot, null)).toBeNull()
+    expect(findSlotExperienceId(null, 'article-196-reel-1')).toBeNull()
+    expect(findSlotExperienceId(boot, 'bad')).toBeNull()
+  })
+
+  it('follows the assignment: not before its window, not on another platform, not of a paused campaign', () => {
+    expect(findSlotExperienceId(boot, 'later')).toBeNull()
+    expect(findSlotExperienceId(boot, 'ios-only', Date.now(), 'web')).toBeNull()
+    expect(findSlotExperienceId(boot, 'ios-only', Date.now(), 'ios')).toBe(5)
+    expect(findSlotExperienceId(boot, 'paused-reel')).toBeNull()
   })
 })

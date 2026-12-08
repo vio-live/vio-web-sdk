@@ -105,3 +105,66 @@ describe('ReelTracker', () => {
     ])
   })
 })
+
+describe('ReelTracker — one start per visit', () => {
+  const influencer = { id: 'influencer', index: 0 }
+
+  it('the reader comes back in a new session: the video starts again, with its marks and its end', () => {
+    const out: Array<[string, string, unknown]> = []
+    let visit: string | null = 's-1'
+    const t = new ReelTracker((name, video, fields) => out.push([name, video.id, fields.videoPercent ?? fields.autoplay ?? fields.watchSeconds]), {
+      visit: () => visit,
+    })
+    t.play(influencer, { autoplay: true })
+    t.time(influencer, 0, 10)
+    t.time(influencer, 2, 10)
+    t.time(influencer, 4, 10)
+    t.time(influencer, 6, 10)
+    t.pause(influencer)
+    expect(out.map((e) => e[0])).toEqual(['video_start', 'video_progress', 'video_progress', 'video_watch'])
+
+    // Same visit: a resume is not a start.
+    out.length = 0
+    t.play(influencer)
+    t.pause(influencer)
+    expect(out).toEqual([])
+
+    // The tab stayed open; the reader returns and the session is another one.
+    visit = 's-2'
+    t.play(influencer)
+    t.time(influencer, 6, 10)
+    t.time(influencer, 8, 10)
+    t.pause(influencer)
+    expect(out).toEqual([
+      ['video_start', 'influencer', false],
+      ['video_progress', 'influencer', 25],
+      ['video_progress', 'influencer', 50],
+      ['video_progress', 'influencer', 75],
+      ['video_watch', 'influencer', 2],
+    ])
+  })
+
+  it('an analytics that cannot tell the visit (nothing, null, or it throws) leaves the page view as one visit', () => {
+    for (const visit of [undefined, () => null, () => undefined, () => { throw new Error('off') }] as const) {
+      const out: string[] = []
+      const t = new ReelTracker((name) => out.push(name), visit ? { visit: visit as () => string | null | undefined } : {})
+      t.play(influencer)
+      t.pause(influencer)
+      t.play(influencer)
+      t.pause(influencer)
+      expect(out).toEqual(['video_start'])
+    }
+  })
+
+  it('a visit that becomes known later does not restart what already started', () => {
+    const out: string[] = []
+    let visit: string | null = null
+    const t = new ReelTracker((name) => out.push(name), { visit: () => visit })
+    t.play(influencer)
+    t.pause(influencer)
+    visit = 's-1'
+    t.play(influencer)
+    t.pause(influencer)
+    expect(out).toEqual(['video_start'])
+  })
+})

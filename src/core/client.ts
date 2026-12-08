@@ -21,6 +21,7 @@ import { VioApiError, createVioApi, type VioApi } from './api/vio.js'
 import { createCommerceClient, type CommerceClient, type ProductSource } from './api/commerce.js'
 import { snapshotProducts, snapshotState, startSnapshot } from './snapshot.js'
 import { preconnect } from './preload.js'
+import { holdConnection, whenConnectionFree } from './connection.js'
 import { ENVIRONMENT_URLS } from './environments.js'
 import { CartManager, cartScopeOf } from './cart/cart-manager.js'
 import {
@@ -74,6 +75,7 @@ import {
   type CampaignHint,
   type RegisterSlotOptions,
   type SlotInput,
+  findSlotExperienceId,
 } from './slots.js'
 import { cartSlicesFrom, type CartSlice } from './cart/slices.js'
 import {
@@ -1077,9 +1079,32 @@ class VioFacade {
         ...(cfg.snapshot === false ? [] : [{ href: ENVIRONMENT_URLS[cfg.environment].snapshotBase, cors: false }]),
       ])
       const target = this.snapshotTarget()
-      if (target) void startSnapshot(target)
+      if (!target) return
+      // A reel about to show its first frame goes first on the connection
+      // (connection.ts): the snapshot starts when it lets go. Until then the
+      // bootstrap and the products come from the API, as without a snapshot.
+      this.holdForWaitingReel()
+      const generation = this.generation
+      whenConnectionFree(() => {
+        if (generation === this.generation) void startSnapshot(target)
+      })
     } catch {
       /* the snapshot is a shortcut, never a requirement */
+    }
+  }
+
+  /**
+   * A `<vio-reel>` already in the page whose code has not been registered yet
+   * (the host called `Vio.init()` before importing the UI): its place on the
+   * connection is kept for a moment, until it mounts and holds it itself.
+   */
+  private holdForWaitingReel(): void {
+    try {
+      if (typeof document === 'undefined' || typeof customElements === 'undefined') return
+      if (customElements.get('vio-reel')) return
+      if (document.querySelector('vio-reel:not([no-autoplay]):not([preview])')) holdConnection(1500)
+    } catch {
+      /* a preference, never a requirement */
     }
   }
 
@@ -1305,6 +1330,16 @@ class VioFacade {
       this.pageCampaignCandidates(hint?.campaignId),
       toNumber(hint?.sponsorId),
     )
+  }
+
+  /**
+   * The reel experience Vio put in a slot, from the last bootstrap (ADR-0042
+   * point 4); `null` when there is none or before the bootstrap. A
+   * `<vio-reel>` shows it in place of the `experience-id` its page carries.
+   */
+  experienceForSlot(slot?: string | null): number | null {
+    const config = Configuration.isInitialized ? Configuration.get() : undefined
+    return findSlotExperienceId(this.cachedBootstrap, slot ?? null, Date.now(), config?.platform)
   }
 
   /** The page-campaign candidates in precedence order: the element's (own, ancestor), then `Vio.init`'s. */

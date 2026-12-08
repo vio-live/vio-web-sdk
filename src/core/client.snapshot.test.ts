@@ -106,6 +106,36 @@ describe('Vio + CDN snapshot', () => {
     )
   })
 
+  it('a reel about to show its first frame goes first: the snapshot starts when it lets go, and the products come from the API meanwhile', async () => {
+    const { holdConnection } = await import('./connection.js')
+    const release = holdConnection()
+    try {
+      Vio.init({ apiKey: key, environment: 'production' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(script()).toBeNull()
+      // Nothing waits for a snapshot that has not started: the bootstrap asks the API.
+      void Vio.bootstrap().catch(() => undefined)
+      await vi.waitFor(() => expect(state.bootstraps).toHaveLength(1))
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(script()).not.toBeNull())
+    expect(script()!.src).toBe(`https://container.vio.live/reachu-uploads-production/snapshots/${hash}.web.js`)
+  })
+
+  it('a <vio-reel> in the page before its code is registered keeps its place for a moment', async () => {
+    document.body.innerHTML = '<vio-reel experience-id="7"></vio-reel>'
+    try {
+      Vio.init({ apiKey: key, environment: 'production' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(script()).toBeNull()
+      // …and no longer than that: the snapshot comes even if the reel never mounts.
+      await vi.waitFor(() => expect(script()).not.toBeNull(), { timeout: 3000 })
+    } finally {
+      document.body.innerHTML = ''
+    }
+  })
+
   it('snapshot: false reads nothing from the CDN', async () => {
     Vio.init({ apiKey: key, environment: 'production', snapshot: false })
     await new Promise((r) => setTimeout(r, 20))

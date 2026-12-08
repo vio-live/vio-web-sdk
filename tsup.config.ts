@@ -6,6 +6,13 @@ import { defineConfig } from 'tsup'
  * - core/index:  headless managers + types (framework-agnostic, tree-shakeable)
  * - ui/index:    Lit web components facade (tokens + registration)
  * - react/index: @lit/react wrappers (typed React components)
+ * - studio/index:  the editor of Vio reel experiences (web components). Its
+ *                  own entry so NONE of it is in what a reader's page loads:
+ *                  it shares only stateless leaves with the reader entries
+ *                  (the HLS loader, the environments table) and reaches
+ *                  `<vio-reel>` for its preview by importing `./ui` lazily.
+ * - studio/server: opens an editor session with the management key. Server
+ *                  only — no Lit, no DOM, and not imported by studio/index.
  *
  * Registration is an explicit `registerVioElements()` call (see src/ui/elements),
  * NOT an `@customElement` module side-effect — so it survives tree-shaking
@@ -30,6 +37,9 @@ export default defineConfig({
     'react/index': 'src/react/index.ts',
     // A few hundred bytes a host calls before the SDK loads (see src/preload).
     'preload/index': 'src/preload/index.ts',
+    // The editor of Vio reel experiences and its server helper (see src/studio).
+    'studio/index': 'src/studio/index.ts',
+    'studio/server': 'src/studio/server.ts',
   },
   format: ['esm'],
   target: 'es2022',

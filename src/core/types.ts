@@ -264,6 +264,12 @@ export interface BootstrapSlot {
   endDate?: string | null
   /** Who assigned it: the dashboard (always wins) or a page's own campaign (campaigns micro PR #16). */
   source?: 'dashboard' | 'page' | null
+  /**
+   * The published reel experience Vio put in this slot for this campaign
+   * (ADR-0042 point 4). Only present when there is one: `<vio-reel>` shows it
+   * in place of the `experience-id` its page carries.
+   */
+  experienceId?: number | null
 }
 
 /**

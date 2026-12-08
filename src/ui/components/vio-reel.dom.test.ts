@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle, unmountAll } from '../test-harness.js'
 import { Vio } from '../../core/client.js'
 import { experienceCacheKey, readCachedExperience } from '../../core/experience.js'
+import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
 function memoryStorage(): Storage {
@@ -27,7 +28,10 @@ function memoryStorage(): Storage {
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = []
   observed: Element[] = []
-  constructor(readonly cb: (entries: unknown[]) => void) {
+  constructor(
+    readonly cb: (entries: unknown[]) => void,
+    readonly options: { rootMargin?: string } = {},
+  ) {
     FakeIntersectionObserver.instances.push(this)
   }
   observe(el: Element): void {
@@ -76,10 +80,11 @@ const experience = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+// `options` too: a card's click now opens the product page the reel brings, which draws the product.
 const products = [
-  { id: 416052, brand: 'Faves', title: 'Dr. Michael Zangani Skin Restore', price: { amount: 524, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/52.jpg' }], variants: [] },
-  { id: 416053, brand: 'Faves', title: 'Hair spray', price: { amount: 299, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/53.jpg' }], variants: [] },
-  { id: 416056, brand: 'Faves', title: 'Texture spray', price: { amount: 199, currency_code: 'NOK' }, images: [], variants: [] },
+  { id: 416052, brand: 'Faves', title: 'Dr. Michael Zangani Skin Restore', price: { amount: 524, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/52.jpg' }], variants: [], options: [] },
+  { id: 416053, brand: 'Faves', title: 'Hair spray', price: { amount: 299, currency_code: 'NOK' }, images: [{ url: 'https://cdn.test/53.jpg' }], variants: [], options: [] },
+  { id: 416056, brand: 'Faves', title: 'Texture spray', price: { amount: 199, currency_code: 'NOK' }, images: [], variants: [], options: [] },
 ]
 
 const events: Array<Record<string, any>> = []
@@ -126,6 +131,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.removeEventListener('vio:analytics', onAnalytics)
+  resetCommerceShell()
   unmountAll()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -206,6 +212,50 @@ describe('vio-reel — what it shows', () => {
     pause.mockClear()
     io.show(0)
     expect(pause).toHaveBeenCalled()
+  })
+
+  it('draws the videos before the products are in; the cards fill when they arrive, and the list is reported then', async () => {
+    let arrive!: (list: unknown) => void
+    getByIds.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    const el = await mountReel()
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(cards(el).map((c) => c.classList.contains('loading'))).toEqual([true, true])
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    // The video does not wait for them.
+    expect(root(el).querySelector('video')!.getAttribute('src')).toBe('https://v.test/a.mp4')
+    expect(play).toHaveBeenCalled()
+    expect(events.filter((e) => e.name === 'view_item_list')).toHaveLength(0)
+
+    arrive(products)
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(cards(el).map((c) => c.classList.contains('loading'))).toEqual([false, false])
+    expect(cards(el)[1]!.textContent).toContain('Hair spray')
+    const lists = events.filter((e) => e.name === 'view_item_list')
+    expect(lists).toHaveLength(1)
+    expect(lists[0]!.commerce.items.map((i: any) => i.name)).toEqual(['Dr. Michael Zangani Skin Restore', 'Hair spray'])
+  })
+
+  it('a reel far from the screen downloads no video; near it the first one is wired, and only on screen it plays', async () => {
+    const el = await mountReel()
+    const ios = FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
+    const near = ios.find((o) => o.options.rootMargin)!
+    expect(near).toBeTruthy()
+    ios.forEach((o) => o.show(0))
+    await new Promise((r) => setTimeout(r, 500))
+    await settle(el)
+    const first = root(el).querySelector('video')!
+    expect(first.getAttribute('src')).toBeNull()
+    expect(play).not.toHaveBeenCalled()
+
+    near.show(1)
+    await settle(el)
+    expect(first.getAttribute('src')).toBe('https://v.test/a.mp4')
+    expect(play).not.toHaveBeenCalled()
+
+    ios.forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(play).toHaveBeenCalled()
   })
 
   it('without any observer callback the first video still starts after a moment', async () => {
@@ -413,9 +463,53 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     const { el, video } = await playing({ noAutoplay: true })
     ;(root(el).querySelector('.item[data-index="0"] .tap') as HTMLButtonElement).click()
     video.dispatchEvent(new Event('play'))
-    expect(named('video_start')[0]!.props).toEqual({ autoplay: false })
+    video.dispatchEvent(new Event('playing'))
+    expect(named('video_start')[0]!.props).toMatchObject({ autoplay: false })
     ;(root(el).querySelector('.item[data-index="0"] .controls .ctrl') as HTMLButtonElement).click()
     expect(named('video_unmute').map((e) => e.context.video_id)).toEqual(['influencer'])
+  })
+
+  it('video_start waits for the first frame and says how long the reader waited for it, and in which height', async () => {
+    const { video } = await playing()
+    video.dispatchEvent(new Event('play'))
+    expect(named('video_start')).toHaveLength(0)
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 426 })
+    video.dispatchEvent(new Event('playing'))
+    const start = named('video_start')
+    expect(start).toHaveLength(1)
+    expect(start[0]!.props).toMatchObject({ autoplay: true, height: 426 })
+    expect(start[0]!.props.startup_ms).toBeGreaterThanOrEqual(0)
+    // Frames again after a stall: nothing more to say.
+    video.dispatchEvent(new Event('playing'))
+    expect(named('video_start')).toHaveLength(1)
+  })
+
+  it('a start whose frame never came is still sent — before anything else of its video, or when the page hides', async () => {
+    const { video, at } = await playing()
+    video.dispatchEvent(new Event('play'))
+    at(0)
+    at(0.4)
+    expect(named('video_start')).toHaveLength(0)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    const start = named('video_start')
+    expect(start).toHaveLength(1)
+    expect(start[0]!.props).toEqual({ autoplay: true })
+  })
+
+  it('an editor\'s preview declares no slot and reports nothing', async () => {
+    const el = await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }), preview: true, vioSlot: 'vio-studio-preview' })
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    const video = root(el).querySelectorAll('video')[0]!
+    video.dispatchEvent(new Event('play'))
+    video.dispatchEvent(new Event('playing'))
+    video.dispatchEvent(new Event('pause'))
+    cards(el)[0]!.click()
+    expect((el as any).effectiveSlot).toBe('')
+    expect(events.filter((e) => /^video_|view_item_list|impression|sdk_error/.test(e.name))).toEqual([])
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/components/manifest'))).toHaveLength(0)
   })
 
   it('the list, the impression and the product click carry the experience (and the click, the video)', async () => {
@@ -463,5 +557,126 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     const texts = await Promise.all(sent.map(read))
     expect(texts.some((t) => t.includes('"watch_seconds":1.5'))).toBe(true)
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+  })
+})
+
+describe('vio-reel — the purchase comes with it', () => {
+  const shell = () => Array.from(document.querySelectorAll(`[${SHELL_ATTR}]`)).map((el) => el.localName)
+
+  it('a page with no product page, cart or checkout gets them at the first product card — not before', async () => {
+    const el = await mountReel()
+    expect(shell()).toEqual([])
+    const heard: Array<Record<string, unknown>> = []
+    document.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail), { once: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual(['vio-product-detail', 'vio-cart', 'vio-checkout'])
+    // They were there before the event that opens the product page.
+    expect(heard).toHaveLength(1)
+    expect(heard[0]).toMatchObject({ productId: '416052', experienceId: 7 })
+    // The experience's look carries over.
+    expect((document.querySelector('vio-cart') as HTMLElement).style.getPropertyValue('--vio-color-accent')).toBe('#ff0066')
+  })
+
+  it('no-shell leaves the product page, the cart and the checkout to the page', async () => {
+    const el = await mountReel({ noShell: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual([])
+  })
+
+  it('the cart button shows once there is something in the cart, and opens the cart', async () => {
+    let count = 0
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => count)
+    const el = await mountReel()
+    const button = () => root(el).querySelector('.item[data-index="0"] .ctrl.cart') as HTMLButtonElement | null
+    expect(button()).toBeNull()
+
+    count = 2
+    Vio.cart.dispatchEvent(new CustomEvent('change'))
+    await settle(el)
+    expect(button()).not.toBeNull()
+    expect(button()!.getAttribute('aria-label')).toBe('Handlekurv (2)')
+    expect(button()!.querySelector('.count')!.textContent).toBe('2')
+
+    const show = vi.fn()
+    const own = document.createElement('vio-cart') as HTMLElement & { show: () => void }
+    own.show = show
+    document.body.appendChild(own)
+    try {
+      button()!.click()
+      await settle(el)
+      expect(show).toHaveBeenCalledTimes(1)
+    } finally {
+      own.remove()
+    }
+  })
+
+  it('with no-shell there is no cart button either', async () => {
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => 3)
+    const el = await mountReel({ noShell: true })
+    expect(root(el).querySelector('.ctrl.cart')).toBeNull()
+  })
+})
+
+describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
+  /** A bootstrap whose campaign 12 holds `slots`, and one experience per id; an id not listed is a 404. */
+  function site(slots: Array<Record<string, unknown>>, byId: Record<number, unknown>) {
+    const boot = { campaign: { id: 12, name: 'Careless Aller' }, campaigns: [{ id: 12, name: 'Careless Aller', status: 'active', slots }] }
+    fetchMock.mockImplementation((url: unknown) => {
+      const u = String(url)
+      const exp = u.match(/\/v2\/experiences\/(\d+)/)
+      if (exp) {
+        const body = byId[Number(exp[1])]
+        return Promise.resolve(
+          body
+            ? new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+            : new Response('{"message":"Experience not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } }),
+        )
+      }
+      return Promise.resolve(new Response(u.includes('/v2/mobile/config') ? JSON.stringify(boot) : '{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+  }
+  const asked = () => apiCalls().map(([url]) => Number(String(url).match(/experiences\/(\d+)/)![1]))
+  const other = () => experience({ id: 9, title: 'Høstens favoritter', videos: [experience().videos[1]] })
+
+  it('an experience Vio put in the reel\'s slot is shown in place of the one the page names', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience(), 9: other() })
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(1)
+    expect(root(el).textContent).toContain('Høstens favoritter')
+    expect(asked()).toContain(9)
+  })
+
+  it('a reel with only a slot shows what the slot holds', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 9: other() })
+    const el = await mountReel({ experienceId: 0, vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(1)
+    expect(asked()).toEqual([9])
+  })
+
+  it('a slot with nothing in it leaves the page\'s own experience; with no experience either, nothing is asked or shown', async () => {
+    site([{ name: 'article-12-reel' }], { 7: experience() })
+    const own = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(own).querySelectorAll('video')).toHaveLength(2)
+    expect(asked()).toEqual([7])
+
+    fetchMock.mockClear()
+    const empty = await mountReel({ experienceId: 0, vioSlot: 'article-12-reel' })
+    expect(root(empty).querySelector('.reel')).toBeNull()
+    expect(apiCalls()).toHaveLength(0)
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('the placed experience not loading falls back to the page\'s own rather than to nothing', async () => {
+    site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience() })
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(root(el).textContent).toContain('Slik styler du Careless')
+  })
+
+  it('the bootstrap failing leaves the page\'s own experience playing', async () => {
+    vi.spyOn(Vio, 'bootstrap').mockRejectedValue(new Error('[Vio] bootstrap recently failed — backing off'))
+    const el = await mountReel({ vioSlot: 'article-12-reel' })
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(apiCalls()).toHaveLength(1)
   })
 })

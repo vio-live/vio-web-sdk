@@ -8,7 +8,8 @@
   "types": "./dist/index.d.ts",
   "sideEffects": [
     "./dist/ui/index.js",
-    "./dist/react/index.js"
+    "./dist/react/index.js",
+    "./dist/studio/index.js"
   ],
   "exports": {
     ".": {
@@ -30,6 +31,14 @@
     "./preload": {
       "types": "./dist/preload/index.d.ts",
       "import": "./dist/preload/index.js"
+    },
+    "./studio": {
+      "types": "./dist/studio/index.d.ts",
+      "import": "./dist/studio/index.js"
+    },
+    "./studio/server": {
+      "types": "./dist/studio/server.d.ts",
+      "import": "./dist/studio/server.js"
     }
   },
   "files": [

@@ -16,6 +16,60 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **`<vio-reel>` is the whole integration: one tag.** A page with no `<vio-product-detail>`, `<vio-cart>` or
+  `<vio-checkout>` of its own gets them from the reel at the first need (a product card, the cart button), with the
+  experience's look, and the reel opens the checkout it added. The reel shows a cart button once the cart has
+  something. `no-shell` leaves all of it to the page. README → *Shoppable video*.
+- **The slot decides what a reel plays.** An experience put in the reel's slot from the Vio dashboard plays in place
+  of the page's `experience-id`; a reel can carry only `vio-slot`. `Vio.experienceForSlot(slot)`.
+- **`video_start` says how long the reader waited** for the first frame (`props.startup_ms`) and the quality it
+  started in (`props.height`). `Vio.analytics.currentSessionId()`.
+- `preview` on `<vio-reel>` (an editor's preview: no slot declared, nothing reported) — the studio sets it.
+- **Studio: the editor of Vio reel experiences, as web components** — a new entry, `@vio-live/web-sdk/studio`, with
+  `<vio-reel-studio>` (the experiences of a campaign: list, create, edit in place) and `<vio-reel-editor>` (one
+  experience: title, videos by upload or by the address of a file (both served as streaming), products from the
+  sponsor's catalogue, cues, theme tokens, save,
+  preview in the real `<vio-reel>`, publish, restore a revision, delete). The same editor for Vio's dashboard and for
+  a publisher's CMS; English and Norwegian Bokmål (`lang="nb"`). Events: `vio-studio-saved`, `vio-studio-published`,
+  `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`. README → *Studio*. **Publish** is off and reads
+  "Published" while the saved draft is already what readers get, and the header says "Unpublished changes" when it is
+  not (`unpublishedChanges` of the experience, from the service).
+- **`createSessionTransport({ session })`** (same entry): connects the editor to Vio with a short-lived editor session
+  your page gets from your own server; an expired session is renewed by itself. `StudioClient`, `createFetchTransport`
+  and `StudioError` for a host that talks to the experiences routes from code or through another door.
+- **`createEditorSession()`** in a second new entry, `@vio-live/web-sdk/studio/server`: what a publisher's server calls,
+  with the surface's management key, to open that session. **Server only.**
+
+### Changed
+- **The reel's video goes first: 5.0 s → 3.7 s to the first frame** on a 4G phone profile, first visit. The reel is
+  drawn as soon as the experience is known (the products fill their cards after); until the first frame the surface
+  snapshot and the code of the detail, the cart and the checkout wait (5 s at most); the first pieces of the stream
+  are asked for at once; a reel more than a screen away downloads no video. README → *Shoppable video*.
+- **HLS goes through `hls.js` everywhere but on Apple's browsers** — also in Chrome, whose own player was slower to
+  start and stayed on the lowest quality. The first segment is light on a slow connection; then the measured speed
+  decides, never above what the player draws.
+- **The video events are once per visit, not per page view**: a reader who comes back to an open tab in a new
+  analytics session starts again (`video_start`, the marks, the end, the sound). `video_start` is sent with the first
+  frame — or, when none came, before anything else of that video.
+- The build has two more entries. Nothing of the studio is in what the reader entries (`.`, `/core`, `/ui`, `/react`,
+  `/preload`) load; two small modules they already had (the environments table and the HLS loader) are now chunks of
+  their own because the studio uses them too.
+
+### ⚠️ Upgrade notes
+- **A page with a `<vio-reel>` and no `<vio-product-detail>` / `<vio-cart>` / `<vio-checkout>`** now gets them from the
+  reel when a card is tapped. If your page shows the product its own way on `vio:product-click`, add `no-shell` to the
+  reel. A page that already has the three elements sees no change.
+- **A page with a reel that is on screen when it loads**: the surface snapshot and the detail/cart/checkout code now
+  start after the reel's first frame (5 s at most). Product cards elsewhere on that page ask the API meanwhile.
+- **Nothing to do for a page that shows products without a reel**: no element, event or API it uses changed.
+- **A CMS that mounts the studio**: the management key stays on your server — import `…/studio/server` only from server
+  code, never from a page (it refuses to run where there is a `document`). The preview needs `Vio.init({ apiKey })`
+  with the surface's public key on the editing page; do not start the analytics there (`Vio.analytics.start()`), the
+  preview's reel would report as a reader's.
+- **The campaigns service has to have the editor routes** (`/v2/experiences/sessions`, `/:id/catalog`,
+  `X-Editor-Session`) deployed in the environment the studio points at.
+
 ## 0.47.1 — 2026-12-08
 
 ### Changed

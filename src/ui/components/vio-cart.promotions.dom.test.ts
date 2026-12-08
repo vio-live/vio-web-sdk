@@ -298,6 +298,22 @@ describe('ADR-0045 in the cart', () => {
     const order = [...el.shadowRoot!.querySelectorAll('.subtotal-row, .discount-row, .shipping-row, .total-row')].map((n) => n.className)
     expect(order).toEqual(['subtotal-row', 'discount-row', 'shipping-row', 'total-row'])
   })
+
+  it('a line the promotion is on whose product has a «før-pris» above its price: that price struck, as the product page says it («Opprinnelig»)', async () => {
+    const SWEATER = { id: 'c', productId: 422677, sponsorId: SPONSOR, brand: 'Bouveti', name: 'Mari Wool Sweater', quantity: 1, unitPrice: 899, compareAtPrice: 1299, discount: 224.75, promotionId: 'p', currency: 'NOK', imageUrl: '' }
+    const el = await cart([SWEATER], { promotions: [{ ...APPLIED[0], title: 'EKSTRA25', saving: 224.75 }] })
+    const line = el.shadowRoot!.querySelector('.item')!
+    expect(text(line.querySelector('.promo-chip'))).toBe('EKSTRA25 −224,75 Kr')
+    expect(text(line.querySelector('.item-price s'))).toBe('1 299 Kr')
+    expect(text(line.querySelector('.item-price .promo-net-price'))).toBe('674,25 Kr')
+  })
+
+  it('a «før-pris» that is not above the price: one unit\'s price struck, as before', async () => {
+    const el = await cart([{ ...DRESS, compareAtPrice: 1199, discount: 299.75, promotionId: 'p' }], { promotions: APPLIED })
+    const line = el.shadowRoot!.querySelector('.item')!
+    expect(text(line.querySelector('.item-price s'))).toBe('1 199 Kr')
+    expect(text(line.querySelector('.item-price .promo-net-price'))).toBe('899,25 Kr')
+  })
 })
 
 

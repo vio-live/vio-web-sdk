@@ -130,5 +130,13 @@ describe('the checkout with the brand\'s promotion', () => {
     expect(text(line.querySelector('.promo-chip'))).toBe('PARTY25 −299,75 Kr')
     expect(text(line.querySelector('.promo-net-price'))).toBe('899,25 Kr')
   })
+
+  it('a line the promotion is on with a «før-pris» above its price: the summary strikes that price, as the product page', async () => {
+    cart = { ...cart, items: [{ ...DRESS, compareAtPrice: 1599 }, TOP] }
+    const el = await open()
+    const line = el.shadowRoot!.querySelector('.order-summary .order-line')!
+    expect(text(line.querySelector('.order-line-price s'))).toBe('1 599 Kr')
+    expect(text(line.querySelector('.promo-net-price'))).toBe('899,25 Kr')
+  })
 })
 

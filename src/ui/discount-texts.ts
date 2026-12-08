@@ -129,6 +129,8 @@ export const DISCOUNT_TEXT = {
   freeShipping: 'Gratis frakt',
   /** The shipping row's price when a code or a promotion takes it all off («Gratis (FRIFRAKT)»). */
   shippingFree: 'Gratis',
+  /** On the product page's «Frakt & retur», the pill under a delivery the page's campaign makes free (ADR-0051). */
+  campaignFreeShippingTag: 'Bare i artikkelen',
 
   // ── The price before and after, when the brand switches it on in Vio (ADR-0046) ──
   /** Before the compare-at price («veiledende pris»), when the brand's configuration names no label of its own. */

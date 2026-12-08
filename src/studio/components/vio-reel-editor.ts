@@ -223,6 +223,8 @@ export class VioReelEditor extends LitElement {
   private polling = new Set<number>()
   /** Media to delete once a save no longer uses them (until then the saved draft does: 409 MEDIA_IN_USE). */
   private pendingDeletes = new Set<number>()
+  /** The `version` the experience got when THIS editor published it: what is left to go by when the service does not say `unpublishedChanges`. */
+  private publishedAtVersion: number | null = null
   private editingId = new Set<StudioVideo>()
   private openProducts = new Set<StudioProductRef>()
   private pasteSrc = ''
@@ -244,6 +246,19 @@ export class VioReelEditor extends LitElement {
   /** Whether the form differs from what the service has. */
   get hasUnsavedChanges(): boolean {
     return snapshot(this.form) !== this.baseline
+  }
+
+  /**
+   * Whether the SAVED draft is already what readers get: then there is nothing
+   * to publish. The service says it (`unpublishedChanges`). One that does not
+   * yet leaves what this editor knows by itself: it published this very
+   * version and nothing was saved since.
+   */
+  private get draftIsLive(): boolean {
+    const exp = this.exp
+    if (!exp || exp.publishedRevision === null) return false
+    if (exp.unpublishedChanges !== null) return !exp.unpublishedChanges
+    return this.publishedAtVersion !== null && this.publishedAtVersion === exp.version
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -365,6 +380,7 @@ export class VioReelEditor extends LitElement {
     this.pendingDeletes.clear()
     this.editingId.clear()
     this.openProducts.clear()
+    this.publishedAtVersion = null
     this.serverErrors = []
     this.exp = null
     this.loadError = null
@@ -909,7 +925,7 @@ export class VioReelEditor extends LitElement {
   private askPublish(): void {
     const t = this.t
     const exp = this.exp
-    if (!exp) return
+    if (!exp || this.draftIsLive) return
     const latest = exp.revisions?.length ? Math.max(...exp.revisions.map((r) => r.number)) : exp.publishedRevision
     this.openDialog({
       title: t.publishTitle,
@@ -929,6 +945,7 @@ export class VioReelEditor extends LitElement {
     try {
       const published = await client.publish(exp)
       this.exp = { ...published, revisions: published.revisions ?? exp.revisions }
+      this.publishedAtVersion = published.version
       this.badProductIds = new Set()
       this.stale = null
       this.say('ok', t.publishedNotice(published.publishedRevision ?? 0))
@@ -971,6 +988,7 @@ export class VioReelEditor extends LitElement {
       const restored = await client.rollback(exp, revision)
       // Restoring moves what readers get; the draft is not touched.
       this.exp = { ...restored, revisions: restored.revisions ?? exp.revisions }
+      this.publishedAtVersion = null
       this.say('ok', t.restoredNotice(restored.publishedRevision ?? revision))
       this.emit<StudioPublishedDetail>('vio-studio-published', {
         experienceId: restored.id,
@@ -1199,6 +1217,8 @@ export class VioReelEditor extends LitElement {
     const t = this.t
     const exp = this.exp!
     const dirty = this.dirty
+    // Nothing to publish: the saved draft is what readers get. An unsaved change is "save first", as always.
+    const isLive = !dirty && this.draftIsLive
     const titleErr = this.titleErrorText()
     return html`
       <header class="bar">
@@ -1220,6 +1240,9 @@ export class VioReelEditor extends LitElement {
               ${exp.publishedRevision === null ? t.statusDraft : t.statusPublished(exp.publishedRevision)}
             </span>
             ${dirty ? html`<span class="badge warn" data-unsaved>${t.unsaved}</span>` : nothing}
+            ${!dirty && exp.publishedRevision !== null && exp.unpublishedChanges === true
+              ? html`<span class="badge warn" data-unpublished>${t.unpublishedChanges}</span>`
+              : nothing}
           </div>
           ${titleErr ? html`<p class="field-error" role="alert">${titleErr}</p>` : nothing}
         </div>
@@ -1234,11 +1257,11 @@ export class VioReelEditor extends LitElement {
             type="button"
             class="btn primary"
             data-action="publish"
-            ?disabled=${dirty || this.publishing}
-            title=${ifDefined(dirty ? t.saveFirst : undefined)}
+            ?disabled=${dirty || this.publishing || isLive}
+            title=${ifDefined(dirty ? t.saveFirst : isLive ? t.nothingToPublish : undefined)}
             @click=${() => this.askPublish()}
           >
-            ${this.publishing ? t.publishing : t.publish}
+            ${this.publishing ? t.publishing : isLive ? t.published : t.publish}
           </button>
         </div>
       </header>

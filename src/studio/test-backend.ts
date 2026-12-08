@@ -51,6 +51,9 @@ export const CATALOG: Raw[] = [
 
 const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
+/** What a publish freezes of an experience (its media never change here). */
+const stateOf = (exp: Raw): string => JSON.stringify({ title: exp.title, draft: exp.draft })
+
 export class FakeBackend {
   /** Every request, in order, as the transport got it. */
   requests: StudioRequest[] = []
@@ -64,10 +67,26 @@ export class FakeBackend {
   streaming = true
   /** false = a service from before `import`: the kind itself is refused (400). */
   knowsImport = true
+  /** false = a service from before `unpublishedChanges`: its answers do not carry it. */
+  tellsUnpublishedChanges = true
+  /** What each revision froze, to tell whether the draft is still it. A revision from before the test is unknown: never equal. */
+  private frozen = new Map<number, string>()
   private overrides: Array<(req: StudioRequest) => unknown> = []
 
+  /** `unpublishedChanges: false` in the experience given = its draft is what its published revision froze. */
   constructor(experience: Raw = rawExperience()) {
     this.experience = clone(experience)
+    if (this.experience.unpublishedChanges === false && this.experience.publishedRevision != null) {
+      this.frozen.set(this.experience.publishedRevision, stateOf(this.experience))
+    }
+    delete this.experience.unpublishedChanges
+  }
+
+  /** The experience as the service presents it: with whether publishing now would change what readers get. */
+  private present(exp: Raw, over: Raw = {}): Raw {
+    const out: Raw = { ...exp, ...over }
+    if (this.tellsUnpublishedChanges) out.unpublishedChanges = exp.publishedRevision == null || this.frozen.get(exp.publishedRevision) !== stateOf(exp)
+    return out
   }
 
   readonly transport: StudioTransport = {
@@ -126,7 +145,7 @@ export class FakeBackend {
     const { method, path } = req
     const body = (req.body ?? {}) as Raw
     if (path === '' && method === 'GET') {
-      return (this.list ?? [exp]).map((e) => ({ ...e, media: [], revisions: undefined }))
+      return (this.list ?? [exp]).map((e) => (e === exp ? this.present(e, { media: [], revisions: undefined }) : { ...e, media: [], revisions: undefined }))
     }
     if (path === '' && method === 'POST') {
       return rawExperience({
@@ -174,7 +193,7 @@ export class FakeBackend {
     if (path === `/${exp.id}/revisions` && method === 'GET') return exp.revisions
     if (path === `/${exp.id}` && method === 'GET') {
       if (req.query?.preview === 'draft') return this.previewDocument()
-      return exp
+      return this.present(exp)
     }
     if (path === `/${exp.id}` && method === 'DELETE') return { message: 'Experience deleted' }
     if (path === `/${exp.id}/draft` && method === 'PUT') {
@@ -184,7 +203,7 @@ export class FakeBackend {
       if (body.draft !== undefined) exp.draft = body.draft
       exp.version += 1
       // A draft save answers without revisions.
-      return { ...exp, revisions: undefined }
+      return this.present(exp, { revisions: undefined })
     }
     if (path === `/${exp.id}/publish` && method === 'POST') {
       this.requireVersion(req)
@@ -194,13 +213,14 @@ export class FakeBackend {
       exp.publishedAt = '2026-11-05T12:00:00.000Z'
       exp.etag = `W/"exp-${exp.id}-r${number}"`
       exp.version += 1
-      return exp
+      this.frozen.set(number, stateOf(exp))
+      return this.present(exp)
     }
     if (path === `/${exp.id}/rollback` && method === 'POST') {
       this.requireVersion(req)
       exp.publishedRevision = body.revision
       exp.version += 1
-      return exp
+      return this.present(exp)
     }
     throw new StudioError(404, { message: `No route: ${method} ${path}` })
   }

@@ -106,6 +106,12 @@ export interface StudioExperience {
   publishedRevision: number | null
   publishedAt: string | null
   etag: string | null
+  /**
+   * Whether publishing now would change what readers get: the saved draft is
+   * not the published revision (true as well when it was never published).
+   * null = the service did not say (one from before it told).
+   */
+  unpublishedChanges: boolean | null
   videoCount: number
   /** Only on the full read; 0 in a list. */
   mediaCount: number

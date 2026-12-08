@@ -178,6 +178,7 @@ export function fromExperience(raw: unknown): StudioExperience | null {
     publishedRevision: numOrNull(raw.publishedRevision),
     publishedAt: textOrNull(raw.publishedAt),
     etag: textOrNull(raw.etag),
+    unpublishedChanges: typeof raw.unpublishedChanges === 'boolean' ? raw.unpublishedChanges : null,
     videoCount: draft.videos.length,
     mediaCount: list(raw.media).length,
     draft,

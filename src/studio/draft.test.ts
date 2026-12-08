@@ -81,6 +81,13 @@ const raw = {
 }
 
 describe('fromExperience', () => {
+  it('whether the draft is what readers get: as the service says it, null when it does not', () => {
+    expect(fromExperience({ ...raw, unpublishedChanges: false })?.unpublishedChanges).toBe(false)
+    expect(fromExperience({ ...raw, unpublishedChanges: true })?.unpublishedChanges).toBe(true)
+    expect(fromExperience({ ...raw, unpublishedChanges: 'no' })?.unpublishedChanges).toBeNull()
+    expect(fromExperience(raw)?.unpublishedChanges).toBeNull()
+  })
+
   it('maps what the editor uses: counters, published revision, version, draft and media as they are, newest revision first', () => {
     expect(fromExperience(raw)).toEqual({
       id: 1,
@@ -94,6 +101,8 @@ describe('fromExperience', () => {
       publishedRevision: 1,
       publishedAt: '2026-11-05T12:07:32.176Z',
       etag: 'W/"exp-1-r1"',
+      // This answer is from a service that does not say it yet.
+      unpublishedChanges: null,
       videoCount: 1,
       mediaCount: 1,
       draft: {

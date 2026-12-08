@@ -32,7 +32,9 @@ and *when*, and links there.
   sponsor's catalogue, cues, theme tokens, save,
   preview in the real `<vio-reel>`, publish, restore a revision, delete). The same editor for Vio's dashboard and for
   a publisher's CMS; English and Norwegian Bokmål (`lang="nb"`). Events: `vio-studio-saved`, `vio-studio-published`,
-  `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`. README → *Studio*.
+  `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`. README → *Studio*. **Publish** is off and reads
+  "Published" while the saved draft is already what readers get, and the header says "Unpublished changes" when it is
+  not (`unpublishedChanges` of the experience, from the service).
 - **`createSessionTransport({ session })`** (same entry): connects the editor to Vio with a short-lived editor session
   your page gets from your own server; an expired session is renewed by itself. `StudioClient`, `createFetchTransport`
   and `StudioError` for a host that talks to the experiences routes from code or through another door.

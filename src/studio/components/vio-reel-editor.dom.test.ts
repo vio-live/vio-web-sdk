@@ -702,6 +702,110 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     expect($$(el, '[data-revision]').map((r) => r.dataset.revision)).toEqual(['2', '1'])
   })
 
+  it('once published there is nothing to publish: the button is off and says so, until a change is saved', async () => {
+    const el = await mountEditor()
+    // The draft was edited after r1: the editor says it and Publish is on.
+    expect(text($(el, '[data-unpublished]'))).toBe('Unpublished changes')
+    expect(button(el, 'publish').disabled).toBe(false)
+    expect(text(button(el, 'publish'))).toBe('Publish')
+
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(true)
+    expect(text(button(el, 'publish'))).toBe('Published')
+    expect(button(el, 'publish').title).toBe('Readers already get this draft. Change something to publish again.')
+    expect($(el, '[data-unpublished]')).toBeNull()
+    // A click that gets through anyway (a script, a stale tab) publishes nothing.
+    button(el, 'publish').disabled = false
+    await click(el, button(el, 'publish'))
+    expect($(el, '[data-dialog]')).toBeNull()
+    expect(backend.sent('POST', '/5/publish')).toHaveLength(1)
+    // (Back as the editor left it: the test moved it behind the template's back.)
+    button(el, 'publish').disabled = true
+
+    // A change: first it has to be saved, then it can be published.
+    await type(el, titleInput(el), 'Winter looks, part two')
+    expect(text(button(el, 'publish'))).toBe('Publish')
+    expect(button(el, 'publish').disabled).toBe(true)
+    expect(button(el, 'publish').title).toBe('Save the draft first')
+    expect($(el, '[data-unpublished]')).toBeNull()
+    await click(el, button(el, 'save'))
+    expect(button(el, 'publish').disabled).toBe(false)
+    expect(text(button(el, 'publish'))).toBe('Publish')
+    expect(text($(el, '[data-unpublished]'))).toBe('Unpublished changes')
+
+    // Taken back by hand: the draft is what readers get again, whatever the version says.
+    await type(el, titleInput(el), 'Winter looks')
+    await click(el, button(el, 'save'))
+    expect(button(el, 'publish').disabled).toBe(true)
+    expect(text(button(el, 'publish'))).toBe('Published')
+  })
+
+  it('an experience whose draft is already live opens with Publish off; a never published one with it on', async () => {
+    backend = new FakeBackend(rawExperience({ unpublishedChanges: false }))
+    const el = await mountEditor()
+    expect(button(el, 'publish').disabled).toBe(true)
+    expect(text(button(el, 'publish'))).toBe('Published')
+    expect($(el, '[data-unpublished]')).toBeNull()
+    unmountAll()
+
+    backend = new FakeBackend(rawExperience({ publishedRevision: null, publishedAt: null, etag: null, revisions: [] }))
+    const fresh = await mountEditor()
+    expect(text($(fresh, '[data-status-badge]'))).toBe('Draft')
+    expect(button(fresh, 'publish').disabled).toBe(false)
+    expect(text(button(fresh, 'publish'))).toBe('Publish')
+    // "Draft" already says it.
+    expect($(fresh, '[data-unpublished]')).toBeNull()
+  })
+
+  it('restoring an earlier revision leaves the draft unpublished: Publish is on again', async () => {
+    const el = await mountEditor()
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(true)
+    await click(el, labelled(el, 'Restore revision r1'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(false)
+    expect(text(button(el, 'publish'))).toBe('Publish')
+    expect(text($(el, '[data-unpublished]'))).toBe('Unpublished changes')
+  })
+
+  it('a service that does not say it yet: the editor goes by its own publish, and claims nothing it cannot know', async () => {
+    backend.tellsUnpublishedChanges = false
+    const el = await mountEditor()
+    // Unknown: Publish stays available and nothing is claimed.
+    expect(button(el, 'publish').disabled).toBe(false)
+    expect($(el, '[data-unpublished]')).toBeNull()
+
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(true)
+    expect(text(button(el, 'publish'))).toBe('Published')
+
+    await type(el, titleInput(el), 'Another title')
+    await click(el, button(el, 'save'))
+    expect(button(el, 'publish').disabled).toBe(false)
+    expect($(el, '[data-unpublished]')).toBeNull()
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(true)
+
+    // Readers moved to r1: what the editor published is no longer what they get.
+    await click(el, labelled(el, 'Restore revision r1'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(false)
+
+    // Opened again, the editor no longer knows: available.
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(button(el, 'publish').disabled).toBe(true)
+    el.experienceId = 0
+    await settled(el)
+    el.experienceId = 5
+    await settled(el)
+    expect(button(el, 'publish').disabled).toBe(false)
+  })
+
   it('a publish the service refuses says why; products outside the catalogue are marked', async () => {
     backend.on(
       (r) => r.path === '/5/publish',
@@ -1088,6 +1192,7 @@ describe('vio-reel-editor — language and host changes', () => {
     expect(text(button(el, 'publish'))).toBe('Publiser')
     expect(text(button(el, 'preview'))).toBe('Forhåndsvis')
     expect(text($(el, '[data-status-badge]'))).toBe('Publisert · r1')
+    expect(text($(el, '[data-unpublished]'))).toBe('Upubliserte endringer')
     expect(text($(el, '[data-videos] h2'))).toBe('Videoer')
     expect(text($(el, '[data-selected-video] h2'))).toBe('Valgt video · Look 1')
     expect(text($(el, '[data-placement]'))).toContain('Plassering')

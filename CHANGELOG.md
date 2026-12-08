@@ -16,6 +16,14 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Fixed
+- **A cart line with the brand's promotion strikes the product's «før-pris».** When the product has a compare-at
+  price above its price (the product page's «Opprinnelig»), the line in the cart and in the checkout's summary
+  strikes that price over what one unit costs with the promotion (1 299 Kr → 674,25 Kr), as a line without a
+  promotion already did. Before, it struck the current price (899 Kr), so the cart and the product page disagreed.
+  Without a compare-at price above the price, the line is as before. «Du sparer» does not change: it still adds up
+  the discounts and the free shipping.
+
 ## 0.48.0 — 2026-12-08
 
 ### Added

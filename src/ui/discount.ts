@@ -16,7 +16,7 @@
 import { css, html } from 'lit'
 import { formatPrice } from '../core/types.js'
 import { isGiftLine, lineNetTotal } from '../core/cart/discount.js'
-import { lineBeforeTotal, lineSavings } from '../core/cart/savings.js'
+import { lineBeforeTotal, lineCompareAt, lineSavings } from '../core/cart/savings.js'
 import type { CartPromotion, CartPromotionHint, CartShippingDiscount } from '../core/cart/types.js'
 import type { PromotionBadge } from '../core/types.js'
 import { shippingDiscountLabel, type DiscountPart } from '../core/promotions.js'
@@ -242,13 +242,18 @@ export function renderPromotionChip(title: string | undefined, line: { unitPrice
 }
 
 /**
- * The price of a line the brand's promotion is on: one unit's list price
+ * The price of a line the brand's promotion is on: one unit's price before
  * struck through, then what one unit costs with it, in the promotion's
  * colour — as the brand's own cart shows it. The units are beside it.
+ *
+ * The price before is the shop's «før-pris» (`compareAtPrice`) when it is
+ * above the price — what the product page shows as «Opprinnelig» — so the
+ * line and the page say the same; without one, one unit's list price.
  */
 export function renderPromotionLinePrice(line: PricedLine, fallbackCurrency?: string) {
   const currency = line.currency || fallbackCurrency
-  return html`<span class="list-price" part="line-list-price"><span class="vh">${DISCOUNT_TEXT.listPrice} </span><s>${formatPrice(line.unitPrice, currency)}</s></span>
+  const before = lineCompareAt(line) || line.unitPrice
+  return html`<span class="list-price" part="line-list-price"><span class="vh">${DISCOUNT_TEXT.listPrice} </span><s>${formatPrice(before, currency)}</s></span>
     <span class="net-price promo-net-price" part="line-net-price">${formatPrice(netUnitPrice(line), currency)}</span>`
 }
 

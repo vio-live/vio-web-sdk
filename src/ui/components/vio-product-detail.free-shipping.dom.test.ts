@@ -314,3 +314,136 @@ describe('vio-product-detail — the campaign\'s free shipping (ADR-0051)', () =
     expect(shipping()).toBe('Frakt fra 99 Kr')
   })
 })
+
+describe('vio-product-detail — «Frakt & retur» with the campaign\'s free shipping (ADR-0051)', () => {
+  const POSTEN = { shippingId: 'ship-posten', name: 'Posten - Til postkasse', countries: ['NO'] }
+  const block = (freeShipping?: unknown) => ({
+    id: SPONSOR,
+    name: 'Brand',
+    logoUrl: null,
+    avatarUrl: null,
+    commerce: { apiKey: 'key-4', ...(freeShipping !== undefined ? { freeShipping } : {}) },
+  })
+  /** The default campaign 10 without it; campaign 11 of the same brand with it. */
+  const BOOT_FREE_IN_11: BootstrapResponse = {
+    campaign: { id: 10, name: 'Default' },
+    primarySponsor: block(),
+    campaigns: [
+      { id: 10, name: 'Default', status: 'active', isDefault: true, primarySponsor: block(), slots: [] },
+      { id: 11, name: 'Article', status: 'active', primarySponsor: block(POSTEN), slots: [] },
+    ],
+  } as never
+  const RATES = [
+    { id: 'ship-pickup', name: 'Hent i butikk', price: 19 },
+    { id: 'ship-posten', name: 'Posten - Til postkasse', price: 29 },
+    { id: 'ship-helthjem', name: 'Helthjem - Til dørmatte', price: 39 },
+  ]
+
+  async function openIn(campaignId: number) {
+    const el = await mount<HTMLElement & { open: boolean }>('vio-product-detail')
+    document.dispatchEvent(
+      new CustomEvent('vio:product-click', { detail: { productId: '9', sponsorId: String(SPONSOR), campaignId } }),
+    )
+    for (let i = 0; i < 5; i++) await settle(el)
+    expect(el.open).toBe(true)
+    const host = el as unknown as { shippingRates: unknown }
+    host.shippingRates = RATES.map((r) => ({ ...r, currency: 'NOK', description: '', logoUrl: '' }))
+    await settle(el)
+    return el
+  }
+
+  /** Each row of the list: its carrier, what its price reads, whether it is free here and its pill. */
+  const rows = (el: HTMLElement) =>
+    [...el.shadowRoot!.querySelectorAll('.sr-rates li')].map((li) => ({
+      carrier: text(li.querySelector('.sr-carrier')),
+      price: text(li.querySelector('.sr-price')),
+      free: li.classList.contains('sr-free'),
+      tag: text(li.querySelector('.sr-free-tag')) ?? null,
+    }))
+
+  beforeEach(() => {
+    storage.clear()
+    Vio.cart.clearAllCarts()
+    resetFailedLogos()
+    const proto = VioProductDetail.prototype as unknown as Record<string, unknown>
+    for (const m of ['loadAvailablePaymentMethods', 'loadVippsButton', 'loadShippingFrom']) {
+      if (typeof proto[m] === 'function') vi.spyOn(proto as never, m as never).mockResolvedValue(undefined as never)
+    }
+    vi.spyOn(Vio.checkout, 'prepareApplePayFor').mockResolvedValue({ available: false, show: async () => {} } as never)
+    vi.spyOn(Vio.checkout, 'getVippsExpressEnabled').mockResolvedValue(true)
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({
+      channel: {
+        product: {
+          getByIds: vi.fn().mockResolvedValue([product]),
+          getSellerCompany: vi.fn().mockResolvedValue('Brand AS'),
+        },
+      },
+    } as never)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    facade().cachedBootstrap = BOOT_FREE_IN_11
+  })
+  afterEach(async () => {
+    await Vio.cart.waitForCartMutations(SPONSOR)
+    unmountAll()
+    Vio.cart.clearAllCarts()
+    facade().cachedBootstrap = null
+    vi.restoreAllMocks()
+  })
+
+  it('in the campaign that gives it: its delivery reads «29 Kr Gratis» with the pill, a cheaper one too, a dearer one its price', async () => {
+    const el = await openIn(11)
+    expect(rows(el)).toEqual([
+      { carrier: 'Hent i butikk', price: 'Ordinær pris 19 Kr Gratis', free: true, tag: 'Bare i artikkelen' },
+      { carrier: 'Posten', price: 'Ordinær pris 29 Kr Gratis', free: true, tag: 'Bare i artikkelen' },
+      { carrier: 'Helthjem', price: '39 Kr', free: false, tag: null },
+    ])
+    expect(el.shadowRoot!.querySelector('.sr-free .sr-was')?.tagName).toBe('S')
+  })
+
+  it('with lines in the cart too, whatever delivery it has chosen (the product bought here comes from the campaign)', async () => {
+    seedCart()
+    const el = await openIn(11)
+    expect(rows(el).map((r) => r.free)).toEqual([true, true, false])
+  })
+
+  it('in another campaign of the brand, without it: every delivery its price, no pill', async () => {
+    const el = await openIn(10)
+    expect(rows(el)).toEqual([
+      { carrier: 'Hent i butikk', price: '19 Kr', free: false, tag: null },
+      { carrier: 'Posten', price: '29 Kr', free: false, tag: null },
+      { carrier: 'Helthjem', price: '39 Kr', free: false, tag: null },
+    ])
+  })
+
+  it('a code\'s free shipping in the cart: «Gratis» up to what it takes off, without the campaign\'s pill', async () => {
+    seedCart([{ source: 'CODE', code: 'FRIFRAKT', title: 'FRIFRAKT', amount: 29, currency: 'NOK' }])
+    const el = await openIn(10)
+    expect(rows(el)).toEqual([
+      { carrier: 'Hent i butikk', price: 'Ordinær pris 19 Kr Gratis', free: true, tag: null },
+      { carrier: 'Posten', price: 'Ordinær pris 29 Kr Gratis', free: true, tag: null },
+      { carrier: 'Helthjem', price: '39 Kr', free: false, tag: null },
+    ])
+  })
+
+  it('the campaign\'s free shipping in the cart counts too, even where the bootstrap does not say it', async () => {
+    seedCart([{ source: 'CAMPAIGN', title: 'Gratis frakt', amount: 29, currency: 'NOK' }])
+    const el = await openIn(10)
+    expect(rows(el).map((r) => [r.free, r.tag])).toEqual([
+      [true, 'Bare i artikkelen'],
+      [true, 'Bare i artikkelen'],
+      [false, null],
+    ])
+  })
+
+  it('its method not among the product\'s rates: nothing marked', async () => {
+    facade().cachedBootstrap = {
+      ...BOOT_FREE_IN_11,
+      campaigns: [
+        BOOT_FREE_IN_11.campaigns![0],
+        { ...BOOT_FREE_IN_11.campaigns![1], primarySponsor: block({ shippingId: 'gone', name: 'Bring', countries: ['NO'] }) },
+      ],
+    } as never
+    const el = await openIn(11)
+    expect(rows(el).map((r) => r.free)).toEqual([false, false, false])
+  })
+})

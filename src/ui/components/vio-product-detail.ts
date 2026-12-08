@@ -901,6 +901,30 @@ export class VioProductDetail extends LitElement {
     .sr-method { font-size: 13px; }
     .sr-time { margin: 0 0 14px; }
     .sr-price { font-weight: 600; color: var(--vio-color-text, #0a0a0a); white-space: nowrap; }
+    /* A delivery made free here: the soft green of «Gratis frakt», «~~29 Kr~~ Gratis»
+       and, when the page's campaign gives it, a solid pill under its name. */
+    .sr-rates li.sr-free {
+      margin: 4px -10px;
+      padding: 10px;
+      border: 1px solid var(--vio-discount-border, #dcebc8);
+      border-radius: var(--vio-radius-md, 4px);
+      background: var(--vio-discount-bg, #f3f8ee);
+    }
+    .sr-rates li.sr-free:last-child { border-bottom: 1px solid var(--vio-discount-border, #dcebc8); }
+    .sr-free-tag {
+      align-self: flex-start;
+      margin-top: 6px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--vio-discount-color, #3b6d11);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.3;
+    }
+    .sr-was { margin-right: 2px; font-weight: 400; color: var(--vio-color-text-secondary, #666); }
+    .sr-gratis { font-weight: 700; color: var(--vio-discount-strong, #27500a); }
     .sr-links { display: flex; gap: 16px; padding-left: 32px; }
     .sr-links a { color: inherit; }
     /* Name and price read as one block (stock on the name's line, right);
@@ -3014,6 +3038,13 @@ export class VioProductDetail extends LitElement {
         : null,
       identity?.termsUrl ? html`<a href=${identity.termsUrl} target="_blank" rel="noopener noreferrer" data-vio-cta="terms_link">Kjøpsvilkår</a>` : null,
     ].filter(Boolean)
+    // A delivery the page's campaign or the cart's code makes free reads
+    // «~~29 Kr~~ Gratis», and the campaign's carries its pill (ADR-0051).
+    const cart = Vio.cart.getCart(this.sponsorId)
+    const off = cart && cart.items.length > 0 ? (cart.shippingDiscounts ?? []).filter((d) => Number(d?.amount) > 0) : []
+    const offBy = (source: string) => Math.max(0, ...off.filter((d) => d?.source === source).map((d) => Number(d.amount)))
+    const campaignCap = Math.max(this.campaignFreeCap(this.campaignFreeShippingOfPage()) ?? 0, offBy('CAMPAIGN')) || null
+    const codeOff = offBy('CODE')
     return html`<details class="description-block shipping-returns" part="shipping-returns">
       <summary data-vio-cta="shipping_returns_open">Frakt &amp; retur</summary>
       <div class="description shipping-returns-body">
@@ -3023,7 +3054,8 @@ export class VioProductDetail extends LitElement {
               ${rates.map((r) => {
                 const { carrier, method } = splitRateName(r.name)
                 const logo = r.logoUrl || carrierLogo(this.carrierLogos, carrier)
-                return html`<li>
+                const freeBy = this.rateFreeBy(r.price, campaignCap, codeOff)
+                return html`<li class=${freeBy ? 'sr-free' : ''}>
                   ${logo
                     ? html`<img class="sr-logo" src=${logo} alt=${carrier} />`
                     : lineIcon(rateIcon(r.name ?? ''), 'line-icon sr-icon')}
@@ -3031,8 +3063,15 @@ export class VioProductDetail extends LitElement {
                     <span class="sr-carrier">${carrier || method || 'Frakt'}</span>
                     ${carrier && method ? html`<span class="sr-method">${method}</span>` : nothing}
                     ${perRateTime && r.description ? html`<span class="sr-method">${r.description}</span>` : nothing}
+                    ${freeBy === 'campaign'
+                      ? html`<span class="sr-free-tag" part="shipping-free-tag">${DISCOUNT_TEXT.campaignFreeShippingTag}</span>`
+                      : nothing}
                   </span>
-                  <span class="sr-price">${r.price <= 0 ? 'Gratis' : formatPrice(r.price, r.currency)}</span>
+                  <span class="sr-price">${freeBy
+                    ? html`<s class="sr-was"><span class="promo-vh">${DISCOUNT_TEXT.listPrice} </span>${formatPrice(r.price, r.currency)}</s> <span class="sr-gratis">${DISCOUNT_TEXT.shippingFree}</span>`
+                    : r.price <= 0
+                      ? 'Gratis'
+                      : formatPrice(r.price, r.currency)}</span>
                 </li>`
               })}
             </ul>`
@@ -3409,6 +3448,15 @@ export class VioProductDetail extends LitElement {
   private campaignFreeShippingHere(): CampaignFreeShipping | null {
     const cart = Vio.cart.getCart(this.sponsorId)
     if (cart && cart.items.length > 0) return null
+    return this.campaignFreeShippingOfPage()
+  }
+
+  /**
+   * The campaign's free shipping for the product's sponsor in the page's
+   * campaign and country, as the bootstrap says it, whatever the cart holds.
+   * null without one.
+   */
+  private campaignFreeShippingOfPage(): CampaignFreeShipping | null {
     try {
       const facade = Vio as unknown as { campaignFreeShipping?: typeof Vio.campaignFreeShipping }
       const config = typeof facade.campaignFreeShipping === 'function'
@@ -3426,11 +3474,35 @@ export class VioProductDetail extends LitElement {
    * here, and Commerce makes free any rate that costs no more than it.
    */
   private campaignFreeCovers(price: number): boolean {
-    const free = this.campaignFreeShippingHere()
-    if (!free) return false
-    const name = free.name.toLowerCase()
+    const cap = this.campaignFreeCap(this.campaignFreeShippingHere())
+    return cap !== null && price <= cap
+  }
+
+  /**
+   * What a campaign's free shipping takes off at most: the price of its
+   * method among the product's rates here (found by id, else by name) —
+   * Commerce makes free that method and any that costs no more. null without
+   * the free shipping, or when its method is not among the rates.
+   */
+  private campaignFreeCap(free: CampaignFreeShipping | null): number | null {
+    if (!free) return null
+    const name = free.name.trim().toLowerCase()
     const method = this.shippingRates.find((r) => (r.id && r.id === free.shippingId) || (!!name && r.name.trim().toLowerCase() === name))
-    return !!method && price <= method.price
+    return method ? method.price : null
+  }
+
+  /**
+   * In «Frakt & retur», what makes a rate free: the page's campaign
+   * (ADR-0051, from the bootstrap, with or without lines in the cart: the
+   * product bought here comes from the campaign) or a free shipping from a
+   * code the brand's cart has, up to what it takes off. null for a rate
+   * that costs what it says (and for one that is free anyway).
+   */
+  private rateFreeBy(price: number, campaignCap: number | null, codeOff: number): 'campaign' | 'code' | null {
+    if (!(price > 0)) return null
+    if (campaignCap !== null && price <= campaignCap) return 'campaign'
+    if (codeOff >= price) return 'code'
+    return null
   }
 
   /**

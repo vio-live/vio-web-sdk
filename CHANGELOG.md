@@ -16,6 +16,16 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **«Frakt & retur» on the product page shows the campaign's free shipping** (ADR-0051): the delivery the
+  page's campaign makes free — and any that costs no more — reads «~~29 Kr~~ Gratis» on a soft green row,
+  with a pill «Bare i artikkelen» under its name. Also once the cart has lines, whatever delivery it chose:
+  the product bought here comes from the campaign. A code's free shipping on the cart marks the deliveries it
+  covers the same way, without the pill. The pill's text is `DISCOUNT_TEXT.campaignFreeShippingTag`.
+
+### ⚠️ Upgrade notes
+- Nothing to do: a page without a campaign free shipping looks as before.
+
 ## 0.47.0 — 2026-12-07
 
 ### Added

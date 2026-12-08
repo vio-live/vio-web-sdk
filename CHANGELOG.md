@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.47.1 — 2026-12-08
+
 ### Changed
 - **«Frakt & retur» on the product page shows the campaign's free shipping** (ADR-0051): the delivery the
   page's campaign makes free — and any that costs no more — reads «~~29 Kr~~ Gratis» on a soft green row,

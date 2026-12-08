@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.48.0 — 2026-12-08
+
 ### Added
 - **`<vio-reel>` is the whole integration: one tag.** A page with no `<vio-product-detail>`, `<vio-cart>` or
   `<vio-checkout>` of its own gets them from the reel at the first need (a product card, the cart button), with the

@@ -55,6 +55,11 @@ and *when*, and links there.
 - The build has two more entries. Nothing of the studio is in what the reader entries (`.`, `/core`, `/ui`, `/react`,
   `/preload`) load; two small modules they already had (the environments table and the HLS loader) are now chunks of
   their own because the studio uses them too.
+- **«Frakt & retur» on the product page shows the campaign's free shipping** (ADR-0051): the delivery the
+  page's campaign makes free — and any that costs no more — reads «~~29 Kr~~ Gratis» on a soft green row,
+  with a pill «Bare i artikkelen» under its name. Also once the cart has lines, whatever delivery it chose:
+  the product bought here comes from the campaign. A code's free shipping on the cart marks the deliveries it
+  covers the same way, without the pill. The pill's text is `DISCOUNT_TEXT.campaignFreeShippingTag`.
 
 ### ⚠️ Upgrade notes
 - **A page with a `<vio-reel>` and no `<vio-product-detail>` / `<vio-cart>` / `<vio-checkout>`** now gets them from the
@@ -69,6 +74,7 @@ and *when*, and links there.
   preview's reel would report as a reader's.
 - **The campaigns service has to have the editor routes** (`/v2/experiences/sessions`, `/:id/catalog`,
   `X-Editor-Session`) deployed in the environment the studio points at.
+- **Campaign free shipping on the product page**: nothing to do; a page without it looks as before.
 
 ## 0.47.0 — 2026-12-07
 

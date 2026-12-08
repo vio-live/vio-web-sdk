@@ -93,6 +93,8 @@ const field = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLElement>('.d
 const input = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLInputElement>('.discount-input')!
 const applyButton = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLButtonElement>('.discount-apply')!
 const removeButton = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLButtonElement>('.discount-remove')!
+/** In the cart the code on it is in «Dine rabatter» (the field only takes a new one). */
+const codeInList = (el: HTMLElement) => !!el.shadowRoot!.querySelector('.discount-list .discount-entry.is-code')
 const errorText = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLElement>('.discount-error')?.textContent?.trim()
 const text = (node: Element | null | undefined) => (node?.textContent ?? '').replace(/\s+/g, ' ').trim()
 
@@ -127,7 +129,7 @@ describe('where the field shows', () => {
     const el = await cart()
     expect(field(el)?.tagName).toBe('FORM')
     expect(input(el).value).toBe('')
-    expect(el.shadowRoot!.querySelector('.footer')!.firstElementChild).toBe(field(el))
+    expect(el.shadowRoot!.querySelector('.summary')!.firstElementChild).toBe(field(el))
   })
 
   it('so does a page whose link carried ?vio_discount=', async () => {
@@ -155,7 +157,7 @@ describe('where the field shows', () => {
     expect(text(applyButton(el))).toBe('Bruk')
     // Nothing typed: nothing to send.
     expect(applyButton(el).disabled).toBe(true)
-    expect(el.shadowRoot!.querySelector('.footer')!.firstElementChild).toBe(field(el))
+    expect(el.shadowRoot!.querySelector('.summary')!.firstElementChild).toBe(field(el))
     // Marked for button tracking, like every button of the cart.
     expect(applyButton(el).getAttribute('data-vio-cta')).toBe('discount_apply')
   })
@@ -176,7 +178,8 @@ describe('where the field shows', () => {
     it('with discountField: true the field says a discount is on — never a code — and «Fjern» takes it off', async () => {
       page({ campaignId: 5, discountField: true })
       const el = await cart([CREAM, MASK])
-      expect(text(el.shadowRoot!.querySelector('.discount-code'))).toBe('Rabatt lagt til')
+      // Never the code: the list names it «Kampanjekode» (or its free shipping's own title).
+      expect(text(el.shadowRoot!.querySelector('.discount-code'))).toBe('Kampanjekode')
       expect(input(el)).toBeNull()
       expect(text(removeButton(el))).toBe('Fjern')
       removeButton(el).click()
@@ -201,7 +204,7 @@ describe('typing a code', () => {
     // The cart says the code is on it.
     cartCode = 'SOMMER10'
     await cartChanged(el)
-    expect(field(el)?.classList.contains('is-applied')).toBe(true)
+    expect(codeInList(el)).toBe(true)
     expect(text(el.shadowRoot!.querySelector('.discount-code'))).toBe('SOMMER10')
     expect(text(removeButton(el))).toBe('Fjern')
     expect(removeButton(el).getAttribute('aria-label')).toBe('Fjern rabattkoden')
@@ -249,7 +252,7 @@ describe('typing a code', () => {
     answer.resolve(applied('SOMMER10'))
     await settle(el)
     await settle(el)
-    expect(field(el)?.classList.contains('is-applied')).toBe(true)
+    expect(codeInList(el)).toBe(true)
   })
 
   it('refused: the field again, with why — one sentence per reason, never Commerce\'s own words', async () => {
@@ -287,7 +290,7 @@ describe('typing a code', () => {
     await settle(el)
     await settle(el)
     expect(errorText(el)).toBe('Rabattkoden er ikke lenger gyldig.')
-    expect(field(el)?.classList.contains('is-applied')).toBe(false)
+    expect(codeInList(el)).toBe(false)
     expect(text(el.shadowRoot!.querySelector('.subtotal-row'))).toBe(before)
     expect(el.shadowRoot!.querySelector('.discount-row, .cart-notice, .line-list-price')).toBeNull()
     expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!.disabled).toBe(false)
@@ -356,7 +359,7 @@ describe('a code on the cart', () => {
     removeButton(el).click()
     await settle(el)
     await settle(el)
-    expect(field(el)?.classList.contains('is-applied')).toBe(true)
+    expect(codeInList(el)).toBe(true)
     expect(errorText(el)).toBe('Rabattkoden kunne ikke fjernes. Prøv igjen.')
   })
 })
@@ -378,7 +381,7 @@ describe('the page\'s own code (discountCode) — nobody typed it', () => {
     busy = undefined
     cartCode = 'gratis_face_mask'
     await cartChanged(el)
-    expect(field(el)?.classList.contains('is-applied')).toBe(true)
+    expect(codeInList(el)).toBe(true)
     expect(text(el.shadowRoot!.querySelector('.discount-code'))).toBe('gratis_face_mask')
     expect(text(removeButton(el))).toBe('Fjern')
     expect(errorText(el)).toBeUndefined()
@@ -388,7 +391,7 @@ describe('the page\'s own code (discountCode) — nobody typed it', () => {
     page({ discountCode: 'gratis_face_mask' })
     busy = pageCode
     const el = await cart()
-    const seen = () => el.shadowRoot!.querySelector('.footer')!.textContent ?? ''
+    const seen = () => ['.summary', '.footer'].map((s) => el.shadowRoot!.querySelector(s)!.textContent ?? '').join(' ')
     expect(seen()).not.toContain('gratis_face_mask')
     busy = undefined
     await cartChanged(el)

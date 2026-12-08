@@ -637,6 +637,10 @@ export class VioProductCarousel extends LitElement {
             brand=${p.brand ?? ''}
             name=${p.title}
             price=${displayPrice(p)}
+            .priceAmount=${p.price?.amount_incl_taxes ?? p.price?.amount ?? 0}
+            .compareAtAmount=${p.price?.compare_at_incl_taxes ?? p.price?.compare_at ?? 0}
+            .priceCurrency=${p.price?.currency_code ?? ''}
+            .lowestPriceAmount=${p.lowest_price ?? 0}
             retailer=${retailer}
             description=${this.descriptionFor(p)}
             ?show-description=${this.showsDescription(p)}

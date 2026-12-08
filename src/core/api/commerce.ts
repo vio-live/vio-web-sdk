@@ -18,6 +18,7 @@
  */
 
 import { withGatewayFeature } from './gateway-features.js'
+import { rememberChannelProducts } from '../channel-products.js'
 import { GraphQLClient } from 'graphql-request'
 import { getGlobalCountryCode, getGlobalCurrency, type ImageSize, type Product } from '../types.js'
 
@@ -26,6 +27,12 @@ export interface CommerceClientOptions {
   endpoint: string
   /** Per-sponsor commerce apiKey (from bootstrap.primarySponsor.commerce.apiKey). */
   apiKey: string
+  /**
+   * Whether the products are asked with their lowest price of the last 30
+   * days (`lowest_price`, ADR-0046): only for a brand whose price display
+   * shows it. Asked at each request; absent = never.
+   */
+  wantLowestPrice?: () => boolean
   /**
    * Where `getByIds` may answer from before asking the API (the surface's CDN
    * snapshot, see `Vio.commerceFor`): the products, `null` when it cannot
@@ -56,7 +63,7 @@ const imageSizesSelection = (indent: string): string =>
  * feature: asked with it, and once more without it if the gateway says it
  * does not know `sizes` (`withGatewayFeature`).
  */
-const productsByIdsQuery = (withImageSizes: boolean): string => {
+const productsByIdsQuery = (withImageSizes: boolean, withLowestPrice = false): string => {
   const sizes = (indent: string) => (withImageSizes ? imageSizesSelection(indent) : '')
   return /* GraphQL */ `
   query GetProductsByIds(
@@ -80,7 +87,7 @@ const productsByIdsQuery = (withImageSizes: boolean): string => {
         description
         tags
         sku
-        quantity
+        quantity${withLowestPrice ? '\n        lowest_price' : ''}
         price {
           amount
           currency_code
@@ -140,6 +147,13 @@ ${sizes('          ')}        }
 export const GET_PRODUCTS_BY_IDS = productsByIdsQuery(true)
 /** What a gateway that predates `Image.sizes` gets. */
 export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false)
+/** With the lowest price of the last 30 days (ADR-0046) — for a brand whose price display shows it. */
+export const GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE = productsByIdsQuery(true, true)
+
+/** The products query for what is asked of it. */
+export function productsQueryWith(fields: { imageSizes?: boolean; lowestPrice?: boolean }): string {
+  return productsByIdsQuery(!!fields.imageSizes, !!fields.lowestPrice)
+}
 
 /**
  * Only the seller's Company name of a product (Settings → Company), for the
@@ -301,6 +315,10 @@ class ChannelProduct {
   constructor(
     private readonly client: GraphQLClient,
     private readonly source?: ProductSource,
+    /** The channel's commerce key: what it loads is remembered under it (channel-products.ts). */
+    private readonly commerceKey?: string,
+    /** Whether to ask `lowest_price` (ADR-0046). */
+    private readonly wantLowestPrice?: () => boolean,
   ) {}
 
   /**
@@ -308,6 +326,12 @@ class ChannelProduct {
    * Returns an empty array if no ids are provided.
    */
   async getByIds(options: GetProductsByIdsOptions): Promise<Product[]> {
+    const products = await this.getByIdsNow(options)
+    if (this.commerceKey) rememberChannelProducts(this.commerceKey, products)
+    return products
+  }
+
+  private async getByIdsNow(options: GetProductsByIdsOptions): Promise<Product[]> {
     if (!options.product_ids || options.product_ids.length === 0) return []
 
     const variables = {
@@ -362,12 +386,20 @@ class ChannelProduct {
   }
 
   private request(variables: ProductVariables): Promise<Product[]> {
-    return withGatewayFeature('image_sizes', (withImageSizes) =>
-      this.client.request<{ Channel: { GetProductsByIds: Product[] } }>(
-        withImageSizes ? GET_PRODUCTS_BY_IDS : GET_PRODUCTS_BY_IDS_LEGACY,
-        variables,
-      ),
-    ).then((data) => data.Channel?.GetProductsByIds ?? [])
+    let lowest = false
+    try {
+      lowest = this.wantLowestPrice?.() === true
+    } catch {
+      lowest = false
+    }
+    const ask = (lowestPrice: boolean) =>
+      withGatewayFeature('image_sizes', (imageSizes) =>
+        this.client.request<{ Channel: { GetProductsByIds: Product[] } }>(
+          lowestPrice ? productsQueryWith({ imageSizes, lowestPrice }) : imageSizes ? GET_PRODUCTS_BY_IDS : GET_PRODUCTS_BY_IDS_LEGACY,
+          variables,
+        ),
+      )
+    return (lowest ? withGatewayFeature('product_lowest_price', ask) : ask(false)).then((data) => data.Channel?.GetProductsByIds ?? [])
   }
 
   private sendJoined(key: string): void {
@@ -641,8 +673,8 @@ function firstOf(source: Promise<Product[] | null>, api: Promise<Product[]>): Pr
 class Channel {
   readonly product: ChannelProduct
 
-  constructor(client: GraphQLClient, source?: ProductSource) {
-    this.product = new ChannelProduct(client, source)
+  constructor(client: GraphQLClient, source?: ProductSource, commerceKey?: string, wantLowestPrice?: () => boolean) {
+    this.product = new ChannelProduct(client, source, commerceKey, wantLowestPrice)
   }
 }
 
@@ -659,7 +691,7 @@ export class CommerceClient {
     this.raw = new GraphQLClient(options.endpoint, {
       headers: { Authorization: options.apiKey },
     })
-    this.channel = new Channel(this.raw, options.productSource)
+    this.channel = new Channel(this.raw, options.productSource, options.apiKey, options.wantLowestPrice)
   }
 }
 

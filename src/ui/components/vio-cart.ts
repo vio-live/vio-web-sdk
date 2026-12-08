@@ -36,18 +36,31 @@ import { lineOrigins } from '../../core/cart/cart-manager.js'
 import { cartDiscountTotal, cartNetTotal, isGiftLine, isGiftOnlyCart } from '../../core/cart/discount.js'
 import { discountReasonOfError } from '../../core/cart/discount-code.js'
 import {
-  discountRow,
+  discountPartRow,
   discountStyles,
+  cartCarriesCode,
   cartCarriesDiscount,
+  cartDiscountIsPromotion,
   methodTakesDiscounts,
+  promotionHintStyles,
   renderDiscountDeadEnd,
   renderLinePrice,
+  renderPromotionChip,
+  renderPromotionHint,
+  renderPromotionLinePrice,
   renderVippsOnlyNote,
+  shippingDiscountView,
   vippsOnlyStyles,
   type OfferedMethod,
 } from '../discount.js'
+import { cartDiscountParts, mergeDiscountParts, promotionHintsToShow } from '../../core/promotions.js'
+import { brandHasPromotions, brandPromotionById, marketRefusalContext } from '../promotion-price.js'
+import { onlyVariantId, promotionSuggestionStyles, renderPromotionSuggestions, suggestionsFor } from '../promotion-suggestions.js'
+import type { Product } from '../../core/types.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
+import { discountListEntries, discountListStyles, renderDiscountList, renderSavingsRow, savingsOf } from '../discount-list.js'
+import { promotionHintLead } from '../discount-texts.js'
 
 /** Stripe wordmark, inlined so the published article needs no asset path. */
 const STRIPE_LOGO_SRC =
@@ -97,6 +110,15 @@ function cartShippingIsFrom(items: ReadonlyArray<{ shipping?: unknown; available
   return items.some(
     (item) => (item.availableShippings ?? []).filter((r) => ratePrice(r, currency) !== null).length > 1,
   )
+}
+
+/** The code the carts carry, as their answers say it: its text, `''` for a campaign's, `undefined` without one. */
+function codeOnCarts(carts: ReadonlyArray<{ discountCode?: string; discountSource?: string }>): string | undefined {
+  for (const cart of carts) {
+    if (cart.discountCode) return cart.discountCode
+    if (cart.discountSource === 'CAMPAIGN') return ''
+  }
+  return undefined
 }
 
 export class VioCart extends LitElement {
@@ -185,6 +207,7 @@ export class VioCart extends LitElement {
     host: this,
     sponsorIds: () => [...this.carts.values()].filter((c) => c.items.length > 0).map((c) => c.sponsorId),
     followsCart: true,
+    appliedInList: true,
   })
 
   private boundOnCartChange = (e: Event): void => {
@@ -401,8 +424,17 @@ export class VioCart extends LitElement {
       border-radius: var(--vio-radius-lg, 8px);
       background: var(--vio-color-surface-muted, #f1f1f1);
     }
-    .footer {
+    /* What the cart comes to — discounts, «Delsum», «Frakt», «Totalt» — and the
+       brand's promises sit right under the lines and scroll with them; only the
+       ways to pay stay fixed at the bottom, so the last thing in the sheet is
+       the payment button (Angelo, 2026-12-04: with everything in the fixed
+       footer the lines got a sliver of the sheet on a phone). */
+    .summary {
       padding: var(--vio-space-lg, 24px);
+    }
+    .footer {
+      flex-shrink: 0;
+      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px);
       border-top: 1px solid var(--vio-color-border, #e5e5e5);
       background: var(--vio-color-surface, #fff);
     }
@@ -607,7 +639,10 @@ export class VioCart extends LitElement {
   `,
     highlightsStyles('cart'),
     discountStyles,
+    promotionHintStyles,
+    promotionSuggestionStyles,
     discountFieldStyles,
+    discountListStyles,
     paymentMarksStyles,
     vippsOnlyStyles,
   ]
@@ -950,7 +985,13 @@ export class VioCart extends LitElement {
       // server) — the checkout would only refuse the same payment.
       const reason = discountReasonOfError(err)
       if (reason) {
-        this.paymentNotice = discountPaymentText(reason)
+        // The payment refused was Vipps' own: «betal med Vipps» is not the way out.
+        const cart = this.carts.get(sponsorId)
+        this.paymentNotice = discountPaymentText(reason, {
+          promotion: cartDiscountIsPromotion(cart, brandHasPromotions(cart)),
+          vippsOnly: false,
+          ...marketRefusalContext(cart),
+        })
         return
       }
     }
@@ -1019,6 +1060,23 @@ export class VioCart extends LitElement {
     return false
   }
 
+  /** A cart in the drawer carries a discount CODE (its own or its campaign's) — what «Fjern» can take off. */
+  private get codeOnCart(): boolean {
+    for (const cart of this.carts.values()) {
+      if (cart.items.length > 0 && cartCarriesCode(cart)) return true
+    }
+    return false
+  }
+
+  /** The discounts in the drawer are only brands' promotions (no code anywhere): the note says «kampanjerabatt». */
+  private get discountIsPromotion(): boolean {
+    if (this.codeOnCart) return false
+    for (const cart of this.carts.values()) {
+      if (cart.items.length > 0 && cartDiscountIsPromotion(cart, brandHasPromotions(cart))) return true
+    }
+    return false
+  }
+
   /** A way to pay the carts' discount code turns off: one that does not take discounts (its `discounts` config), while a code is on. */
   private discountOff(method: string): boolean {
     return this.discountOnCart && !methodTakesDiscounts(method, this.offeredMethodInfo)
@@ -1048,19 +1106,23 @@ export class VioCart extends LitElement {
 
   /**
    * Under the ways to pay, with a code on a cart: none of them takes it —
-   * «Fjern» in place of a dead end; some do not — the note saying which.
+   * «Fjern» in place of a dead end; some do not — the note saying which. A
+   * brand's promotion cannot be removed: only the note («Med kampanjerabatt
+   * …»).
    */
   private renderDiscountMethodNote() {
     if (!this.discountOnCart) return ''
     const shown = this.shownMethods()
-    if (shown.length > 0 && shown.every((m) => this.discountOff(m))) {
+    if (this.codeOnCart && shown.length > 0 && shown.every((m) => this.discountOff(m))) {
       return renderDiscountDeadEnd({
         removing: this.discountRemoval === 'removing',
         failed: this.discountRemoval === 'failed',
         onRemove: this.onRemoveDeadEndDiscount,
       })
     }
-    return shown.some((m) => this.discountOff(m)) ? renderVippsOnlyNote() : ''
+    return shown.some((m) => this.discountOff(m))
+      ? renderVippsOnlyNote({ promotion: this.discountIsPromotion, offered: this.offeredMethodInfo })
+      : ''
   }
 
   /** What the carts' discount codes take off their lines; 0 without one. */
@@ -1157,6 +1219,7 @@ export class VioCart extends LitElement {
                       ${this.sponsorLabel(cart)
                         ? html`<div class="sponsor-label">${this.sponsorLabel(cart)}</div>`
                         : ''}
+                      ${this.renderPromotionHints(cart)}
                       ${cart.items.map(
                         (item) => html`
                           <div class="item">
@@ -1166,6 +1229,9 @@ export class VioCart extends LitElement {
                             <div>
                               <div class="item-brand">${item.brand}</div>
                               <div class="item-name">${item.name}</div>
+                              ${this.isPromotionLine(cart, item)
+                                ? renderPromotionChip(this.promotionTitleOf(cart, item), item, cart.currency)
+                                : ''}
                               <div class="item-row">
                                 <span class="item-qty">
                                   <button
@@ -1200,7 +1266,9 @@ export class VioCart extends LitElement {
                                     ×
                                   </button>
                                 </span>
-                                <span class="item-price">${renderLinePrice(item)}</span>
+                                <span class="item-price">${this.isPromotionLine(cart, item)
+                                  ? renderPromotionLinePrice(item)
+                                  : renderLinePrice(item)}</span>
                               </div>
                               ${isGiftLine(item) && item.quantity > 1
                                 ? html`<p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
@@ -1212,17 +1280,21 @@ export class VioCart extends LitElement {
                     </div>
                   `,
                 )}
+                <div class="summary" part="cart-summary">
+                  ${this.renderDiscountList()}
+                  ${this.discountField.render()}
+                  <div class="subtotal-row">
+                    <span class="subtotal-label">${this.subtotalLabel}</span>
+                    <span class="subtotal-value">
+                      ${formatPrice(this.totalAcrossSponsors, this.primaryCurrency)}
+                    </span>
+                  </div>
+                  ${this.renderDiscountRow()}
+                  ${this.renderShippingRows()}
+                  ${this.renderBrandHighlights()}
+                </div>
               </div>
               <div class="footer">
-                ${this.discountField.render()}
-                <div class="subtotal-row">
-                  <span class="subtotal-label">${this.subtotalLabel}</span>
-                  <span class="subtotal-value">
-                    ${formatPrice(this.totalAcrossSponsors, this.primaryCurrency)}
-                  </span>
-                </div>
-                ${this.renderDiscountRow()}
-                ${this.renderShippingRows()}
                 ${this.renderCartNotice()}
                 <button
                   class="checkout-btn"
@@ -1314,7 +1386,6 @@ export class VioCart extends LitElement {
                       `
                   : ''}
                 ${renderPaymentMarks(this.availableMethods)}
-                ${this.renderBrandHighlights()}
               </div>
             `}
       </aside>
@@ -1322,7 +1393,7 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * The selling brand's promises under the ways to pay, as in the product
+   * The selling brand's promises under what the cart comes to, as in the product
    * detail (one article = one brand: the cart's brand). Hidden with the theme's
    * `cartHighlightsDisplay: 'none'`; nothing when the brand has none.
    */
@@ -1332,24 +1403,108 @@ export class VioCart extends LitElement {
     return renderHighlights(resolveSponsorIdentity(sponsorId)?.highlights ?? [])
   }
 
+  /**
+   * A line the brand's promotion takes something off: its chip under the
+   * name, and one unit's price struck through → with the promotion (the
+   * brand's own cart). A line that names no promotion counts when the cart
+   * has exactly one applied and no code (`cartDiscountParts`' rule).
+   */
+  private isPromotionLine(cart: SponsorCartState, item: { discount?: number; promotionId?: string; unitPrice: number; quantity: number }): boolean {
+    if (!((item.discount ?? 0) > 0) || isGiftLine(item)) return false
+    if (item.promotionId) return true
+    return !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && (cart.promotions?.length ?? 0) === 1
+  }
+
+  private promotionTitleOf(cart: SponsorCartState, item: { promotionId?: string }): string | undefined {
+    const id = item.promotionId ?? (cart.promotions?.length === 1 ? cart.promotions[0]!.id : undefined)
+    return cart.promotions?.find((p) => p.id === id)?.title
+  }
+
+  /**
+   * What a brand's lines still lack (ADR-0044/0045): the best percentage hint
+   * and the best free-shipping one, each pill in the brand's badge colours;
+   * under the first, products that would unlock it.
+   */
+  private renderPromotionHints(cart: SponsorCartState) {
+    return promotionHintsToShow(cart.promotionHints).map((hint, index) => {
+      const promotion = brandPromotionById(cart, hint.id)
+      const onALine = cart.items.some((i) => i.promotionId === hint.id && (i.discount ?? 0) > 0)
+      const suggestions = index === 0 ? suggestionsFor(cart, hint, promotion) : []
+      return renderPromotionHint(hint, cart.currency, {
+        badge: promotion?.badge,
+        onALine,
+        pill: false,
+        after: renderPromotionSuggestions(suggestions, {
+          hint,
+          promotion,
+          currency: cart.currency,
+          onAdd: (product) => this.addSuggestion(cart.sponsorId, product),
+          onChoose: (product) => this.chooseSuggestion(cart.sponsorId, product),
+        }),
+      })
+    })
+  }
+
+  /** «Legg til» of a suggestion: one unit in the brand's cart (its lines and the promotion are read again after). */
+  private addSuggestion(sponsorId: number, product: Product): void {
+    const variantId = onlyVariantId(product)
+    Vio.cart.addProduct({ product, sponsorId, quantity: 1, ...(variantId !== undefined ? { variantId } : {}) })
+    this.dispatchEvent(
+      new CustomEvent('vio:added-to-cart', {
+        bubbles: true,
+        composed: true,
+        detail: { productId: product.id, sponsorId, quantity: 1, ...(variantId !== undefined ? { variantId } : {}) },
+      }),
+    )
+  }
+
+  /** «Velg» of a suggestion with sizes: its page opens (`vio:product-click`) and the drawer closes. */
+  private chooseSuggestion(sponsorId: number, product: Product): void {
+    this.close()
+    this.dispatchEvent(
+      new CustomEvent('vio:product-click', {
+        bubbles: true,
+        composed: true,
+        detail: { productId: String(product.id), sponsorId: String(sponsorId), brand: product.brand ?? '', name: product.title },
+      }),
+    )
+  }
+
   /** «Frakt» (the chosen or cheapest rate) and «Totalt» with it; «Beregnes i kassen» when unknown. */
   private renderShippingRows() {
-    const shipping = this.shippingAcrossSponsors
+    const rate = this.shippingAcrossSponsors
     // A «from» price until a rate is chosen among several — the shopper picks
     // it in Vipps or in the next step, and the note says so.
-    const from = shipping !== null && shipping > 0 && [...this.carts.values()].some(
+    const from = rate !== null && rate > 0 && [...this.carts.values()].some(
       (cart) => cart.items.length > 0 && cartShippingIsFrom(cart.items, cart.currency),
     )
+    // What takes the shipping off (ADR-0045) — for a known rate: the price
+    // before struck through and «Gratis (KODE)» when it covers it. An unknown
+    // rate stays «Beregnes i kassen». A «from» price takes it off too: before
+    // a rate is chosen, shopcart judges the free shipping against the
+    // cheapest one and its amount is what comes off that one, so the «from»
+    // price and the «from» total are that rate less it — what «Dine rabatter»
+    // and «Du sparer» already count. The «fra» stays on the total: the rate,
+    // and whether a cap covers a dearer one, is chosen in Vipps.
+    const discounted = shippingDiscountView(
+      rate,
+      [...this.carts.values()].filter((c) => c.items.length > 0).flatMap((c) => c.shippingDiscounts ?? []),
+      this.primaryCurrency,
+    )
+    const shipping = discounted ? discounted.after : rate
     const fra = from ? 'fra ' : ''
     return html`
       <div class="shipping-row" part="cart-shipping">
         <span class="subtotal-label">Frakt</span>
-        <span>${shipping === null
+        <span>${discounted
+          ? html`${discounted.before ? html`<s class="shipping-before">${fra}${discounted.before}</s>` : ''}${discounted.after > 0 ? fra : ''}${discounted.value}`
+          : shipping === null
           ? 'Beregnes i kassen'
           : shipping <= 0
             ? 'Gratis'
             : `${fra}${formatPrice(shipping, this.primaryCurrency)}`}</span>
       </div>
+      ${this.renderSavings()}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span>Totalt</span>
@@ -1374,19 +1529,74 @@ export class VioCart extends LitElement {
     return carts.length > 0 && carts.every((cart) => this.shippingPickedAtCheckoutOf(cart))
   }
 
-  /** «Rabatt (KODE)  −52 Kr» — what the discount code takes off the lines; nothing without one. */
-  private renderDiscountRow() {
-    const amount = this.discountAcrossSponsors
-    if (!(amount > 0)) return ''
-    // The code, when every cart with a discount carries the same one.
-    const codes = new Set(
-      [...this.carts.values()].filter((c) => cartDiscountTotal(c.items) > 0).map((c) => c.discountCode ?? ''),
+  /** The carts with lines. */
+  private cartsWithLines(): SponsorCartState[] {
+    return [...this.carts.values()].filter((c) => c.items.length > 0)
+  }
+
+  /**
+   * «Dine rabatter»: the brand's promotions that apply, the code on the cart
+   * (with its «Fjern»), a free shipping and the promotions still locked —
+   * together, over the totals.
+   */
+  private renderDiscountList() {
+    const carts = this.cartsWithLines()
+    if (carts.length === 0) return ''
+    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
+    const percentages = new Map<string, number | null | undefined>()
+    for (const cart of carts) for (const p of cart.promotions ?? []) percentages.set(p.id, p.percentage)
+    const shippingDiscounts = carts.flatMap((c) => c.shippingDiscounts ?? [])
+    const current = this.discountField.currentCode() ?? codeOnCarts(carts)
+    const code = current === undefined ? null : { label: current || this.campaignCodeLabel(shippingDiscounts) }
+    const locked = carts.flatMap((cart) =>
+      promotionHintsToShow(cart.promotionHints).map((hint) => ({
+        title: hint.title,
+        lead: promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), hint.currency || cart.currency)) ?? '',
+      })),
     )
-    const row = discountRow(amount, this.primaryCurrency, codes.size === 1 ? [...codes][0] : '')
-    return html`<div class="discount-row" part="cart-discount">
-      <span class="subtotal-label">${row.label}</span>
-      <span>${row.value}</span>
-    </div>`
+    const entries = discountListEntries({ parts, percentages, code, shippingDiscounts, locked, currency: this.primaryCurrency })
+    return renderDiscountList(entries, { onRemove: this.discountField.removeCode, removing: this.discountField.isRemoving() })
+  }
+
+  /** A campaign's code is not shown: its free shipping's own title when it says one, else «Kampanjekode». */
+  private campaignCodeLabel(shippingDiscounts: ReadonlyArray<{ source?: string; title?: string | null }>): string {
+    const titled = shippingDiscounts.find((d) => d?.source === 'CODE' && d.title && d.title !== DISCOUNT_TEXT.freeShipping)
+    return titled?.title || DISCOUNT_TEXT.campaignCode
+  }
+
+  /** «Du sparer»: the discounts and the free shipping together. */
+  private renderSavings() {
+    const carts = this.cartsWithLines()
+    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
+    return renderSavingsRow(savingsOf(parts, carts.flatMap((c) => c.shippingDiscounts ?? [])), this.primaryCurrency)
+  }
+
+  /**
+   * «Rabatt (KODE)  −52 Kr» — what the discount code takes off the lines —
+   * and «Kampanje (PARTY25)  −300 Kr» for each brand promotion (ADR-0044);
+   * nothing without either. The code's row names the code when every cart
+   * with one carries the same.
+   */
+  private renderDiscountRow() {
+    if (!(this.discountAcrossSponsors > 0)) return ''
+    const parts = mergeDiscountParts(
+      [...this.carts.values()].filter((c) => c.items.length > 0).map((c) => cartDiscountParts(c)),
+    )
+    // Each one is named in «Dine rabatter»: several are one row here.
+    if (parts.length > 1) {
+      const total = parts.reduce((sum, part) => sum + part.amount, 0)
+      return html`<div class="discount-row" part="cart-discount">
+        <span class="subtotal-label">${DISCOUNT_TEXT.discountsTotal}</span>
+        <span>−${formatPrice(Math.round(total * 100) / 100, this.primaryCurrency)}</span>
+      </div>`
+    }
+    return parts.map((part) => {
+      const row = discountPartRow(part, this.primaryCurrency)
+      return html`<div class="discount-row" part=${part.kind === 'promotion' ? 'cart-discount cart-promotion' : 'cart-discount'}>
+        <span class="subtotal-label">${row.label}</span>
+        <span>${row.value}</span>
+      </div>`
+    })
   }
 
   /**

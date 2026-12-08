@@ -244,6 +244,21 @@ type CartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 """
@@ -661,6 +676,21 @@ type CreateCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type CreateCheckoutDTO {
@@ -731,6 +761,21 @@ type CreateCheckoutDTO {
 
   """Timestamp of the last update to the checkout."""
   updated_at: String!
+
+  """
+  Live brand promotions the checkout does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type CreateItemToCartDTO {
@@ -763,6 +808,21 @@ type CreateItemToCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 input DataUpdateShippingsBySupplier {
@@ -1039,6 +1099,21 @@ type GetCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type GetCategoryDTO {
@@ -1108,6 +1183,11 @@ type GetCheckoutDTO {
   """Discount code applied to the checkout."""
   discount_code: String
 
+  """
+  When this checkout was closed as a duplicate, the id of the checkout that paid the cart.
+  """
+  duplicate_of: String
+
   """Whose the discount code is: CAMPAIGN (its code is not sent), CODE, or null without one."""
   discount_source: String
 
@@ -1140,6 +1220,21 @@ type GetCheckoutDTO {
 
   """Timestamp of the last update to the checkout."""
   updated_at: String!
+
+  """
+  Live brand promotions the checkout does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type GetDiscountByIdDTO {
@@ -2072,6 +2167,11 @@ type PriceDataDTO {
 
   """Tax rate applied to the price."""
   tax_rate: Float
+
+  """
+  When the discount of this line comes from a brand promotion, its id (one of the cart promotions). Null otherwise.
+  """
+  promotion_id: String
 }
 
 input PriceDataInput {
@@ -2177,6 +2277,9 @@ type Product {
 
   """List of variants available for the product."""
   variants: [Variant!]!
+
+  """The lowest price of the last 30 days, taxes included (ADR-0046). Null when the brand keeps none."""
+  lowest_price: Float
 }
 
 type ProductEdge {
@@ -2681,6 +2784,21 @@ type RemoveItemToCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type RemoveProductsCacheArgsDTO {
@@ -2860,6 +2978,12 @@ type TotalsDTO {
 
   """Total cost of the order."""
   total: Float
+
+  """The part of discounts that comes from the brand promotions."""
+  promotion_discounts: Float
+
+  """The part of discounts that takes the shipping off; total already subtracts it."""
+  shipping_discount: Float
 }
 
 type UpdateCartDTO {
@@ -2892,6 +3016,21 @@ type UpdateCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateCheckoutDTO {
@@ -2962,6 +3101,21 @@ type UpdateCheckoutDTO {
 
   """Timestamp of the last update to the checkout."""
   updated_at: String!
+
+  """
+  Live brand promotions the checkout does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the checkout, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateDiscountDTO {
@@ -3023,6 +3177,21 @@ type UpdateItemToCartDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type UpdateShippingsBySupplierDTO {
@@ -3055,6 +3224,21 @@ type UpdateShippingsBySupplierDTO {
 
   """Subtotal of the cart."""
   subtotal: Float
+
+  """
+  Live brand promotions the cart does not unlock yet, with what is missing to unlock them.
+  """
+  promotion_hints: [PromotionHintDTO!]
+
+  """
+  Brand promotions applied to the cart, applied automatically without a code. Never a discount code.
+  """
+  promotions: [AppliedPromotionDTO!]
+
+  """
+  What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
+  """
+  shipping_discounts: [ShippingDiscountDTO!]
 }
 
 type Variant {
@@ -3140,4 +3324,95 @@ type settingsChennelDTO {
 
   """Indicates whether Stripe payment link is enabled for the channel."""
   stripe_payment_link: Boolean!
+}
+
+type AppliedPromotionDTO {
+  """Currency code of saving (ISO 4217)."""
+  currency_code: String
+
+  """When the promotion ends (ISO 8601); null when it has no end."""
+  ends_at: String
+
+  """Identifier of the promotion in the brand shop."""
+  id: String!
+
+  """
+  percentage or free_shipping. Null from a shopcart that does not tell it: a percentage.
+  """
+  kind: String
+
+  """Percentage the promotion takes off (1-90); null for a free shipping."""
+  percentage: Float
+
+  """
+  What the promotion takes off the cart, all its lines together: major units, on the same base as price.discount of the lines.
+  """
+  saving: Float!
+
+  """Title of the promotion, as the brand named it."""
+  title: String!
+}
+
+type PromotionHintDTO {
+  """
+  Amount still missing to unlock it, major units, in currency_code; null or 0 when the amount is not what is missing.
+  """
+  amount_missing: Float
+
+  """Currency code of the amounts (ISO 4217)."""
+  currency_code: String
+
+  """When the promotion ends (ISO 8601); null when it has no end."""
+  ends_at: String
+
+  """Identifier of the promotion in the brand shop."""
+  id: String!
+
+  """
+  Units of the promotion products still missing to unlock it; null or 0 when units are not what is missing.
+  """
+  items_missing: Int
+
+  """
+  percentage or free_shipping. Null from a shopcart that does not tell it: a percentage.
+  """
+  kind: String
+
+  """
+  Percentage the promotion would take off (1-90); null for a free shipping.
+  """
+  percentage: Float
+
+  """What the promotion would take off the cart once unlocked, major units."""
+  potential_saving: Float
+
+  """Title of the promotion, as the brand named it."""
+  title: String!
+}
+type ShippingDiscountDTO {
+  """
+  Shipping it takes off: major units, taxes included. The shipping price of the lines stays at list price.
+  """
+  amount: Float!
+
+  """
+  The discount code, when it comes from a code the shopper typed; null for a promotion and for a code applied by campaign.
+  """
+  code: String
+
+  """Currency code of amount (ISO 4217)."""
+  currency_code: String
+
+  """The id of the brand promotion it comes from, when it comes from one."""
+  promotion_id: String
+
+  """
+  Where it comes from: CODE (a discount code) or PROMOTION (a brand promotion).
+  """
+  source: String!
+
+  """
+  Title of the code or of the promotion, to show next to the free shipping.
+  """
+  title: String
 }

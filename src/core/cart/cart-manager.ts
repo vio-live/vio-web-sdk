@@ -66,6 +66,9 @@ import {
 
 import { cartDiscountTotal, cartListTotal, cartNetTotal, isGiftLine, serverLineDiscount } from './discount.js'
 import { compareAtFromPrice } from './savings.js'
+import { cartPromotionsOf, isPromotionNotOver, promotionHintsOf, promotionIdOf, shippingDiscountsOf } from '../promotions.js'
+import type { SponsorPromotion } from '../types.js'
+import type { CartPromotion, CartPromotionHint, CartShippingDiscount } from './types.js'
 
 /**
  * How many times in a row the page's code is asked for on the same cart with
@@ -125,6 +128,12 @@ export interface CartUpdatedDetail {
   discountCode?: string
   /** `CAMPAIGN` when the cart carries its campaign's code: the code itself is not shown (nor known to the page). */
   discountSource?: 'CAMPAIGN'
+  /** The brand's automatic promotions Commerce applied to the cart (ADR-0044), when it got any. */
+  promotions?: CartPromotion[]
+  /** Live promotions of the brand the cart is close to — what it still lacks — when there are any. */
+  promotionHints?: CartPromotionHint[]
+  /** What takes the cart's shipping off (a free-shipping code or promotion, ADR-0045), when anything does. */
+  shippingDiscounts?: CartShippingDiscount[]
   currency: string
   source: 'server' | 'storage'
 }
@@ -248,6 +257,22 @@ export interface CartManagerHooks {
    * bootstrap): such a code then waits.
    */
   discountAllowed?: (sponsorId: number, channelId?: string) => boolean | undefined
+  /**
+   * The brand's automatic promotions on the sponsor's selling block (on
+   * `channelId`, when the cart has one) — bootstrap `commerce.promotions`,
+   * ADR-0044. While one is not over, the cart asks Commerce which it got and
+   * which it is close to (GetCart), also after every change of its lines.
+   * `undefined` when it cannot be told (no bootstrap yet).
+   */
+  promotionsFor?: (sponsorId: number, channelId?: string) => ReadonlyArray<SponsorPromotion> | undefined
+  /**
+   * Whether a campaign makes one of the sponsor's shipping methods free
+   * (bootstrap `commerce.freeShipping`, ADR-0051): Commerce applies it with
+   * no code, so the cart asks what takes its shipping off (GetCart
+   * `shipping_discounts`), also after every change of its lines.
+   * `undefined` when it cannot be told (no bootstrap yet).
+   */
+  freeShippingFor?: (sponsorId: number) => boolean | undefined
 }
 
 /**
@@ -522,6 +547,8 @@ export class CartManager extends EventTarget {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('storage', this.onStorage)
     }
+    // A cart kept with a promotion that ends while the page is open is read again then.
+    this.armPromotionExpiry()
   }
 
   /** The page's connection is (or is no longer) this one; see `active`. */
@@ -579,6 +606,8 @@ export class CartManager extends EventTarget {
       tracked.delete(mutation)
       if (tracked.size === 0 && this.inFlightMutations.get(sponsorId) === tracked) {
         this.inFlightMutations.delete(sponsorId)
+        // The lines settled: what the brand's promotions make of them now.
+        this.syncPromotions(sponsorId)
       }
     }
     mutation.then(untrack, untrack)
@@ -643,7 +672,10 @@ export class CartManager extends EventTarget {
     const discount = serverLineDiscount(server.price?.discount, price ?? line.unitPrice, server.quantity)
     if (discount !== (line.discount ?? 0)) {
       if (discount > 0) line.discount = discount
-      else delete line.discount
+      else {
+        delete line.discount
+        delete line.promotionId
+      }
       changed = true
     }
     if (server.quantity !== line.quantity) {
@@ -909,6 +941,12 @@ export class CartManager extends EventTarget {
       discount_code?: string | null
       /** Whose that code is: `CAMPAIGN` for a campaign's, whose text Commerce does not send; `CODE`; null without one. */
       discount_source?: string | null
+      /** The brand's promotions applied — only in an answer that was asked for them (`getCart` with `promotions`); null: not known (an older Commerce); `[]`: none. */
+      promotions?: unknown
+      /** The promotions the cart is close to, likewise. */
+      promotion_hints?: unknown
+      /** What takes the shipping off (ADR-0045), likewise. */
+      shipping_discounts?: unknown
       line_items?: Array<{
         id: string
         product_id: number
@@ -929,6 +967,8 @@ export class CartManager extends EventTarget {
           /** What one unit cost before the shop's cut — its «før-pris»; 0 or null without one. */
           compare_at?: number | null
           compare_at_incl_taxes?: number | null
+          /** The promotion the line's discount comes from — only in an answer asked for it; null: none (a code's, or no discount). */
+          promotion_id?: string | number | null
         } | null
         shipping?: unknown
         available_shippings?: unknown[]
@@ -976,6 +1016,32 @@ export class CartManager extends EventTarget {
         if (cart.gifts?.some((g) => g.added)) void Promise.resolve().then(() => this.removeAddedGifts(sponsorId))
         else delete cart.gifts
       }
+    }
+
+    // The brand's promotions, when this answer says (an answer that was not
+    // asked for them, or a Commerce that predates them — null — says nothing).
+    if (Array.isArray(backendCart.promotions)) {
+      const applied = cartPromotionsOf(backendCart.promotions)
+      if (applied.length > 0) cart.promotions = applied
+      else delete cart.promotions
+    }
+    if (Array.isArray(backendCart.promotion_hints)) {
+      const hints = promotionHintsOf(backendCart.promotion_hints)
+      if (hints.length > 0) cart.promotionHints = hints
+      else delete cart.promotionHints
+    }
+    if (Array.isArray(backendCart.shipping_discounts)) {
+      const shipping = shippingDiscountsOf(backendCart.shipping_discounts)
+      if (shipping.length > 0) cart.shippingDiscounts = shipping
+      else delete cart.shippingDiscounts
+      this.shippingRereadPending.delete(sponsorId)
+    } else if (cart.shippingDiscounts?.length && Array.isArray(backendCart.line_items)) {
+      // An answer about the cart that does not say what takes the shipping
+      // off (a mutation's, a shipping change's): what was known may be wrong
+      // now — a cap the new rate is above, a minimum no longer reached. Not
+      // shown until the cart is read again (`syncPromotions`), which this asks for.
+      delete cart.shippingDiscounts
+      this.shippingRereadPending.add(sponsorId)
     }
 
     // Lines the shopper removed while their AddItem was still in flight: they
@@ -1033,6 +1099,15 @@ export class CartManager extends EventTarget {
         const compareAtPrice = li.price
           ? compareAtFromPrice(li.price, unitPrice)
           : compareAtFromPrice({ compare_at: matchedLocal?.compareAtPrice }, unitPrice)
+        // The promotion the discount comes from: what this answer says; an
+        // answer that does not name it (a mutation's) keeps the one known
+        // while the line still has a discount.
+        const promotionId =
+          discount > 0
+            ? li.price && 'promotion_id' in li.price
+              ? promotionIdOf(li.price.promotion_id)
+              : matchedLocal?.promotionId
+            : undefined
 
         const line: CartLineItem = {
           id: li.id,
@@ -1048,6 +1123,7 @@ export class CartManager extends EventTarget {
             : matchedLocal?.name || '',
           unitPrice,
           ...(discount > 0 ? { discount } : {}),
+          ...(promotionId ? { promotionId } : {}),
           ...(compareAtPrice !== undefined ? { compareAtPrice } : {}),
           currency: li.price?.currency_code || backendCart.currency || matchedLocal?.currency || 'NOK',
           imageUrl,
@@ -1071,6 +1147,9 @@ export class CartManager extends EventTarget {
         }
         return [line]
       })
+      // No line takes anything off any more: no promotion is on, whatever
+      // the cart was last told (the read that follows says what it is close to).
+      if (cart.promotions && !cart.items.some((i) => (i.discount ?? 0) > 0)) delete cart.promotions
     }
     this.persist()
     this.emit()
@@ -1549,9 +1628,123 @@ export class CartManager extends EventTarget {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readBackendCart(sponsorId: number, live: { cartId: string; opts: CartQueryOptions }): Promise<any> {
-    return this.discountInPlay(sponsorId)
-      ? gqlGetCart(live.cartId, live.opts, { discountCode: true })
-      : gqlGetCart(live.cartId, live.opts)
+    const discountCode = this.discountInPlay(sponsorId)
+    const promotions = this.promotionsInPlay(sponsorId)
+    if (!discountCode && !promotions && !this.freeShippingInPlay(sponsorId)) return gqlGetCart(live.cartId, live.opts)
+    // A code, a promotion or the campaign may take the shipping off (ADR-0045, ADR-0051): asked with any.
+    return gqlGetCart(live.cartId, live.opts, {
+      ...(discountCode ? { discountCode: true } : {}),
+      ...(promotions ? { promotions: true } : {}),
+      shippingDiscounts: true,
+    })
+  }
+
+  /**
+   * The brand's promotions are in play for this sponsor's cart: its selling
+   * block has one that is not over (`hooks.promotionsFor`), or the cart was
+   * told of some — so the next read also says when they are gone — or a line
+   * has a discount and the cart no code: a promotion the bootstrap did not
+   * list (its shop did not answer in time, more products than it lists).
+   */
+  private promotionsInPlay(sponsorId: number): boolean {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if (cart?.promotions?.length || cart?.promotionHints?.length || cart?.shippingDiscounts?.some((d) => d.source === 'PROMOTION')) return true
+    if (cart && !cart.discountCode && cart.discountSource !== 'CAMPAIGN' && cart.items.some((i) => (i.discount ?? 0) > 0)) return true
+    if (!this.hooks.promotionsFor) return false
+    try {
+      const list = this.hooks.promotionsFor(sponsorId, cart?.channelId)
+      const now = Date.now()
+      return Array.isArray(list) && list.some((p) => isPromotionNotOver(p, now))
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * The campaign's free shipping is in play for this sponsor's cart
+   * (ADR-0051): a campaign of the bootstrap gives the brand one
+   * (`hooks.freeShippingFor`), or the cart was told of a shipping discount —
+   * so the next read also says when it is gone.
+   */
+  private freeShippingInPlay(sponsorId: number): boolean {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if ((cart?.shippingDiscounts?.length ?? 0) > 0 || this.shippingRereadPending.has(sponsorId)) return true
+    try {
+      return this.hooks.freeShippingFor?.(sponsorId) === true
+    } catch {
+      return false
+    }
+  }
+
+  /** The promotion read in flight per sponsor, and the sponsors that changed again while it was (`syncPromotions`). */
+  private promotionSyncs = new Map<number, Promise<void>>()
+  private promotionSyncAgain = new Set<number>()
+  /** Sponsors whose shipping discount was dropped by an answer that did not name it: read again. */
+  private shippingRereadPending = new Set<number>()
+
+  /**
+   * The cart is to be read again after a change of its lines: a promotion or
+   * the campaign's free shipping is in play, or a shipping discount was
+   * dropped by the change's answer (a free-shipping code's included).
+   * `withCode`: after a change of its shipping, a cart that carries a code
+   * too — a free-shipping code's amount follows the rate (its cap). Not after
+   * every change of a code's cart: the read runs the code's own
+   * reconciliation, which follows its own reads.
+   */
+  private rereadAfterChange(sponsorId: number, withCode = false): boolean {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if (this.shippingRereadPending.has(sponsorId) || (cart?.shippingDiscounts?.length ?? 0) > 0) return true
+    if (withCode && cart && (cart.discountCode || cart.discountSource === 'CAMPAIGN')) return true
+    return this.promotionsInPlay(sponsorId) || this.freeShippingInPlay(sponsorId)
+  }
+
+  /**
+   * The shipping chosen for a sponsor's cart changed (`UpdateShippingsBySupplier`,
+   * whose answer does not say what takes the shipping off): the cart is read
+   * again when a code, a promotion or a shipping discount is in play — a
+   * free-shipping cap may not cover the new rate (ADR-0045). Never throws.
+   */
+  shippingChanged(sponsorId: number): void {
+    this.syncPromotions(sponsorId, true)
+  }
+
+  /**
+   * After the lines of a cart whose brand has promotions changed: GetCart,
+   * for which promotions it got and which it is close to — a mutation's
+   * answer says what each line takes off, not why nor what is missing. Once
+   * every change of the sponsor has settled; one read at a time per sponsor
+   * (a change while it is out asks for one more after it); an answer that a
+   * change overtook is dropped (that change asks again). Never throws.
+   */
+  private syncPromotions(sponsorId: number, withCode = false): void {
+    if (!this.rereadAfterChange(sponsorId, withCode)) return
+    if (this.promotionSyncs.has(sponsorId)) {
+      this.promotionSyncAgain.add(sponsorId)
+      return
+    }
+    const run = (async () => {
+      await this.waitForCartMutations(sponsorId)
+      const before = this.mutationSeq.get(sponsorId) ?? 0
+      const cart = this.cartsBySponsor.get(sponsorId)
+      if (!cart?.cartId) return
+      const live = await this.liveCart(sponsorId)
+      if (!live) return
+      const resCart = await this.readBackendCart(sponsorId, live)
+      if (this.hasMutationsInFlight(sponsorId) || (this.mutationSeq.get(sponsorId) ?? 0) !== before) return
+      const backendCart = resCart as { line_items?: unknown } | null | undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if (backendCart && Array.isArray(backendCart.line_items)) this.updateFromBackendCart(sponsorId, backendCart as any)
+    })()
+      .catch((err) => {
+        if (typeof console !== 'undefined') {
+          console.warn(`[CartManager] the promotions of sponsor ${sponsorId}'s cart could not be read`, err)
+        }
+      })
+      .finally(() => {
+        this.promotionSyncs.delete(sponsorId)
+        if (this.promotionSyncAgain.delete(sponsorId)) this.syncPromotions(sponsorId)
+      })
+    this.promotionSyncs.set(sponsorId, run)
   }
 
   /**
@@ -1613,6 +1806,9 @@ export class CartManager extends EventTarget {
       ...(discount > 0 ? { discount } : {}),
       ...(cart?.discountCode ? { discountCode: cart.discountCode } : {}),
       ...(cart?.discountSource === 'CAMPAIGN' ? { discountSource: 'CAMPAIGN' as const } : {}),
+      ...(cart?.promotions?.length ? { promotions: cart.promotions.map((p) => ({ ...p })) } : {}),
+      ...(cart?.promotionHints?.length ? { promotionHints: cart.promotionHints.map((h) => ({ ...h })) } : {}),
+      ...(cart?.shippingDiscounts?.length ? { shippingDiscounts: cart.shippingDiscounts.map((d) => ({ ...d })) } : {}),
       currency: cart?.currency || getGlobalCurrency(),
       source,
     }
@@ -1664,6 +1860,8 @@ export class CartManager extends EventTarget {
     if (resCart && Array.isArray(resCart.line_items)) {
       this.updateFromBackendCart(sponsorId, resCart)
     }
+    // Another rate: what a free-shipping code or promotion takes off it is read again.
+    this.shippingChanged(sponsorId)
     return resCart
   }
 
@@ -2710,7 +2908,71 @@ export class CartManager extends EventTarget {
       itemCount: this.itemCount,
     }
     this.dispatchEvent(new CustomEvent<CartChangeDetail>('change', { detail }))
+    this.armPromotionExpiry()
   }
+
+  // MARK: - The end of a promotion on an open cart (ADR-0044)
+
+  private promotionExpiryTimer: ReturnType<typeof setTimeout> | undefined
+  private promotionVisibilityHooked = false
+
+  /**
+   * A cart that shows a promotion (applied, or close) is read again when it
+   * ends — the totals on screen must be the ones paid — so a timer waits for
+   * the earliest end among the carts' promotions (a second after it, for a
+   * clock a little behind Commerce's), and a tab that comes back into view
+   * reads again the carts whose promotion ended while it was hidden (a
+   * background tab's timers are throttled). Armed on every change; nothing
+   * without promotions.
+   */
+  private armPromotionExpiry(): void {
+    if (this.promotionExpiryTimer !== undefined) clearTimeout(this.promotionExpiryTimer)
+    this.promotionExpiryTimer = undefined
+    const now = Date.now()
+    let any = false
+    let next: number | undefined
+    for (const cart of this.cartsBySponsor.values()) {
+      for (const at of promotionEndsOf(cart)) {
+        any = true
+        if (at > now && (next === undefined || at < next)) next = at
+      }
+    }
+    if (!any) return
+    this.hookPromotionVisibility()
+    if (next === undefined || next - now > 2_147_000_000) return
+    this.promotionExpiryTimer = setTimeout(() => {
+      this.promotionExpiryTimer = undefined
+      this.rereadEndedPromotions()
+    }, next - now + 1_000)
+  }
+
+  /** The carts whose promotion (applied or close) has ended: read again (GetCart), then the timer for the next end. */
+  private rereadEndedPromotions(): void {
+    const now = Date.now()
+    for (const [sponsorId, cart] of this.cartsBySponsor) {
+      if (promotionEndsOf(cart).some((at) => at <= now)) this.syncPromotions(sponsorId)
+    }
+    this.armPromotionExpiry()
+  }
+
+  /** `visibilitychange`, once per manager and only once a cart shows a promotion with an end. */
+  private hookPromotionVisibility(): void {
+    if (this.promotionVisibilityHooked || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+    this.promotionVisibilityHooked = true
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.rereadEndedPromotions()
+    })
+  }
+}
+
+/** When the promotions a cart shows end (applied and close ones), as instants; open-ended ones have none. */
+function promotionEndsOf(cart: SponsorCartState): number[] {
+  const out: number[] = []
+  for (const p of [...(cart.promotions ?? []), ...(cart.promotionHints ?? [])]) {
+    const at = p?.endsAt ? Date.parse(p.endsAt) : NaN
+    if (Number.isFinite(at)) out.push(at)
+  }
+  return out
 }
 
 // ── Origins (where each unit of a line came from) ───────────────────────────

@@ -81,6 +81,12 @@ export interface CartLineItem {
    */
   discount?: number
   /**
+   * The brand's promotion that `discount` comes from (Commerce's
+   * `price.promotion_id`), when it comes from one and not from a discount
+   * code — per line the larger of the two wins. Absent otherwise.
+   */
+  promotionId?: string
+  /**
    * What one unit cost before the shop's own price cut — its «før-pris»
    * (Commerce's `compare_at_incl_taxes`, else `compare_at`), in major units.
    * Kept only while it is above `unitPrice`; absent otherwise. Struck through
@@ -184,4 +190,64 @@ export interface SponsorCartState {
    * `''`) — is not asked for again on this cart.
    */
   discountRefusal?: { code: string; reason: string; ref?: string }
+  /**
+   * The brand's automatic promotions Commerce applied to this cart (GetCart
+   * `promotions`, ADR-0044): what each saves. Kept until an answer says
+   * otherwise. Absent without any.
+   */
+  promotions?: CartPromotion[]
+  /**
+   * Live promotions of the brand the cart would get with a little more
+   * (GetCart `promotion_hints`): at least one line qualifies, and the cart
+   * lacks units (`itemsMissing`) or amount (`amountMissing`). Absent without any.
+   */
+  promotionHints?: CartPromotionHint[]
+  /**
+   * What takes the shipping off (ADR-0045): a free-shipping code
+   * (`source: 'CODE'`, with the code unless it is a campaign's), the
+   * brand's free-shipping promotion (`PROMOTION`, with its title) or the
+   * campaign's free shipping (`CAMPAIGN`, ADR-0051: no code, title «Gratis
+   * frakt»). Absent without any.
+   */
+  shippingDiscounts?: CartShippingDiscount[]
+}
+
+/** A discount on a cart's shipping (`shipping_discounts[]`). */
+export interface CartShippingDiscount {
+  source: 'CODE' | 'PROMOTION' | 'CAMPAIGN'
+  code?: string
+  promotionId?: string
+  title?: string
+  /** What it takes off the shipping, major units. */
+  amount: number
+  currency?: string
+}
+
+/** A promotion applied to a cart (`promotions[]` of GetCart / GetCheckout). */
+export interface CartPromotion {
+  id: string
+  title: string
+  percentage: number
+  /** What it takes off the cart, major units, taxes included. */
+  saving: number
+  currency?: string
+  /** When it ends (ISO), when Commerce says. */
+  endsAt?: string
+}
+
+/** A promotion the cart is close to (`promotion_hints[]` of GetCart). */
+export interface CartPromotionHint {
+  id: string
+  title: string
+  /** `percentage` (the default) or `free_shipping` (ADR-0045). */
+  kind: 'percentage' | 'free_shipping'
+  percentage: number
+  /** Units still to add (0: enough units). */
+  itemsMissing: number
+  /** Amount still to add, major units (≤ 0: enough). */
+  amountMissing: number
+  /** What it would save on the cart as it would be. */
+  potentialSaving: number
+  currency?: string
+  endsAt?: string
 }

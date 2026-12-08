@@ -23,6 +23,11 @@ export type GatewayFeature =
   | 'discount_gifts'
   | 'discount_campaign'
   | 'image_sizes'
+  | 'cart_promotions'
+  | 'checkout_promotions'
+  | 'cart_shipping_discounts'
+  | 'checkout_shipping_discounts'
+  | 'product_lowest_price'
 
 /**
  * What the gateway's validation error names when it does not know the
@@ -47,6 +52,18 @@ const FEATURE_TOKENS: Readonly<Record<GatewayFeature, readonly string[]>> = {
   discount_campaign: ['campaign_id'],
   // `sizes` on a product image (`Image.sizes`, 2026-11-30): its WebP size variants.
   image_sizes: ['sizes'],
+  // The brand's automatic promotions on the CART read model (GetCart, ADR-0044): `promotions`, `promotion_hints`
+  // and `price.promotion_id` on its lines. Fields only: their output types are named in other refusals too
+  // («Cannot query field "kind" on type "PromotionHintDTO"») and would take this feature down for another's field.
+  cart_promotions: ['promotions', 'promotion_hints', 'promotion_id'],
+  // The same on the CHECKOUT (GetCheckout, the receipt): `promotions`, `totals.promotion_discounts`, `price.promotion_id`.
+  checkout_promotions: ['promotions', 'promotion_discounts', 'promotion_id'],
+  // What takes the shipping off, on the CART (ADR-0045): `shipping_discounts`, and `kind` on the promotion hints.
+  cart_shipping_discounts: ['shipping_discounts', 'kind'],
+  // The same on the CHECKOUT: `shipping_discounts` and `totals.shipping_discount`.
+  checkout_shipping_discounts: ['shipping_discounts', 'shipping_discount'],
+  // A product's lowest price of the last 30 days (`Product.lowest_price`, ADR-0046).
+  product_lowest_price: ['lowest_price'],
 }
 
 /** The names a feature goes by on the gateway: its field or argument, then its input types (tests). */

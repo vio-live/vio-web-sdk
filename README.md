@@ -1790,6 +1790,188 @@ campaign without codes: nothing happens.
 (the reference it went on with) — never the code. They are absent for a typed code, the
 page's own, or one the server cart already had.
 
+## The brand's own promotions — applied by Commerce, no code (ADR-0044)
+
+A brand on Shopify runs automatic promotions its web applies by itself: «PARTY25», 25 % off the
+marked products for two of them and at least 699 kr, in Norway, from Tuesday to Sunday. Commerce
+reads the live ones from the brand's shop and applies them in the cart, on the server — per unit,
+at the list price, rounded to the øre, like a discount code; per line the larger of a code and a
+promotion wins. The SDK shows them; it never works a promotion out by itself.
+
+- **On the product.** `<vio-product>` (with `price-amount`, below), the carousel's cards and
+  `<vio-product-detail>` show a small badge with the promotion's title and the price with it, the
+  price before struck through — the shop's «før-pris» when it has one above the list price, else
+  the list price. Only for a product of the promotion (`productIds`), while it is live
+  (`[startsAt, endsAt)` by the browser's clock, checked on every render; a timer redraws the
+  element when it ends; a promotion without an end, `endsAt: null`, stays), for the page's market
+  (`markets`; `[]` is nowhere) and currency, and no more units than its `maxQuantity`. **Only
+  shown**: the product's `price.*`, what goes in the cart and what analytics report stay the list
+  price.
+- **Does this purchase get it?** The product page counts the quantity chosen with the brand's cart
+  as it is against `minQuantity`, `maxQuantity` and `minSubtotal`. When it does not, the price
+  stays with its conditions under it («Kampanjepris ved kjøp av 2 varer for minst 699 Kr»), and
+  «Kjøp nå med Vipps» or Apple Pay put the product in the cart and open the checkout — the real
+  total and what unlocks it — instead of paying the list price in one tap. When it does, only the
+  ways to pay that take discounts are on, as for a discounted cart.
+- **In the cart and the checkout's summary**: a «Kampanje (PARTY25)» row with what it saves, apart
+  from a code's «Rabatt (KODE)» row; per brand, when the cart is close to a promotion, a pill
+  «PARTY25 · Spar 300 Kr» and what is missing — «Legg til én vare til for å låse opp 25 % rabatt»,
+  «Legg til én vare til for minst 199 Kr …», «Handle for 99 Kr til …». The receipt after Vipps
+  shows the promotion's row too.
+- **Ways to pay**: like a code, a cart with a promotion can only be paid with the ways that take
+  discounts (`discounts` in their config — Vipps today); the others are off, with «Med
+  kampanjerabatt kan du bare betale med Vipps.». A promotion cannot be removed: no «Fjern».
+- **At the payment** Commerce checks it again with fresh data: when the total would change it
+  refuses the payment with `PROMOTION_CHANGED` — the SDK reads the cart again and says «Kampanjen er
+  endret – prisene er oppdatert.»; `PROMOTION_PAYMENT_METHOD_UNSUPPORTED` when the way chosen does
+  not take it; `PROMOTION_MARKET_MISMATCH` when the order goes to a country it is not for
+  («Kampanjen gjelder bare for levering i Norge.»). A cart open past a promotion's end is read
+  again then, and when the tab comes back into view.
+
+`<vio-product>` learns the price as a number from three optional attributes; without
+`price-amount` a card shows no promotion (the carousel sets them by itself):
+
+| Attribute | |
+|---|---|
+| `price-amount` | List price of one unit, taxes included (`price.amount_incl_taxes ?? price.amount`) |
+| `compare-at-amount` | The shop's «før-pris» of one unit, when it has one |
+| `price-currency` | Currency of `price-amount` (`NOK`); the page's when unset |
+
+`--vio-promo-badge-bg` / `--vio-promo-badge-color` / `--vio-promo-badge-radius` style the badge
+(`::part(promotion-badge)`), `--vio-promo-pill-bg` / `--vio-promo-pill-color` the cart's pill
+(`::part(promotion-hint)`, `promotion-pill`, `promotion-lead`).
+
+**What it needs.** From the campaigns service, `commerce.promotions` on the sponsor's selling
+block (`{ id, title, percentage, startsAt, endsAt, minQuantity, maxQuantity?, minSubtotal, markets,
+productIds }`).
+From the gateway, `promotions` / `promotion_hints` on the cart and the checkout,
+`price.promotion_id` on the lines and `totals.promotion_discounts` — asked only for a cart whose
+brand has a promotion that is not over; a gateway without them gets the query as before (gateway
+features `cart_promotions`, `checkout_promotions`). A mutation's answer says what each line takes
+off but not why: after the lines of such a cart change, the SDK reads it once more (GetCart).
+
+**For a host that draws its own cards or cart**: `Vio.livePromotion(sponsorId, productId, { campaignId,
+currency })` — the promotion a product shows now, or `null`; `promotionUnitPrice(listPrice,
+percentage)` and `promotionPrices(promotion, listPrice, compareAt)` for the prices;
+`Vio.cart.getCart(sponsorId)` keeps `promotions`, `promotionHints` and each line's `promotionId`
+(and `vio:cart-updated` carries them); `cartDiscountParts`, `bestPromotionHint` do the rows and the
+hint (all exported, pure).
+
+### Free shipping, suggestions, the campaign banner and badge colours (ADR-0045)
+
+- **Free shipping** — a free-shipping code typed in «Rabattkode» (it shows as applied, with
+  «Fjern», like any code) or the brand's automatic free-shipping promotion (`kind:
+  "free_shipping"` in `commerce.promotions`: no badge or price on products). The cart's and the
+  checkout's «Frakt» row strikes the price and says «Gratis (FRIFRAKT)» / «Gratis (TITTEL)»; the
+  total leaves it out. Like any discount, only the ways to pay that take discounts can pay. A
+  cart close to it: «Handle for 120 Kr til for gratis frakt.»
+- **The pill and the lines, as the brand's own cart** — the pill is a padlock, the title and
+  «Tilgjengelig» («Spar X» only above 500 kr, while no line has it yet); the lead line ends with
+  a full stop. A line the promotion is on gets a chip under its name («PARTY25 −299,75 Kr», with
+  a tag) and one unit's price struck through → its price with the promotion, in red
+  (`--vio-promo-price-color`).
+- **Suggestions** — under a brand's hint, up to three products of the same channel that unlock
+  it: the promotion's (any, for free shipping without products), in stock, not in the cart, the
+  cheapest reaching the amount still missing first. Each with its image, name, price (the
+  promotion's when it is a percentage) and «Legg til» — or «Velg» for a product with sizes, which
+  opens it (`vio:product-click`). Only products the page already has (the CDN snapshot, or loaded
+  by the SDK: `Vio.channelProducts()`); nothing is asked for them, and nothing shows when none
+  qualifies.
+- **The product page**, with the brand's badge colour: «−25%» beside the struck price, and a
+  block in that colour with white text — «Rabatten din på 25 % er aktivert» («25 % ekstra» on a
+  product already on sale) and, underlined, «Gjelder ved kjøp av 2 varer over 699 Kr totalt» (the
+  brand's wording; the amount counts once it is reached). Without a colour, the plain conditions
+  line.
+- **Badge colours** — `badge: { background, text }` on a promotion colours the product badge,
+  the cart's pill and the banner (`#rrggbb` or a colour name; anything else is ignored).
+
+**`<vio-promotion-banner>`** — the brand's live promotion as a campaign header, like the one
+over a promotion's collection on its web:
+
+```html
+<vio-promotion-banner sponsor-id="1323" campaign-id="5"></vio-promotion-banner>
+```
+
+One row per live promotion for the page's market (percentages first, then free shipping): the
+title, «25 % ekstra» or «Gratis frakt», and «t.o.m. 06.12 · ved kjøp av 2 varer for minst 699
+Kr» — the last day is the Oslo date six hours before `endsAt` (a promotion ending in the small hours
+belongs to the day before, as the brand says it). In the badge colours
+when the promotion has them, else `--vio-promo-banner-bg` / `--vio-promo-banner-color`;
+`::part(banner)`, `title`, `gives`, `details`. Without `sponsor-id`, the primary sponsor of the
+page's campaign. It takes no room when nothing is live, and goes when the promotion ends. React:
+`VioPromotionBanner`.
+
+## The price before and after — switched on per brand in Vio (ADR-0046)
+
+When the brand's selling block has `commerce.priceDisplay.enabled` (set in Vio; `null` is off and
+prices show as always), the cards (`<vio-product>`, the carousel) and the product page show:
+
+- **the main price** — the live promotion's when there is one, else the sale price — in the
+  promotion's red (`--vio-promo-price-color`) when it is reduced;
+- **«Opprinnelig: <s>999 Kr</s> −30 %»** when the compare-at price is above it (the difference in
+  kroner with `saveType: 'amount'`);
+- **«Siste laveste pris: <s>899 Kr</s> −22 %»** with `showLowest`, when the product shows a reduced
+  price (the promotion's or its compare-at), has its lowest price of the last 30 days
+  (`lowest_price`) and it is not the compare-at price — a product not reduced shows no such line;
+- **an info button** (`infoNote`) opening «Varens veiledende pris og vår laveste pris siste 30
+  dager» (the two are the same) or «Varens veiledende pris».
+
+A shop priced in whole kroner (its sale price has no øre) shows every amount rounded to the krone,
+half up, as its web does: a 25 % promotion on 1 139 Kr shows «854 Kr» and charges 854,25. The
+percentages are worked out from the exact amounts.
+
+The labels are the brand's (`originalLabel`, `lowestLabel`), else «Opprinnelig» / «Siste laveste
+pris». Nothing to set up on the page; a host's own `<vio-product>` gives `compare-at-amount` and
+`lowest-price-amount` beside `price-amount` (the carousel does it). `lowest_price` is asked only
+for a brand that shows it (gateway feature `product_lowest_price`). Cart lines are unchanged.
+`::part(price-main)`, `price-original`, `price-lowest`, `price-info`, `price-note`.
+`Vio.priceDisplay(sponsorId)`, `priceDisplayView()` for a host's own cards.
+
+## Automatic promotions on host pages (ADR-0047)
+
+A host that renders its own product cards (server-side, not `<vio-product>`) gets the brand's
+promotion on them with a few attributes and no code — what is shown is managed per campaign in
+Vio's dashboard (apply the brand's promotions, the campaign banner, the price before and after).
+
+| Attribute | On | What it does |
+|---|---|---|
+| `data-vio-product-id="422163"` | the card | the Vio product |
+| `data-vio-sponsor-id="1323"` | the card | its brand |
+| `data-vio-campaign-id="5"` | the card (optional) | the campaign whose channel sells it; else the nearest `[data-vio-campaign]`, else the page's |
+| `data-vio-price` | the element with the price, inside the card | its content is replaced by the promotion's price (or the brand's before-and-after, ADR-0046) |
+| `data-vio-badge-slot` | an element inside the card (optional) | where the badge goes; else first in the card |
+| `data-vio-price-amount`, `data-vio-compare-at-amount`, `data-vio-lowest-price-amount` | the card (optional) | the prices as numbers, for a product the page has not loaded (the CDN snapshot usually has them) |
+| `data-vio-campaign="5"` | the article's container | the campaign banner goes first in it, when the campaign shows one |
+
+**Replit (Mote & Livsstil):** add `data-vio-product-id` and `data-vio-sponsor-id` on each
+`.seo-product-card`, and `data-vio-price` on its `.price`:
+
+```html
+<article class="seo-product-card" data-vio-product-id="422163" data-vio-sponsor-id="1323">
+  …
+  <p class="price" data-vio-price>1 199 kr</p>
+</article>
+```
+
+The articles already carry `data-vio-campaign="<id>"`. Nothing else.
+
+- **What the card gets**, while a promotion of that brand that includes the product is live: the
+  badge (`.vio-promo-badge`, in the brand's colours when it has them) and, in `[data-vio-price]`,
+  the price with the promotion and the price before struck — or the brand's «Opprinnelig» /
+  «Siste laveste pris» lines when its price display is on. The prices come from the CDN snapshot
+  or the products the SDK loaded; without them, from the card's own `data-vio-*-amount`; else
+  only the badge is shown.
+- **What the server rendered stays** until the SDK has loaded, when there is nothing to show, and
+  comes back when the promotion ends (while the page is open).
+- **Cards added later** (infinite scroll, a client render) are decorated as they come
+  (`MutationObserver`). Decorating is idempotent.
+- **The banner**: when the campaign's brand has the banner on (`commerce.promotionBanner`), one
+  `<vio-promotion-banner sponsor-id campaign-id>` goes first in `[data-vio-campaign="<id>"]`
+  while a promotion is live; it goes when the flag is turned off or the promotion ends.
+- **A page without these attributes**: nothing happens — not even a bootstrap request.
+- Styling: `.vio-promo-badge`, `.vio-promo-prices`, `.vio-promo-price`, `.vio-promo-before`,
+  `.vio-price-main`, `.vio-price-ref`; `--vio-promo-badge-bg`, `--vio-promo-price-color`.
+
 ## Headless / SSR
 
 The root and `/core` entries export the framework-agnostic core with **no DOM side-effects** — SSR-safe and **tree-shakeable** (importing one helper pulls only that helper, ~0.5 kB):

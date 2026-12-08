@@ -21,7 +21,7 @@ import { registerVioElements } from './elements.js'
 registerVioElements()
 
 export { VioTokens, applyVioTheme, type VioThemeOverrides } from './tokens.js'
-export { registerVioElements, loadVioElements, VioProduct, VioProductCarousel, VioReel } from './elements.js'
+export { registerVioElements, loadVioElements, VioProduct, VioProductCarousel, VioReel, VioPromotionBanner } from './elements.js'
 // The detail, the cart and the checkout load in a second step (lazy-elements.ts):
 // their classes are types here — `await loadVioElements()` gives the values.
 export type { VioProductDetail } from './components/vio-product-detail.js'

@@ -101,8 +101,14 @@ import type {
   ManifestLocation,
   ManifestResult,
   Sponsor,
+  SponsorPromotion,
   SurfacePrivacyMode,
 } from './types.js'
+import { getGlobalCountryCode, getGlobalCurrency } from './types.js'
+import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
+import { rememberedChannelProducts } from './channel-products.js'
+import { priceDisplayOf, type PriceDisplayConfig } from './price-display.js'
+import { campaignFreeShippingOf, type CampaignFreeShipping } from './campaign-free-shipping.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -356,6 +362,8 @@ class VioFacade {
         campaignDiscount: (sponsorId) => this.campaignDiscountOf(created, sponsorId),
         campaignDiscountNow: (sponsorId, campaignId) => this.campaignDiscountNowOf(created, sponsorId, campaignId),
         discountAllowed: (sponsorId, channelId) => this.discountAllowedOf(created, sponsorId, channelId),
+        promotionsFor: (sponsorId, channelId) => this.promotionsOf(created, sponsorId, channelId),
+        freeShippingFor: (sponsorId) => this.freeShippingOf(created, sponsorId),
       })
       // Only the current connection's events reach the page's listeners.
       for (const type of ['change', 'error']) {
@@ -417,6 +425,39 @@ class VioFacade {
       if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
       const block = this.sponsorCommerce(sponsorId, channelId ? { channelId, retired: true } : {})
       return sponsorTakesDiscounts(block?.commerce)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * The brand's automatic promotions on a sponsor's selling block — the
+   * cart's channel's, else the one of the page's campaign (ADR-0044).
+   * `undefined` — not yet — before the bootstrap, or for a manager of
+   * another connection.
+   */
+  private promotionsOf(manager: CartManager, sponsorId: number, channelId?: string): SponsorPromotion[] | undefined {
+    try {
+      if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
+      const block = this.sponsorCommerce(sponsorId, channelId ? { channelId, retired: true } : {})
+      return sponsorPromotionsOf(block?.commerce?.promotions)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Whether a campaign of the bootstrap makes one of the sponsor's shipping
+   * methods free somewhere (ADR-0051) — any of its selling blocks: a line
+   * from that campaign gets it in any cart of the brand. `undefined` — not
+   * yet — before the bootstrap, or for a manager of another connection.
+   */
+  private freeShippingOf(manager: CartManager, sponsorId: number): boolean | undefined {
+    try {
+      if (!this.cachedBootstrap || this.cartManagers.get(this.cartScope) !== manager) return undefined
+      return sellingBlocksIn(this.cachedBootstrap, sponsorId).some(
+        (b) => (campaignFreeShippingOf(b.sponsor.commerce.freeShipping)?.countries.length ?? 0) > 0,
+      )
     } catch {
       return undefined
     }
@@ -821,6 +862,91 @@ class VioFacade {
   }
 
   /**
+   * The brand's automatic promotion a product shows now (ADR-0044): of the
+   * sponsor's selling block — chosen as `sponsorCommerce` chooses it (`ctx`:
+   * the campaign in context, or the cart's channel) — the live one
+   * (`[startsAt, endsAt)` by this browser's clock) whose products include
+   * `productId`, for the page's market (`markets`) and, when given, the
+   * product's currency (`quantity`, units bought at once, hides nothing: its
+   * `maxQuantity` is how many units it discounts, the cheapest first); the
+   * largest percentage when there are several.
+   * `null` before the bootstrap or when none. What the cards and the product
+   * page draw their badge and promotion price from — a host drawing its own
+   * cards asks the same, and works the price out with `promotionUnitPrice`.
+   * Never throws.
+   */
+  livePromotion(
+    sponsorId: number | string | null | undefined,
+    productId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { currency?: string; now?: number; quantity?: number } = {},
+  ): SponsorPromotion | null {
+    try {
+      const block = this.sponsorCommerce(sponsorId, ctx)
+      const promotions = sponsorPromotionsOf(block?.commerce?.promotions)
+      if (promotions.length === 0) return null
+      return livePromotionFor(promotions, productId, {
+        now: ctx.now,
+        country: getGlobalCountryCode(),
+        currency: ctx.currency,
+        quantity: ctx.quantity,
+      })
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The products of a sponsor's selling channel the page already has — the
+   * CDN snapshot's (fresh, for the page's market) and those the SDK's
+   * commerce client loaded for that channel's key on this page load. Never
+   * asks for anything: what the unlock suggestions under a promotion's hint
+   * are chosen from (ADR-0045). `[]` when there are none. Never throws.
+   */
+  channelProducts(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): Product[] {
+    try {
+      const key = this.sponsorCommerce(sponsorId, ctx)?.commerce?.apiKey
+      if (!key) return []
+      const byId = new Map<number, Product>()
+      const target = this.snapshotTarget()
+      const state = target ? snapshotState(target) : { status: 'none' as const }
+      if (state.status === 'ready') {
+        const snap = state.snapshot
+        const channel = snap.channelOfKey.get(key)
+        const pageMarket =
+          snap.market.currency === getGlobalCurrency().toUpperCase() && snap.market.shippingCountryCode === getGlobalCountryCode().toUpperCase()
+        if (channel !== undefined && pageMarket) {
+          for (const [id, raw] of snap.products) {
+            if (!snap.channelsOfProduct.get(id)?.has(channel)) continue
+            if (raw && typeof raw === 'object' && 'price' in raw) byId.set(id, raw as Product)
+          }
+        }
+      }
+      for (const p of rememberedChannelProducts(key)) byId.set(Number(p.id), p)
+      return [...byId.values()]
+    } catch {
+      return []
+    }
+  }
+
+  /**
+   * The promotions of a sponsor's selling block as the bootstrap lists them
+   * (checked — see `sponsorPromotionsOf`), live or not; `[]` without any.
+   */
+  sponsorPromotions(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): SponsorPromotion[] {
+    try {
+      return sponsorPromotionsOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.promotions)
+    } catch {
+      return []
+    }
+  }
+
+  /**
    * Get a CommerceClient scoped to a sponsor (via bootstrap) — on the
    * channel of the campaign in context (`ctx.campaignId`, the element's
    * candidates first; see `sponsorCommerce`) or of `ctx.channelId`. Without
@@ -847,9 +973,54 @@ class VioFacade {
     const existing = this.commerceClients.get(cacheKey)
     if (existing) return existing
     const cfg = Configuration.get()
-    const client = createCommerceClient({ endpoint: cfg.graphQLBase, apiKey, productSource: this.snapshotSource(apiKey) })
+    const client = createCommerceClient({
+      endpoint: cfg.graphQLBase,
+      apiKey,
+      productSource: this.snapshotSource(apiKey),
+      // The lowest price of the last 30 days, only for a brand whose price display shows it (ADR-0046).
+      wantLowestPrice: () => {
+        const block = this.sponsorCommerce(sponsorId, ctx ?? {})
+        return block?.commerce?.apiKey === apiKey && priceDisplayOf(block.commerce.priceDisplay)?.showLowest === true
+      },
+    })
     this.commerceClients.set(cacheKey, client)
     return client
+  }
+
+  /**
+   * The brand's price display (ADR-0046) on a sponsor's selling block —
+   * chosen as `sponsorCommerce` chooses it — when it is switched on in Vio;
+   * `null` otherwise (prices as always). Never throws.
+   */
+  priceDisplay(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): PriceDisplayConfig | null {
+    try {
+      return priceDisplayOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.priceDisplay)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The campaign's free shipping (ADR-0051) on a sponsor's selling block —
+   * chosen as `sponsorCommerce` chooses it — when the campaign makes one of
+   * the brand's shipping methods free: the method, its name and its
+   * countries (`campaignFreeShippingAppliesIn` for the page's). `null`
+   * otherwise. What the product page shows «Gratis frakt» from before the
+   * brand's cart has a line; once it has one, the cart's answer counts.
+   * Never throws.
+   */
+  campaignFreeShipping(
+    sponsorId: number | string | null | undefined,
+    ctx: SponsorCommerceContext & { retired?: boolean } = {},
+  ): CampaignFreeShipping | null {
+    try {
+      return campaignFreeShippingOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.freeShipping)
+    } catch {
+      return null
+    }
   }
 
   /** Get a CommerceClient using an explicit commerce apiKey (skip bootstrap). */
@@ -871,6 +1042,28 @@ class VioFacade {
       const cfg = Configuration.get()
       if (cfg.snapshot === false) return null
       return { apiKey: cfg.apiKey, environment: cfg.environment, platform: cfg.platform }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * While the CDN snapshot is still loading, a promise that settles once it
+   * has arrived (or failed, timed out or was old); null when it is not
+   * loading. What is drawn from its products before then — the prices on a
+   * host's cards — draws once more when it settles: its `vio:snapshot` event
+   * fires a few microtasks before the snapshot can be read. Never throws.
+   */
+  whenSnapshotSettles(): Promise<void> | null {
+    try {
+      const target = this.snapshotTarget()
+      if (!target) return null
+      const state = snapshotState(target)
+      if (state.status !== 'pending') return null
+      return state.promise.then(
+        () => undefined,
+        () => undefined,
+      )
     } catch {
       return null
     }

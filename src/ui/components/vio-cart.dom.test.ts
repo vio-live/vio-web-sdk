@@ -71,3 +71,41 @@ describe('vio-cart — there is always a way out of the cart', () => {
     }
   })
 })
+
+/**
+ * What the cart comes to scrolls with the lines; only the ways to pay stay
+ * fixed (Angelo, 2026-12-04: with the totals and the brand's promises in the
+ * fixed footer, the lines got a sliver of the sheet on a phone).
+ */
+describe('vio-cart — the totals scroll with the lines, the buttons stay at the bottom', () => {
+  afterEach(() => { unmountAll(); vi.restoreAllMocks() })
+
+  const open = async (methods: string[]) => {
+    const el = await mount<HTMLElement & Record<string, unknown>>('vio-cart')
+    ;(el as any).carts = new Map([
+      [5, { sponsorId: 5, sponsorName: 'Bohus', currency: 'NOK', subtotal: 4999, items: [{ id: 'i1', productId: 411731, title: 'Aole spisestol', quantity: 1, price: 4999 }] }],
+    ])
+    ;(el as any).itemCount = 1
+    ;(el as any).availableMethods = methods
+    ;(el as any).open = true
+    await settle(el)
+    return el
+  }
+
+  it('puts «Sum», «Frakt» and «Totalt» in the scrolling body, right after the lines', async () => {
+    const el = await open(['Vipps'])
+    const body = el.shadowRoot!.querySelector('.body')!
+    const summary = body.querySelector(':scope > .summary')
+    expect(summary).toBeTruthy()
+    expect(summary!.previousElementSibling?.classList.contains('sponsor-group')).toBe(true)
+    expect(summary!.querySelector('.subtotal-row')).toBeTruthy()
+    expect(summary!.querySelector('.total-row, .shipping-row')).toBeTruthy()
+  })
+
+  it('leaves the footer with the ways to pay only', async () => {
+    const el = await open(['Vipps'])
+    const footer = el.shadowRoot!.querySelector('.footer')!
+    expect(footer.querySelector('.subtotal-row, .shipping-row, .total-row, .discount-list, .highlights')).toBeNull()
+    expect(footer.querySelector('.checkout-btn')).toBeTruthy()
+  })
+})

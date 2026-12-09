@@ -210,6 +210,17 @@ export function cueProductAt(cues: readonly ExperienceCue[], seconds: number): n
 }
 
 /**
+ * The product a video shows «now» — the card the reel marks: the one the
+ * latest cue names; before the first cue, and in a video without cues, the
+ * video's first product (the reader always has one to start from, as the
+ * first publisher's reel did). Null for a video without products.
+ */
+export function activeProductAt(video: Pick<ExperienceVideo, 'products' | 'cues'>, seconds: number): number | null {
+  const at = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+  return cueProductAt(video.cues, at) ?? video.products[0]?.productId ?? null
+}
+
+/**
  * The theme tokens of the experience that may be applied: `--vio-*` names
  * only, short values that cannot load anything or escape their declaration.
  * The micro already enforces this; the reel checks again because the cache

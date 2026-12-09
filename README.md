@@ -810,35 +810,65 @@ with or without an `experience-id` — so what an article shows can change
 without touching the page. A reel with only a slot shows nothing while the
 slot is empty.
 
-What it does: vertical feed with snap and the neighbour visible during the
-swipe, loop, muted autoplay (tap for sound), only the next video preloaded,
-skeleton while it loads, a brand chip and title, mute and fullscreen, a
-progress bar, up/down arrows on desktop. Under each video, compact product
-cards; the one the current second names carries the badge **«I videoen nå»**
-(`cue-label`) and scrolls into view. A card emits `vio:product-click` with the
-same detail as a `<vio-product>` (plus `experienceId`, `videoId`, `revision`),
-so `<vio-product-detail>` opens, the cart and the checkout are the usual ones —
-and the video keeps playing.
+**In the article** it is a 9:16 column (at most 420 px wide and 86 % of the
+screen's height, centred) with one video: muted autoplay while it is on screen
+and the tab is the one being looked at, loop, tap to pause or play (a play
+mark shows while it is paused; a reader's pause stays until they play again).
+Over the video: the brand (its logo, or its initials) and the video's title;
+sound, the cart with its count, and the button that makes the reel cover the
+screen; with more than one video, up/down arrows and «1/3». At the bottom the
+products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
+produkter», arrows, and one white card per product (image, brand, name, price;
+a lower price shows the one before struck out and «Salg») — and the bar that
+shows where the video is and moves it. The product of the current second
+carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
+cards moves to it by itself: the first product from the start, then whatever
+each cue names. The page's scroll is the page's: no swipe changes the video
+here.
+
+**Covering the screen** (the expand button, or the `expanded` attribute) the
+same reel becomes a vertical feed: the finger moves from one video to the
+next — it follows the finger, changes past a fifth of the screen or on a quick
+flick, and goes back otherwise — with the next video already downloaded and
+taking over where it was. Arrow keys and Page Up/Down do the same; Escape or
+the close button bring the reel back to the article, at the same second. It is
+not the browser's fullscreen (which an iPhone does not give to a page, and
+which would hide the cart): the reel's view is laid over the page as a layer
+at `--vio-reel-z` (90), the page under it does not scroll, and the element
+itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
+when it opens and closes.
+
+A reader who asked their device for less motion starts the video themselves.
+A video that has no frame after 15 s, or cannot be loaded, says so with
+«Prøv igjen».
+
+A card emits `vio:product-click` with the same detail as a `<vio-product>`
+(plus `experienceId`, `videoId`, `revision`), so `<vio-product-detail>` opens,
+the cart and the checkout are the usual ones — over the reel, also when it
+covers the screen — and the video keeps playing. The cart button pauses it.
 
 **The purchase comes with it.** A page with no `<vio-product-detail>`,
 `<vio-cart>` or `<vio-checkout>` of its own gets them from the reel at the
 first need (a product card, the cart button): added to `document.body`, marked
 `data-vio-shell`, with the experience's `theme` tokens. The reel opens the
 checkout it added when the cart or the product page ask for it
-(`vio:checkout-open`), as a host would. Once the cart has something, the reel
-shows a cart button beside mute and fullscreen. What the page already has is
-the page's: its own elements are used as they are and never doubled (also when
-they live inside the host's own component). A reel in fullscreen leaves it
-before opening anything that draws over the page. `no-shell` leaves all of it
-— the three elements and the cart button — to the page.
+(`vio:checkout-open`), as a host would. The reel's cart button is always
+there, with the number of items once there are any. What the page already has
+is the page's: its own elements are used as they are and never doubled (also
+when they live inside the host's own component) — they need a `z-index` above
+the reel's layer (`--vio-reel-z`, 90) to open over a reel that covers the
+screen, as the SDK's own have. `no-shell` leaves all of it — the three
+elements and the cart button — to the page.
 
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
-`reel`); `currency` (NOK); `no-autoplay`; `cue-label`; `no-shell`; `preview`
-(an editor's preview: no slot is declared and nothing is reported; the product
-page, the cart and the checkout open as for a reader, unless `no-shell`). The
-`experience` **property** takes the API's JSON directly (an editor's preview)
-and skips the fetch.
+`reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
+`products-label` («Direkte kjøp»); `expanded` (covers the screen; reflected,
+so the page can read and set it); `no-shell`; `preview` (an editor's preview:
+no slot is declared and nothing is reported; the product page, the cart and
+the checkout open as for a reader, unless `no-shell`). The `experience`
+**property** takes the API's JSON directly (an editor's preview) and skips the
+fetch; giving it another one plays that one.
 
 **The video goes first.** Measured on a 4G phone profile (1.6 Mbps, 150 ms,
 slow CPU), first visit, the first frame went from 5.0 s to 3.7 s (0.6 s on a
@@ -871,9 +901,16 @@ Rules it keeps, so a page published once never needs republishing:
   surface.
 - **Declarative only.** The experience's `theme` tokens are applied as
   `--vio-*` custom properties on the element (names and values checked);
-  nothing else runs. Reel-only knobs: `--vio-reel-height` (default
-  `min(85vh, 100vw·16/9)`), `--vio-reel-radius`, `--vio-reel-video-fit`
-  (`cover`), `--vio-reel-card-width` (`232px`).
+  nothing else runs. The reel reads the SDK's tokens (`--vio-font-sans`,
+  `--vio-font-serif` for the title and the prices, `--vio-color-surface` and
+  `--vio-color-text` for the cards) from the page, the element or the
+  experience's theme. Reel-only knobs: `--vio-reel-max-width` (default
+  `min(420px, 100%, 86svh·9/16)`), `--vio-reel-height` (`auto`: 9:16 of the
+  width), `--vio-reel-radius` and `--vio-reel-card-radius` (`0`),
+  `--vio-reel-card-width` (`78%`, at most 300 px), `--vio-reel-highlight`
+  (`#c5a632`: the frame and dot of the current product, a lowered price,
+  «Salg»), `--vio-reel-video-fit` (`cover`), `--vio-reel-z` (`90`: the layer of
+  a reel that covers the screen).
 - **Video.** Cloudflare Stream serves HLS in five qualities. Apple's browsers
   (Safari, everything on iOS) play it with their own player; everywhere else
   `hls.js` (pinned, `HLS_JS_URL`) is loaded once from the CDN, **only when a

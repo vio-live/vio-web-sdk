@@ -16,6 +16,47 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **`<vio-reel>` has the look and the behaviour of the publisher's reel.** In the article it is a 9:16 column with
+  one video (arrows and «1/3» for the others); the expand button lays it over the page as a vertical feed where the
+  finger moves from one video to the next, with the next one already downloaded. Over the video: the brand's logo
+  and name, the video's title, sound, the cart with its count, expand/close. At the bottom: «Direkte kjøp», «3
+  produkter», white product cards (a lowered price shows the one before and «Salg»), the product of the current
+  second marked «I videoen nå» with a pulsing frame, and a bar that shows where the video is and moves it. Tap pauses
+  and plays; a reader's pause stays. See [Shoppable video](README.md#shoppable-video--vio-reel).
+- **Covering the screen is a layer of the page, not the browser's fullscreen.** It works on an iPhone, and the
+  product page, the cart and the checkout open over it while the video keeps playing. Before, the reel left
+  fullscreen to open them.
+- **The first product of a video is marked from its first second**, until a cue names another — also in a video
+  without cues. Before, nothing was marked until the first cue.
+- **A product that could not be loaded has no card.** Before, it kept an empty one.
+- **The cart button of the reel is always there** (unless `no-shell`), with the number of items once there are any.
+  Before, it appeared with the first item.
+
+### Added
+- `<vio-reel>`: the `expanded` attribute/property (reflected) and the event `vio:reel-expanded` (`{ expanded }`);
+  the `products-label` attribute («Direkte kjøp»).
+- Reel knobs: `--vio-reel-max-width`, `--vio-reel-card-radius`, `--vio-reel-highlight`, `--vio-reel-z`.
+
+### Fixed
+- A `<vio-reel>` that was given another `experience` object after the first one was drawn showed it without playing
+  it. It plays.
+
+### ⚠️ Upgrade notes
+- **The reel looks different after the bump, with no change on the page**: a centred 9:16 column at most 420 px
+  wide (it was as wide as its container, `min(85vh, 100vw·16/9)` tall), square corners, wider cards. To keep a size
+  of your own: `--vio-reel-max-width` and/or `--vio-reel-height`; corners: `--vio-reel-radius`,
+  `--vio-reel-card-radius`; cards: `--vio-reel-card-width` (now a share of the reel, `78%`; it was `232px`).
+- **`--vio-radius-lg` no longer rounds the reel** (it still rounds the product page and the cart). Use
+  `--vio-reel-radius`.
+- **A page with its own `<vio-product-detail>`, `<vio-cart>` or `<vio-checkout>` needs no change** — the reel uses
+  them, as before. They must sit above `z-index: 90` to open over a reel that covers the screen (the SDK's own are
+  at 998 and above); or lower the reel's layer with `--vio-reel-z`.
+- **A host that listened to `fullscreenchange` for the reel** gets nothing now: listen to `vio:reel-expanded`.
+- While a reel covers the screen its view is a child of `document.body` (`[data-vio-reel-stage]`); the `<vio-reel>`
+  element does not move. CSS that reaches the reel through `::part(reel)` applies while it is in the article, not
+  while it covers the screen.
+
 ## 0.49.0 — 2026-12-09
 
 ### Changed

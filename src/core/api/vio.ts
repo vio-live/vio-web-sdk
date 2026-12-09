@@ -86,15 +86,26 @@ export class VioApi {
    * nothing changed, so a reel re-opened with its cached revision costs no
    * body. A 404 (unknown, unpublished or another surface's) throws a
    * `VioApiError` like every other error.
+   *
+   * `revalidate`: the service is asked even when the browser holds an answer
+   * it still considers good (the response is cacheable for a minute, and
+   * served stale for ten more). For the check of a reader who already has a
+   * revision: what was published since has to be seen now. It is needed
+   * because a page on another origin cannot read `ETag` unless the service
+   * exposes it — there no `If-None-Match` of ours goes out, and the browser's
+   * cache would answer instead of the service. With `revalidate` the browser
+   * makes the conditional request itself; unchanged still costs no body.
    */
   async experience(
     experienceId: number | string,
-    opts: { ifNoneMatch?: string | null } = {},
+    opts: { ifNoneMatch?: string | null; revalidate?: boolean } = {},
   ): Promise<{ status: 200; body: unknown; etag: string | null } | { status: 304; etag: string | null }> {
     const path = `/v2/experiences/${encodeURIComponent(String(experienceId))}`
     const headers: Record<string, string> = { 'X-API-Key': this.apiKey, Accept: 'application/json' }
     if (opts.ifNoneMatch) headers['If-None-Match'] = opts.ifNoneMatch
-    const res = await fetch(`${this.apiBase}${path}`, { method: 'GET', headers })
+    const init: RequestInit = { method: 'GET', headers }
+    if (opts.revalidate) init.cache = 'no-cache'
+    const res = await fetch(`${this.apiBase}${path}`, init)
     const etag = res.headers?.get?.('ETag') ?? null
     if (res.status === 304) return { status: 304, etag }
     if (!res.ok) throw new VioApiError(res.status, await safeText(res), `GET ${path}`)

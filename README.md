@@ -926,9 +926,15 @@ repeat visit), with the poster on screen at 1.9 s:
 Rules it keeps, so a page published once never needs republishing:
 
 - **Revisions.** `GET /v2/experiences/:id` with the surface key, `ETag` and
-  `If-None-Match`. The revision the reel mounted with stays until the next
-  mount; a newer one is stored (`localStorage`, `vio.reel.*`, one week) and
-  shown on the next open. Network down: the stored one.
+  `If-None-Match`. A reader who was here before sees the revision they have
+  (`localStorage`, `vio.reel.*`, one week) at once, and the service is asked
+  meanwhile (always the service: the browser's cache does not answer that one). A revision published since takes its place right then — a
+  fraction of a second later — as long as nothing is taken from under the
+  reader: they have not touched the reel, it does not cover the screen, and
+  its video has played less than 3 s. Otherwise it is stored and shown on the
+  next open. Network down, or the service failing: the stored one. An
+  experience the service no longer has (404: deleted, or not this surface's)
+  is forgotten, and taken down under the same rule.
 - **The page's campaign decides.** An experience of another campaign than the
   page's (`vio-campaign` / `data-vio-campaign` / `Vio.init({ campaignId })`)
   renders **nothing**: a console warning and an `sdk_error` with

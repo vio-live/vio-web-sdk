@@ -2022,6 +2022,7 @@ export class VioReelEditor extends LitElement {
                     <vio-reel
                       preview
                       no-shell
+                      style="--vio-reel-z: calc(var(--vio-studio-z, 10000) + 2)"
                       .experience=${preview.doc}
                       vio-slot=${PREVIEW_SLOT}
                       vio-slot-name="Studio preview"

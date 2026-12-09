@@ -245,7 +245,8 @@ export const studioStyles = css`
   .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--_gap-sm); margin-top: 4px; }
   .dialog.preview { width: min(420px, 100%); }
   .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--_gap-sm); }
-  .preview-frame { --vio-reel-height: min(70vh, 640px); }
+  /* A phone's width for the height the dialog has: the reel keeps its 9:16. */
+  .preview-frame { --vio-reel-max-width: calc(min(70vh, 640px) * 9 / 16); }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

@@ -1165,11 +1165,15 @@ describe('vio-reel-editor — the preview is the real <vio-reel>', () => {
     expect(reel.hasAttribute('vio-campaign')).toBe(false)
     // Under this dialog a product page, a cart or a checkout would not be seen: the reel opens none.
     expect(reel.hasAttribute('no-shell')).toBe(true)
-    // The real element rendered the draft: both videos, and the product of the first.
+    // The real element rendered the draft: the first of its two videos, with its product.
     for (let i = 0; i < 4; i++) await settled(reel)
-    expect(reel.shadowRoot!.querySelectorAll('video')).toHaveLength(2)
+    const view = (reel as unknown as { renderRoot: ShadowRoot }).renderRoot
+    expect(view.querySelectorAll('video')).toHaveLength(1)
+    expect(text(view.querySelector('.pos'))).toContain('1/2')
     expect(Vio.commerceFor).toHaveBeenCalledWith(1338, { campaignId: 77 })
-    expect(text(reel.shadowRoot!.querySelector('.card'))).toContain('Careless tights')
+    expect(text(view.querySelector('.card'))).toContain('Careless tights')
+    // Covering the screen, the reel goes over this dialog, not under it.
+    expect(reel.style.getPropertyValue('--vio-reel-z')).toContain('--vio-studio-z')
 
     await click(el, need(el, '[data-preview] [data-cancel]'))
     expect($(el, 'vio-reel')).toBeNull()
@@ -1203,7 +1207,7 @@ describe('vio-reel-editor — the preview is the real <vio-reel>', () => {
       const reel = need(el, '[data-preview] vio-reel')
       expect(reel.getAttribute('vio-campaign')).toBe('77')
       for (let i = 0; i < 4; i++) await settled(reel)
-      expect(reel.shadowRoot!.querySelectorAll('video')).toHaveLength(2)
+      expect(text((reel as unknown as { renderRoot: ShadowRoot }).renderRoot.querySelector('.pos'))).toContain('1/2')
     } finally {
       document.body.removeAttribute('data-vio-campaign')
     }

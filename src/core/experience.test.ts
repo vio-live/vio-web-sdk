@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  activeProductAt,
   cueProductAt,
   EXPERIENCE_CACHE_TTL_MS,
   experienceCacheKey,
@@ -110,6 +111,25 @@ describe('rules', () => {
     expect(cueProductAt(cues, 7.9)).toBe(1)
     expect(cueProductAt(cues, 8)).toBe(2)
     expect(cueProductAt([], 5)).toBeNull()
+  })
+
+  it('activeProductAt: the product the reel marks — the first one until a cue names another, and in a video without cues', () => {
+    const products = [
+      { productId: 1, imageOverrideUrl: null, focal: null },
+      { productId: 2, imageOverrideUrl: null, focal: null },
+    ]
+    const cues = [
+      { productId: 2, at: 3 },
+      { productId: 1, at: 8 },
+    ]
+    expect(activeProductAt({ products, cues }, 0)).toBe(1)
+    expect(activeProductAt({ products, cues }, 3)).toBe(2)
+    // Going back in the video brings back the product of that moment.
+    expect(activeProductAt({ products, cues }, 9)).toBe(1)
+    expect(activeProductAt({ products, cues }, 4)).toBe(2)
+    expect(activeProductAt({ products, cues: [] }, 5)).toBe(1)
+    expect(activeProductAt({ products, cues }, Number.NaN)).toBe(1)
+    expect(activeProductAt({ products: [], cues: [] }, 2)).toBeNull()
   })
 
   it('safeThemeEntries keeps only --vio-* tokens with harmless values', () => {

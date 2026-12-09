@@ -4,6 +4,7 @@ import { mount, settle, unmountAll } from '../test-harness.js'
 import { Vio } from '../../core/client.js'
 import { experienceCacheKey, readCachedExperience } from '../../core/experience.js'
 import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
+import { pageScrollLocks } from '../page-scroll-lock.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
 function memoryStorage(): Storage {
@@ -144,8 +145,15 @@ async function mountReel(props: Record<string, unknown> = {}) {
   return el
 }
 
-const root = (el: HTMLElement) => el.shadowRoot!
-const cards = (el: HTMLElement, index = 0) => Array.from(root(el).querySelectorAll(`.item[data-index="${index}"] .card`)) as HTMLElement[]
+/** Where the reel draws: its own view, inside the element — or on document.body while it covers the screen. */
+const root = (el: HTMLElement) => (el as unknown as { renderRoot: ShadowRoot }).renderRoot
+const stage = (el: HTMLElement) => (root(el) as ShadowRoot).host as HTMLElement
+/** The cards of the video on screen. */
+const cards = (el: HTMLElement) => Array.from(root(el).querySelectorAll('.card')) as HTMLElement[]
+/** What the experience on screen is called (the reel's own label; over the video the reader sees the video's title). */
+const titled = (el: HTMLElement) => root(el).querySelector('.surface')?.getAttribute('aria-label') ?? ''
+/** «1/2»: which video is on screen, of how many. */
+const position = (el: HTMLElement) => (root(el).querySelector('.pos')?.textContent ?? '').replace('Video ', '').trim()
 const apiCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/v2/experiences/'))
 
 describe('vio-reel — what it shows', () => {
@@ -158,15 +166,20 @@ describe('vio-reel — what it shows', () => {
     expect(Vio.commerceFor).toHaveBeenCalledWith(1338, { campaignId: 12 })
     expect(getByIds).toHaveBeenCalledWith({ product_ids: [416052, 416053, 416056], currency: 'NOK', image_size: 'large' })
 
+    // In the article one video is drawn — the one on screen — of the two the experience has.
     const videos = root(el).querySelectorAll('video')
-    expect(videos).toHaveLength(2)
+    expect(videos).toHaveLength(1)
+    expect(position(el)).toBe('1/2')
     expect(videos[0]!.getAttribute('poster')).toBe('https://v.test/a.jpg')
     expect(videos[0]!.getAttribute('preload')).toBe('auto')
-    expect(videos[1]!.getAttribute('preload')).toBe('metadata')
     expect(videos[0]!.hasAttribute('loop')).toBe(true)
     expect(videos[0]!.hasAttribute('playsinline')).toBe(true)
+    // The brand's name is not known here (no bootstrap); the video's title is over it.
+    expect(root(el).querySelector('.title')!.textContent).toBe('Se og shop')
+    expect(root(el).querySelector('.label')!.textContent).toBe('Direkte kjøp')
+    expect(root(el).querySelector('.how-many')!.textContent).toBe('2 produkter')
 
-    const first = cards(el, 0)
+    const first = cards(el)
     expect(first).toHaveLength(2)
     expect(first[0]!.textContent).toContain('Dr. Michael Zangani Skin Restore')
     expect(first[0]!.textContent).toContain('524')
@@ -177,21 +190,20 @@ describe('vio-reel — what it shows', () => {
     expect(first[1]!.querySelector('img')!.getAttribute('src')).toBe('https://cdn.test/53.jpg')
     // Theme tokens land on the element, nothing else.
     expect(el.style.getPropertyValue('--vio-color-accent')).toBe('#ff0066')
-    expect(root(el).textContent).toContain('1/2')
   })
 
-  it('plays the video on screen (muted), wires only it and its neighbour, pauses the rest', async () => {
+  it('plays the video on screen (muted) and wires only it; away from the screen it pauses', async () => {
     const el = await mountReel()
-    // The playback observer watches the reel itself (is it on the page's screen?); the feed's scroll picks the
-    // video. The analytics impression observer watches the reel too, so every observer of the element is told.
+    // The playback observer watches the reel itself (is it on the page's screen?). The analytics impression
+    // observer watches the reel too, so every observer of the element is told.
     const ios = FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
     expect(ios.length).toBeGreaterThanOrEqual(1)
     const io = { show: (ratio = 1) => ios.forEach((o) => o.show(ratio)) }
     io.show(1)
     for (let i = 0; i < 3; i++) await settle(el)
     const videos = root(el).querySelectorAll('video')
+    expect(videos).toHaveLength(1)
     expect(videos[0]!.getAttribute('src')).toBe('https://v.test/a.mp4')
-    expect(videos[1]!.getAttribute('src')).toBe('https://v.test/b.mp4')
     expect(videos[0]!.muted).toBe(true)
     expect(play).toHaveBeenCalled()
     // view_item_list for the video that became active, with its products and the experience ids.
@@ -201,11 +213,16 @@ describe('vio-reel — what it shows', () => {
     expect(lists[0]!.commerce.items.map((i: any) => i.product_id)).toEqual(['416052', '416053'])
     expect(lists[0]!.context).toMatchObject({ sponsor_id: 1338, component_template_id: 'reel' })
 
-    // The reader swipes to the second video (jsdom has no layout: activate by index, as the scroll handler would).
-    await (el as any).activate(1)
+    // The reader goes on to the second video: it takes the first one's place, and the first holds no stream open.
+    ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
     for (let i = 0; i < 3; i++) await settle(el)
-    expect(root(el).textContent).toContain('2/2')
+    expect(position(el)).toBe('2/2')
+    const now = root(el).querySelectorAll('video')
+    expect(now).toHaveLength(1)
+    expect(now[0]!.getAttribute('src')).toBe('https://v.test/b.mp4')
+    expect(cards(el).map((c) => c.dataset.product)).toEqual(['416056'])
     expect(events.filter((e) => e.name === 'view_item_list')).toHaveLength(2)
+    expect((root(el).querySelector('.ctrl.next') as HTMLButtonElement).disabled).toBe(true)
 
     // Scrolled away from the reel: everything pauses; back: it plays again.
     const pause = HTMLMediaElement.prototype.pause as ReturnType<typeof vi.fn>
@@ -218,7 +235,7 @@ describe('vio-reel — what it shows', () => {
     let arrive!: (list: unknown) => void
     getByIds.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
     const el = await mountReel()
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(root(el).querySelectorAll('video')).toHaveLength(1)
     expect(cards(el).map((c) => c.classList.contains('loading'))).toEqual([true, true])
     FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
     for (let i = 0; i < 3; i++) await settle(el)
@@ -266,7 +283,7 @@ describe('vio-reel — what it shows', () => {
     expect(root(el).querySelector('video')!.getAttribute('src')).toBe('https://v.test/a.mp4')
   })
 
-  it('the cue badge follows the second of the video', async () => {
+  it('«I videoen nå» follows the second of the video — from the start on the video\'s first product', async () => {
     const el = await mountReel()
     FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
     for (let i = 0; i < 3; i++) await settle(el)
@@ -276,15 +293,18 @@ describe('vio-reel — what it shows', () => {
       Object.defineProperty(video, 'duration', { configurable: true, value: 12 })
       video.dispatchEvent(new Event('timeupdate'))
     }
-    expect(root(el).querySelector('.cue')).toBeNull()
+    // Before the first cue the reader already has a product to start from.
+    expect(cards(el).map((c) => c.classList.contains('current'))).toEqual([true, false])
     at(2.5)
     await settle(el)
     expect(cards(el)[0]!.classList.contains('current')).toBe(true)
-    expect(cards(el)[0]!.querySelector('.cue')!.textContent).toBe('I videoen nå')
+    expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('I videoen nå')
+    expect(cards(el)[0]!.getAttribute('aria-current')).toBe('true')
     at(9)
     await settle(el)
     expect(cards(el)[1]!.classList.contains('current')).toBe(true)
     expect(cards(el)[0]!.classList.contains('current')).toBe(false)
+    expect(root(el).querySelectorAll('.now')).toHaveLength(1)
   })
 
   it('a card click emits vio:product-click like a <vio-product> — sponsor, campaign, experience — and does not pause the video', async () => {
@@ -329,7 +349,262 @@ describe('vio-reel — what it shows', () => {
   it('renders from the `experience` property without fetching (the editor preview)', async () => {
     const el = await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }) })
     expect(apiCalls()).toHaveLength(0)
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(position(el)).toBe('1/2')
+  })
+})
+
+describe('vio-reel — covering the screen', () => {
+  const onScreen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+  }
+  const expand = (el: HTMLElement) => root(el).querySelector('.ctrl.expand') as HTMLButtonElement
+
+  it('the expand button lays the reel over the page — its view on document.body, the element where it was — and the same button brings it back', async () => {
+    // Counted from what other sheets may still hold.
+    const held = pageScrollLocks()
+    const el = await mountReel()
+    await onScreen(el)
+    const heard: boolean[] = []
+    el.addEventListener('vio:reel-expanded', (e) => heard.push((e as CustomEvent).detail.expanded))
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    expect(expand(el).getAttribute('aria-label')).toBe('Åpne i fullskjerm')
+
+    expand(el).click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect((el as any).expanded).toBe(true)
+    expect(el.hasAttribute('expanded')).toBe(true)
+    expect(el.parentNode).toBe(document.body)
+    expect(stage(el).parentNode).toBe(document.body)
+    expect(stage(el).hasAttribute('data-expanded')).toBe(true)
+    expect(stage(el).getAttribute('role')).toBe('dialog')
+    // The experience's look goes with the view, away from the element that carried it.
+    expect(stage(el).style.getPropertyValue('--vio-color-surface')).toBe('')
+    // The page under it does not scroll meanwhile (the lock the sheets share).
+    expect(pageScrollLocks()).toBe(held + 1)
+    expect(expand(el).getAttribute('aria-label')).toBe('Lukk fullskjerm')
+    expect(heard).toEqual([true])
+
+    expand(el).click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    expect(stage(el).hasAttribute('data-expanded')).toBe(false)
+    expect(pageScrollLocks()).toBe(held)
+    expect(heard).toEqual([true, false])
+  })
+
+  it('there the videos are a feed: the neighbours are drawn, only the next one is downloaded ahead, and only one plays', async () => {
+    const three = experience() as { videos: Array<Record<string, any>> }
+    three.videos.push({ ...three.videos[1]!, id: 'third', media: { ...three.videos[1]!.media, playbackUrl: 'https://v.test/c.mp4' } })
+    fetchMock.mockImplementation(answer(three))
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    // Opened covering the screen: it plays without waiting for the page to say it is on screen.
+    expect(stage(el).parentNode).toBe(document.body)
+    const drawn = () => Array.from(root(el).querySelectorAll('video')).map((v) => [v.dataset.index, v.dataset.slot, v.getAttribute('src')])
+    expect(drawn()).toEqual([
+      ['0', 'active', 'https://v.test/a.mp4'],
+      ['1', 'next', 'https://v.test/b.mp4'],
+    ])
+    expect(play).toHaveBeenCalledTimes(1)
+    const first = root(el).querySelector('video')!
+
+    ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
+    // The strip slides, then the next video takes over — the same element that was waiting below.
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/3')
+    expect(drawn()).toEqual([
+      ['0', 'prev', 'https://v.test/a.mp4'],
+      ['1', 'active', 'https://v.test/b.mp4'],
+      ['2', 'next', 'https://v.test/c.mp4'],
+    ])
+    expect(root(el).querySelector('video')).toBe(first)
+    expect(first.muted).toBe(true)
+  })
+
+  it('the finger moves from one video to the next: past a fifth of the screen it changes, less than that it stays', async () => {
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    const track = root(el).querySelector('.track') as HTMLElement
+    surface.getBoundingClientRect = () => ({ height: 800, width: 450, top: 0, left: 0, right: 450, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    const pointer = (type: string, y: number, target: Element = surface) => {
+      const ev = new MouseEvent(type, { bubbles: true, composed: true, clientX: 100, clientY: y, button: 0 }) as MouseEvent & { pointerId: number; isPrimary: boolean }
+      Object.defineProperty(ev, 'pointerId', { value: 1 })
+      Object.defineProperty(ev, 'isPrimary', { value: true })
+      target.dispatchEvent(ev)
+    }
+    // A short drag: the video follows the finger and goes back.
+    pointer('pointerdown', 600)
+    await new Promise((r) => setTimeout(r, 100))
+    pointer('pointermove', 560)
+    expect(track.style.transform).toBe('translate3d(0,-40px,0)')
+    pointer('pointerup', 560)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(position(el)).toBe('1/2')
+    expect(track.style.transform).toBe('')
+
+    // A long one: the next video.
+    pointer('pointerdown', 600)
+    pointer('pointermove', 590)
+    pointer('pointermove', 380)
+    pointer('pointerup', 380)
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+    expect(track.style.transform).toBe('')
+
+    // A drag that starts on the cards is the cards' own.
+    pointer('pointerdown', 600, root(el).querySelector('.card')!)
+    pointer('pointermove', 900)
+    pointer('pointerup', 900)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(position(el)).toBe('2/2')
+  })
+
+  it('in the article the finger is the page\'s: no drag changes the video', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    for (const [type, y] of [['pointerdown', 600], ['pointermove', 590], ['pointermove', 200], ['pointerup', 200]] as const) {
+      const ev = new MouseEvent(type, { bubbles: true, composed: true, clientX: 100, clientY: y, button: 0 })
+      Object.defineProperty(ev, 'pointerId', { value: 1 })
+      surface.dispatchEvent(ev)
+    }
+    await new Promise((r) => setTimeout(r, 400))
+    expect(position(el)).toBe('1/2')
+  })
+
+  it('a product opens over the reel that covers the screen, which stays as it is', async () => {
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    const pause = HTMLMediaElement.prototype.pause as ReturnType<typeof vi.fn>
+    pause.mockClear()
+    cards(el)[0]!.click()
+    expect(document.querySelector(`vio-product-detail[${SHELL_ATTR}]`)).not.toBeNull()
+    expect((el as any).expanded).toBe(true)
+    expect(stage(el).parentNode).toBe(document.body)
+    expect(pause).not.toHaveBeenCalled()
+    // The page stays held by both; each lets go of its own.
+    el.remove()
+    expect(document.querySelector('[data-vio-reel-stage]')).toBeNull()
+  })
+
+  it('Escape closes it, and taking the element off the page takes its view with it', async () => {
+    const held = pageScrollLocks()
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    root(el).querySelector('.surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect((el as any).expanded).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+
+    ;(el as any).expanded = true
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(stage(el).parentNode).toBe(document.body)
+    expect(pageScrollLocks()).toBe(held + 1)
+    el.remove()
+    expect(document.querySelector('[data-vio-reel-stage]')).toBeNull()
+    expect(pageScrollLocks()).toBe(held)
+  })
+})
+
+describe('vio-reel — the video on screen', () => {
+  const onScreen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+  }
+
+  it('another experience given to a reel that was playing plays too', async () => {
+    const el = await mountReel({ experience: experience() })
+    await onScreen(el)
+    expect(play).toHaveBeenCalledTimes(1)
+    play.mockClear()
+    const other = experience({ title: 'En annen' }) as { videos: Array<Record<string, any>> }
+    other.videos[0] = { ...other.videos[0]!, id: 'other-first', media: { ...other.videos[0]!.media, playbackUrl: 'https://v.test/z.mp4' } }
+    ;(el as any).experience = other
+    for (let i = 0; i < 4; i++) await settle(el)
+    await onScreen(el)
+    expect(root(el).querySelector('video')!.getAttribute('src')).toBe('https://v.test/z.mp4')
+    expect(play).toHaveBeenCalled()
+    expect(play.mock.contexts.every((v) => (v as HTMLVideoElement).getAttribute('src') === 'https://v.test/z.mp4')).toBe(true)
+  })
+
+  it('a reader\'s pause stays: coming back to the reel does not start the video again; their tap does', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    const video = root(el).querySelector('video')!
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => false })
+    ;(root(el).querySelector('.tap') as HTMLButtonElement).click()
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => true })
+    play.mockClear()
+    const ios = FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
+    ios.forEach((o) => o.show(0))
+    ios.forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(play).not.toHaveBeenCalled()
+    ;(root(el).querySelector('.tap') as HTMLButtonElement).click()
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('a reader who asked for less motion starts the video themselves', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: /reduced-motion/.test(q), addEventListener() {}, removeEventListener() {} }))
+    const el = await mountReel()
+    await onScreen(el)
+    expect(root(el).querySelector('video')!.getAttribute('src')).toBe('https://v.test/a.mp4')
+    expect(play).not.toHaveBeenCalled()
+    expect(root(el).querySelector('.play-hint')).not.toBeNull()
+    ;(root(el).querySelector('.tap') as HTMLButtonElement).click()
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('the bar shows where the video is and moves it, and the marked card with it', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    const video = root(el).querySelector('video')!
+    Object.defineProperty(video, 'duration', { configurable: true, value: 12 })
+    let at = 0
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => at, set: (v: number) => (at = v) })
+    video.dispatchEvent(new Event('loadeddata'))
+    await settle(el)
+    const bar = root(el).querySelector('.seek input') as HTMLInputElement
+    expect(bar.max).toBe('12')
+    expect(root(el).querySelector('.seek')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('0:00 0:12')
+    bar.value = '9'
+    bar.dispatchEvent(new Event('input'))
+    await settle(el)
+    expect(at).toBe(9)
+    expect(cards(el).map((c) => c.classList.contains('current'))).toEqual([false, true])
+    expect(root(el).querySelector('.seek')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('0:09 0:12')
+  })
+
+  it('a video that cannot be loaded says so, and «Prøv igjen» wires it again', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    const video = root(el).querySelector('video')!
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
+    video.dispatchEvent(new Event('error'))
+    await settle(el)
+    expect(root(el).querySelector('.failed')!.textContent).toContain('Videoen kunne ikke lastes.')
+    expect(root(el).querySelector('.tap')).toBeNull()
+    Object.defineProperty(video, 'error', { configurable: true, value: null })
+    play.mockClear()
+    ;(root(el).querySelector('.retry') as HTMLButtonElement).click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(root(el).querySelector('.failed')).toBeNull()
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('a product on offer shows the price before, struck, and «Salg»', async () => {
+    getByIds.mockResolvedValue([{ ...products[0], price: { amount: 400, currency_code: 'NOK', compare_at: 524 } }, products[1], products[2]])
+    const el = await mountReel()
+    const [first, second] = cards(el)
+    expect(first!.querySelector('.p')!.classList.contains('reduced')).toBe(true)
+    expect(first!.querySelector('.was')!.textContent).toContain('524')
+    expect(first!.querySelector('.sale')!.textContent).toBe('Salg')
+    expect(second!.querySelector('.was')).toBeNull()
+    expect(second!.querySelector('.sale')).toBeNull()
   })
 })
 
@@ -339,7 +614,7 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     try {
       const el = await mountReel()
       expect(root(el).querySelector('video')).toBeNull()
-      expect(root(el).querySelector('.reel')).toBeNull()
+      expect(root(el).querySelector('.surface')).toBeNull()
       expect(getByIds).not.toHaveBeenCalled()
       const err = events.find((e) => e.name === 'sdk_error')!
       expect(err.context).toMatchObject({ error_code: 'reel_incompatible' })
@@ -354,7 +629,7 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     document.body.setAttribute('data-vio-campaign', '12')
     try {
       const el = await mountReel()
-      expect(root(el).querySelectorAll('video')).toHaveLength(2)
+      expect(position(el)).toBe('1/2')
     } finally {
       document.body.removeAttribute('data-vio-campaign')
     }
@@ -372,13 +647,12 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     const [, init] = apiCalls().at(-1)!
     expect((init as RequestInit).headers).toMatchObject({ 'If-None-Match': 'W/"exp-7-r3"' })
     // Still revision 3 on screen; 4 is stored for the next open.
-    expect(root(el).textContent).toContain('Slik styler du Careless')
-    expect(root(el).textContent).not.toContain('Versjon fire')
+    expect(titled(el)).toBe('Slik styler du Careless')
     expect(readCachedExperience(key)?.experience.revision).toBe(4)
     unmountAll()
 
     const again = await mountReel()
-    expect(root(again).textContent).toContain('Versjon fire')
+    expect(titled(again)).toBe('Versjon fire')
   })
 
   it('a 304 keeps the cached revision; a network failure with a cached copy still renders', async () => {
@@ -386,22 +660,22 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     unmountAll()
     fetchMock.mockImplementation(answer(null, { status: 304, etag: 'W/"exp-7-r3"' }))
     const el = await mountReel()
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(position(el)).toBe('1/2')
     unmountAll()
     fetchMock.mockImplementation(failing())
     const offline = await mountReel()
-    expect(root(offline).querySelectorAll('video')).toHaveLength(2)
+    expect(position(offline)).toBe('1/2')
   })
 
   it('without a cached copy, a 404 or a network failure renders nothing', async () => {
     fetchMock.mockImplementation(answer({ message: 'Experience not found' }, { status: 404 }))
     const el = await mountReel()
-    expect(root(el).querySelector('.reel')).toBeNull()
+    expect(root(el).querySelector('.surface')).toBeNull()
     expect(readCachedExperience(experienceCacheKey(apiKey, 7))).toBeNull()
     unmountAll()
     fetchMock.mockImplementation(failing())
     const el2 = await mountReel()
-    expect(root(el2).querySelector('.reel')).toBeNull()
+    expect(root(el2).querySelector('.surface')).toBeNull()
   })
 
   it('a preview (revision null) is never written to the cache', async () => {
@@ -410,12 +684,13 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     expect(readCachedExperience(experienceCacheKey(apiKey, 7))).toBeNull()
   })
 
-  it('the products failing to load leaves the videos playing with empty cards', async () => {
+  it('the products failing to load leaves the videos playing, without cards', async () => {
     getByIds.mockRejectedValue(new Error('GraphQL down'))
     const el = await mountReel()
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
-    expect(cards(el)).toHaveLength(2)
-    expect(cards(el)[0]!.textContent?.trim()).toBe('')
+    expect(position(el)).toBe('1/2')
+    expect(cards(el)).toHaveLength(0)
+    expect(root(el).querySelector('.carousel')).toBeNull()
+    expect(root(el).querySelector('video')).not.toBeNull()
   })
 })
 
@@ -461,11 +736,11 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
 
   it('a tap on a paused video starts it as not autoplay; sound on is a video_unmute of the video on screen', async () => {
     const { el, video } = await playing({ noAutoplay: true })
-    ;(root(el).querySelector('.item[data-index="0"] .tap') as HTMLButtonElement).click()
+    ;(root(el).querySelector('.tap') as HTMLButtonElement).click()
     video.dispatchEvent(new Event('play'))
     video.dispatchEvent(new Event('playing'))
     expect(named('video_start')[0]!.props).toMatchObject({ autoplay: false })
-    ;(root(el).querySelector('.item[data-index="0"] .controls .ctrl') as HTMLButtonElement).click()
+    ;(root(el).querySelector('.ctrl.sound') as HTMLButtonElement).click()
     expect(named('video_unmute').map((e) => e.context.video_id)).toEqual(['influencer'])
   })
 
@@ -530,7 +805,8 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
     for (let i = 0; i < 3; i++) await settle(el)
     expect(named('video_watch').map((e) => [e.context.video_id, e.context.watch_seconds])).toEqual([['influencer', 2]])
 
-    const second = root(el).querySelectorAll('video')[1]!
+    const second = root(el).querySelector('video')!
+    expect(second.dataset.index).toBe('1')
     second.dispatchEvent(new Event('play'))
     for (let t = 0; t <= 1.5; t += 0.5) {
       Object.defineProperty(second, 'currentTime', { configurable: true, value: t })
@@ -583,18 +859,18 @@ describe('vio-reel — the purchase comes with it', () => {
     expect(shell()).toEqual([])
   })
 
-  it('the cart button shows once there is something in the cart, and opens the cart', async () => {
+  it('the cart button says how many items the cart has, and opens the cart', async () => {
     let count = 0
     vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => count)
     const el = await mountReel()
-    const button = () => root(el).querySelector('.item[data-index="0"] .ctrl.cart') as HTMLButtonElement | null
-    expect(button()).toBeNull()
+    const button = () => root(el).querySelector('.ctrl.cart') as HTMLButtonElement | null
+    expect(button()).not.toBeNull()
+    expect(button()!.querySelector('.count')).toBeNull()
 
     count = 2
     Vio.cart.dispatchEvent(new CustomEvent('change'))
     await settle(el)
-    expect(button()).not.toBeNull()
-    expect(button()!.getAttribute('aria-label')).toBe('Handlekurv (2)')
+    expect(button()!.getAttribute('aria-label')).toBe('Åpne handlekurven (2 varer)')
     expect(button()!.querySelector('.count')!.textContent).toBe('2')
 
     const show = vi.fn()
@@ -625,7 +901,7 @@ describe('vio-reel — the purchase comes with it', () => {
     cards(el)[0]!.click()
     expect(shell()).toEqual(['vio-product-detail', 'vio-cart', 'vio-checkout'])
     expect(heard).toHaveLength(1)
-    expect(root(el).querySelector('.item[data-index="0"] .ctrl.cart')).not.toBeNull()
+    expect(root(el).querySelector('.ctrl.cart .count')!.textContent).toBe('1')
     expect((el as any).effectiveSlot).toBe('')
     expect(events.filter((e) => /^video_|view_item_list|impression|sdk_error/.test(e.name))).toEqual([])
   })
@@ -664,7 +940,7 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
     site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience(), 9: other() })
     const el = await mountReel({ vioSlot: 'article-12-reel' })
     expect(root(el).querySelectorAll('video')).toHaveLength(1)
-    expect(root(el).textContent).toContain('Høstens favoritter')
+    expect(titled(el)).toBe('Høstens favoritter')
     expect(asked()).toContain(9)
   })
 
@@ -678,12 +954,12 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
   it('a slot with nothing in it leaves the page\'s own experience; with no experience either, nothing is asked or shown', async () => {
     site([{ name: 'article-12-reel' }], { 7: experience() })
     const own = await mountReel({ vioSlot: 'article-12-reel' })
-    expect(root(own).querySelectorAll('video')).toHaveLength(2)
+    expect(position(own)).toBe('1/2')
     expect(asked()).toEqual([7])
 
     fetchMock.mockClear()
     const empty = await mountReel({ experienceId: 0, vioSlot: 'article-12-reel' })
-    expect(root(empty).querySelector('.reel')).toBeNull()
+    expect(root(empty).querySelector('.surface')).toBeNull()
     expect(apiCalls()).toHaveLength(0)
     expect(console.warn).not.toHaveBeenCalled()
   })
@@ -691,14 +967,14 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
   it('the placed experience not loading falls back to the page\'s own rather than to nothing', async () => {
     site([{ name: 'article-12-reel', experienceId: 9 }], { 7: experience() })
     const el = await mountReel({ vioSlot: 'article-12-reel' })
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
-    expect(root(el).textContent).toContain('Slik styler du Careless')
+    expect(position(el)).toBe('1/2')
+    expect(titled(el)).toBe('Slik styler du Careless')
   })
 
   it('the bootstrap failing leaves the page\'s own experience playing', async () => {
     vi.spyOn(Vio, 'bootstrap').mockRejectedValue(new Error('[Vio] bootstrap recently failed — backing off'))
     const el = await mountReel({ vioSlot: 'article-12-reel' })
-    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(position(el)).toBe('1/2')
     expect(apiCalls()).toHaveLength(1)
   })
 })

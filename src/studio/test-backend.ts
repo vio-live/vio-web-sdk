@@ -28,7 +28,7 @@ export const rawExperience = (over: Raw = {}): Raw => ({
   draft: {
     schemaVersion: 1,
     theme: {},
-    player: { fullscreen: true },
+    player: { fullscreen: true, opens: 'load' },
     videos: [
       { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
       { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
@@ -38,7 +38,7 @@ export const rawExperience = (over: Raw = {}): Raw => ({
     { id: 1, experienceId: 5, provider: 'url', status: 'ready', playbackUrl: 'https://cdn.x/look1.mp4', dashUrl: null, posterUrl: 'https://cdn.x/look1.jpg', durationSeconds: 12, width: null, height: null, errorText: null },
     { id: 2, experienceId: 5, provider: 'url', status: 'ready', playbackUrl: 'https://cdn.x/look2.mp4', dashUrl: null, posterUrl: null, durationSeconds: 20, width: null, height: null, errorText: null },
   ],
-  revisions: [{ number: 1, publishedBy: 'management', publishedAt: '2026-11-04T12:00:00.000Z', videos: 1, player: { fullscreen: true } }],
+  revisions: [{ number: 1, publishedBy: 'management', publishedAt: '2026-11-04T12:00:00.000Z', videos: 1, player: { fullscreen: true, opens: 'load' } }],
   createdAt: '2026-11-04T11:00:00.000Z',
   updatedAt: '2026-11-04T12:00:00.000Z',
   ...over,
@@ -52,8 +52,11 @@ export const CATALOG: Raw[] = [
 
 const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
-/** As the service reads it: a draft from before `player` has full screen on. */
-const playerOf = (draft: Raw): { fullscreen: boolean } => ({ fullscreen: draft?.player?.fullscreen !== false })
+/** As the service reads it: a draft that does not say has full screen on, opened when the page loads. */
+const playerOf = (draft: Raw): { fullscreen: boolean; opens: 'load' | 'view' } => ({
+  fullscreen: draft?.player?.fullscreen !== false,
+  opens: draft?.player?.opens === 'view' ? 'view' : 'load',
+})
 /** What a publish freezes of an experience (its media never change here). */
 const stateOf = (exp: Raw): string => JSON.stringify({ title: exp.title, draft: { ...exp.draft, player: playerOf(exp.draft) } })
 
@@ -159,7 +162,7 @@ export class FakeBackend {
         publishedRevision: null,
         publishedAt: null,
         etag: null,
-        draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] },
+        draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] },
         media: [],
         revisions: undefined,
       })

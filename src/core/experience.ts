@@ -92,8 +92,35 @@ export interface ExperienceVideo {
  * another configuration, and each revision carries the one it was read with.
  */
 export interface ExperiencePlayer {
-  /** The reader can open the reel over the whole screen (the expand button). */
+  /**
+   * The reel can cover the whole screen, its videos a feed. Off: it stays in
+   * the article, its videos one below the other.
+   */
   fullscreen: boolean
+  /**
+   * With `fullscreen` on, when the reel covers the screen by itself:
+   *   - `load`: as soon as the page has it — the reel comes first, the
+   *     article is under it;
+   *   - `view`: when the reader gets to it in the article.
+   * Once per visit to the page either way: closed, it stays in the article
+   * and its button opens it again.
+   */
+  opens: ExperienceOpens
+}
+
+export type ExperienceOpens = 'load' | 'view'
+
+/** What a document that does not say reads as. */
+export const DEFAULT_PLAYER: ExperiencePlayer = { fullscreen: true, opens: 'load' }
+
+/** A `player` as it came (a document, a draft, a page's own object) → a complete one. */
+export function readPlayer(raw: unknown): ExperiencePlayer {
+  const given = isRecord(raw) ? raw : {}
+  return {
+    // Only an explicit `false` turns it off.
+    fullscreen: given.fullscreen !== false,
+    opens: given.opens === 'view' ? 'view' : DEFAULT_PLAYER.opens,
+  }
 }
 
 /** `GET /v2/experiences/:id` — the published revision (or a preview, `revision: null`). */
@@ -109,7 +136,7 @@ export interface Experience {
   binding: { slot: string | null }
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
-  /** A document from before `player` existed reads as it behaved then: full screen on. */
+  /** A document that does not say reads as the default: full screen, opened when the page loads. */
   player: ExperiencePlayer
   videos: ExperienceVideo[]
   /** Only on a preview of the draft (editors). */
@@ -198,8 +225,7 @@ export function parseExperience(raw: unknown): Experience | null {
     title: text(raw.title) ?? '',
     binding: { slot: isRecord(raw.binding) ? text(raw.binding.slot) : null },
     theme,
-    // Only an explicit `false` turns it off: anything else is the reel as it has always been.
-    player: { fullscreen: !(isRecord(raw.player) && raw.player.fullscreen === false) },
+    player: readPlayer(raw.player),
     videos,
     ...(raw.preview === true ? { preview: true } : {}),
   }

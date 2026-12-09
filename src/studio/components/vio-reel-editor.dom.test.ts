@@ -212,7 +212,7 @@ describe('vio-reel-editor — editing and saving', () => {
           draft: {
             schemaVersion: 1,
             theme: {},
-            player: { fullscreen: true },
+            player: { fullscreen: true, opens: 'load' },
             videos: [
               { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
               { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
@@ -703,31 +703,49 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     expect($$(el, '[data-revision]').map((r) => r.dataset.revision)).toEqual(['2', '1'])
   })
 
-  it('player: full screen is switched off here, saved with the draft, published, and the history says which revision had what (ADR-0054)', async () => {
+  it('player: one choice of three — full screen when the page loads, when the reader reaches the reel, or none — saved with the draft, published, and the history says which revision had what (ADR-0054)', async () => {
     const el = await mountEditor()
-    const box = () => need(el, '[data-player-fullscreen]') as HTMLInputElement
-    expect(box().checked).toBe(true)
-    expect(text(need(el, '[data-player-settings]'))).toContain('On: the expand button is shown')
-    // What is already published went out with full screen on.
-    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on')
+    const choice = (mode: string) => need(el, `[data-player-mode="${mode}"]`) as HTMLInputElement
+    const chosen = () => ['load', 'view', 'off'].filter((mode) => choice(mode).checked)
+    const choose = async (mode: string) => {
+      choice(mode).checked = true
+      choice(mode).dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+    }
+    const saved = () => (draftPuts().at(-1)!.body as { draft: { player: unknown } }).draft.player
+    expect(chosen()).toEqual(['load'])
+    const settings = text(need(el, '[data-player-settings]'))
+    expect(settings).toContain('Opens when the page loads')
+    expect(settings).toContain('Opens when the reader reaches it')
+    expect(settings).toContain('No full screen')
+    // What is already published went out as the default.
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
 
-    box().checked = false
-    box().dispatchEvent(new Event('change', { bubbles: true }))
-    await el.updateComplete
-    expect(text(need(el, '[data-player-settings]'))).toContain('Off: no expand button')
+    await choose('view')
+    expect(chosen()).toEqual(['view'])
     expect(text($(el, '[data-unsaved]'))).toBe('Unsaved')
-
     await click(el, button(el, 'save'))
-    expect(draftPuts()).toHaveLength(1)
-    expect((draftPuts()[0]!.body as { draft: { player: unknown } }).draft.player).toEqual({ fullscreen: false })
+    expect(saved()).toEqual({ fullscreen: true, opens: 'view' })
     expect($(el, '[data-unsaved]')).toBeNull()
-    expect(box().checked).toBe(false)
-
     await click(el, button(el, 'publish'))
     await confirm(el)
-    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen off')
-    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on')
+    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen when reached')
+
+    // Off keeps which of the two it was.
+    await choose('off')
+    await click(el, button(el, 'save'))
+    expect(saved()).toEqual({ fullscreen: false, opens: 'view' })
+    expect(chosen()).toEqual(['off'])
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(text(need(el, '[data-revision="3"]'))).toContain('full screen off')
+    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen when reached')
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
     expect(text(button(el, 'publish'))).toBe('Published')
+
+    await choose('load')
+    await click(el, button(el, 'save'))
+    expect(saved()).toEqual({ fullscreen: true, opens: 'load' })
   })
 
   it('once published there is nothing to publish: the button is off and says so, until a change is saved', async () => {

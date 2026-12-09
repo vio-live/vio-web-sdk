@@ -17,10 +17,12 @@ import type {
   StudioCatalogProduct,
   StudioCue,
   StudioDraft,
+  StudioDraftInput,
   StudioExperience,
   StudioMedia,
   StudioMediaStatus,
   StudioPlayer,
+  StudioPlayerMode,
   StudioProductRef,
   StudioRevision,
   StudioVideo,
@@ -145,10 +147,18 @@ export function fromDraft(raw: unknown): StudioDraft {
   }
 }
 
-/** Only an explicit `false` turns full screen off: a draft from before `player` behaves as it did. */
+/**
+ * Only an explicit `false` turns full screen off, and only `view` moves its
+ * opening to when the reader gets to the reel: a draft that does not say is
+ * the default — full screen, opened when the page loads.
+ */
 export function fromPlayer(raw: unknown): StudioPlayer {
-  return { fullscreen: !(isRecord(raw) && raw.fullscreen === false) }
+  const given = isRecord(raw) ? raw : {}
+  return { fullscreen: given.fullscreen !== false, opens: given.opens === 'view' ? 'view' : 'load' }
 }
+
+/** The one choice the editor shows for a player, and back. */
+export const playerMode = (player: StudioPlayer): StudioPlayerMode => (player.fullscreen ? player.opens : 'off')
 
 export function fromRevision(raw: unknown): StudioRevision {
   const r = isRecord(raw) ? raw : {}
@@ -269,7 +279,7 @@ export const titleFromFileName = (name: unknown): string =>
     .slice(0, STUDIO_LIMITS.title)
 
 /** What travels in a save: no UI fields, numbers as numbers, cues by time. */
-export function normalizeDraft(draft: Partial<StudioDraft> | null | undefined): StudioDraft {
+export function normalizeDraft(draft: Partial<StudioDraftInput> | null | undefined): StudioDraft {
   const theme: Record<string, string> = {}
   for (const [name, value] of Object.entries(draft?.theme ?? {})) {
     const v = String(value ?? '').trim()

@@ -61,6 +61,9 @@ const experience = (over: Record<string, unknown> = {}) => ({
   title: 'Slik styler du Careless',
   binding: { slot: null },
   theme: { '--vio-color-accent': '#ff0066' },
+  // The reel of these tests starts in the article: it opens when the reader gets to it. A reel that
+  // opens when the page loads — what a document that does not say reads as — has its own tests.
+  player: { fullscreen: true, opens: 'view' },
   videos: [
     {
       id: 'influencer',
@@ -337,6 +340,22 @@ describe('vio-reel — what it shows', () => {
     expect(pause).not.toHaveBeenCalled()
   })
 
+  it('a finger on a card asks for what its product page shows first, once — and the tap says which file the card drew', async () => {
+    const methods = vi.spyOn(Vio.checkout, 'getAvailablePaymentMethods').mockResolvedValue([])
+    const el = await mountReel()
+    const card = cards(el)[0]!
+    // Nothing is asked for a card nobody touches.
+    expect(methods).not.toHaveBeenCalled()
+    card.dispatchEvent(new Event('pointerenter'))
+    card.dispatchEvent(new Event('pointerdown'))
+    expect(methods).toHaveBeenCalledTimes(1)
+    expect(methods).toHaveBeenCalledWith(1338)
+    const seen: any[] = []
+    document.addEventListener('vio:product-click', (e) => seen.push((e as CustomEvent).detail), { once: true })
+    card.click()
+    expect(seen[0].imageSrc).toBe(card.querySelector('img')!.getAttribute('src'))
+  })
+
   it('the impression carries the products shown and the experience ids', async () => {
     const el = await mountReel({ vioSlot: 'reel-imp' })
     // The impression observer is the one created after the products loaded (the playback one came first on setup).
@@ -348,7 +367,7 @@ describe('vio-reel — what it shows', () => {
     expect(imp).toHaveLength(1)
     expect(imp[0]!.context).toMatchObject({ location_id: 'reel-imp', component_template_id: 'reel', sponsor_id: 1338 })
     // With the configuration the reader got: full screen on, as nobody turned it off.
-    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, videos: 2, fullscreen: true })
+    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, videos: 2, fullscreen: true, fullscreen_opens: 'view' })
     expect(imp[0]!.commerce.items.map((i: any) => i.product_id)).toEqual(['416052', '416053', '416056'])
   })
 
@@ -362,6 +381,8 @@ describe('vio-reel — what it shows', () => {
     const imp = events.filter((e) => e.name === 'component_impression')
     expect(imp).toHaveLength(1)
     expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, fullscreen: false })
+    // How it opens is not a thing a reel without full screen has.
+    expect('fullscreen_opens' in imp[0]!.props).toBe(false)
   })
 
   it('renders from the `experience` property without fetching (the editor preview)', async () => {
@@ -560,6 +581,380 @@ describe('vio-reel — covering the screen', () => {
     el.remove()
     expect(document.querySelector('[data-vio-reel-stage]')).toBeNull()
     expect(pageScrollLocks()).toBe(held)
+  })
+})
+
+describe('vio-reel — it opens by itself, when Vio says: as the page loads, or when the reader gets to it (Angelo, 2026-12-09)', () => {
+  /** How much of the reel is on screen. */
+  const show = (el: HTMLElement, ratio: number) => FakeIntersectionObserver.instances.filter((o) => !o.disconnected && o.observed.includes(el)).forEach((o) => o.show(ratio))
+  const wait = async (el: HTMLElement, ms: number) => {
+    await new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 3; i++) await settle(el)
+  }
+  const open = (el: HTMLElement) => (el as any).expanded === true && stage(el).parentNode === document.body
+  const button = (el: HTMLElement) => root(el).querySelector('.ctrl.expand') as HTMLButtonElement
+
+  it('on screen and the page at rest for a moment: the reel covers the screen, and the page hears it', async () => {
+    const el = await mountReel()
+    const heard: boolean[] = []
+    el.addEventListener('vio:reel-expanded', (e) => heard.push((e as CustomEvent).detail.expanded))
+    // Not before the reader gets to it.
+    await wait(el, 400)
+    expect(open(el)).toBe(false)
+
+    show(el, 1)
+    await wait(el, 200)
+    expect(open(el)).toBe(false)
+    await wait(el, 250)
+    expect(open(el)).toBe(true)
+    expect(heard).toEqual([true])
+    // The feed, as the button opens it: the next video is drawn below.
+    expect(Array.from(root(el).querySelectorAll('video')).map((v) => v.dataset.slot)).toEqual(['active', 'next'])
+  })
+
+  it('a page that is still moving does not open it — every scroll starts the wait again; nor one that has moved on', async () => {
+    const el = await mountReel()
+    show(el, 1)
+    for (let i = 0; i < 4; i++) {
+      await wait(el, 150)
+      window.dispatchEvent(new Event('scroll'))
+    }
+    // 600 ms on screen, never at rest for long enough.
+    expect(open(el)).toBe(false)
+    // The reader scrolled past it.
+    show(el, 0.2)
+    await wait(el, 450)
+    expect(open(el)).toBe(false)
+    // Back on it, and still: now it opens.
+    show(el, 1)
+    await wait(el, 450)
+    expect(open(el)).toBe(true)
+  })
+
+  it('once: closed by the reader it stays in the article, whatever the page does after', async () => {
+    const el = await mountReel()
+    show(el, 1)
+    await wait(el, 450)
+    expect(open(el)).toBe(true)
+    button(el).click()
+    await wait(el, 0)
+    expect(open(el)).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+
+    show(el, 0)
+    show(el, 1)
+    window.dispatchEvent(new Event('scroll'))
+    await wait(el, 450)
+    expect(open(el)).toBe(false)
+    // Its button still opens it.
+    button(el).click()
+    await wait(el, 0)
+    expect(open(el)).toBe(true)
+  })
+
+  it('a reader who opened and closed it before it did is not shown it again either', async () => {
+    const el = await mountReel()
+    button(el).click()
+    await wait(el, 0)
+    expect(open(el)).toBe(true)
+    button(el).click()
+    await wait(el, 0)
+    show(el, 1)
+    await wait(el, 450)
+    expect(open(el)).toBe(false)
+  })
+
+  it('not while the reader is in a product: the page is theirs', async () => {
+    const el = await mountReel()
+    cards(el)[0]!.click()
+    const page = document.querySelector('vio-product-detail') as HTMLElement
+    for (let i = 0; i < 3; i++) await settle(page)
+    expect(page.hasAttribute('open')).toBe(true)
+    show(el, 1)
+    await wait(el, 450)
+    expect(open(el)).toBe(false)
+  })
+
+  it('`opens: load` — what a document that does not say reads as: the reel takes the screen as soon as it has its experience, wherever it is on the page', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: undefined })))
+    const heard: boolean[] = []
+    const hear = (e: Event) => heard.push((e as CustomEvent).detail.expanded)
+    document.addEventListener('vio:reel-expanded', hear)
+    const el = await mountReel({ vioSlot: 'reel-load' })
+    document.removeEventListener('vio:reel-expanded', hear)
+    // Nothing said it is on screen: it did not wait for that.
+    expect(open(el)).toBe(true)
+    expect(heard).toEqual([true])
+    // The feed, playing: the first video wired and asked to play, the next one drawn below.
+    expect(Array.from(root(el).querySelectorAll('video')).map((v) => [v.dataset.slot, v.getAttribute('src')])).toEqual([
+      ['active', 'https://v.test/a.mp4'],
+      ['next', 'https://v.test/b.mp4'],
+    ])
+    expect(play).toHaveBeenCalled()
+    // Its numbers say which configuration the reader got.
+    vi.useFakeTimers()
+    for (const io of FakeIntersectionObserver.instances) io.cb([{ target: el, isIntersecting: true, intersectionRatio: 1 }])
+    vi.advanceTimersByTime(1_000)
+    vi.useRealTimers()
+    expect(events.filter((e) => e.name === 'component_impression')[0]!.props).toMatchObject({ fullscreen: true, fullscreen_opens: 'load' })
+  })
+
+  it('`opens: load`, once: closed by the reader it stays in the article, and being on screen does not open it again', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: { fullscreen: true, opens: 'load' } })))
+    const el = await mountReel()
+    expect(open(el)).toBe(true)
+    button(el).click()
+    await wait(el, 0)
+    expect(open(el)).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    show(el, 1)
+    await wait(el, 450)
+    expect(open(el)).toBe(false)
+    // In the article it is the player it has always been: one video, its arrows, its button.
+    expect(position(el)).toBe('1/2')
+    button(el).click()
+    await wait(el, 0)
+    expect(open(el)).toBe(true)
+  })
+
+  it('`opens: load` is not for an editor’s preview, a page that asked for no autoplay or a reader who asked for less motion — and one reel at a time', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: { fullscreen: true, opens: 'load' } })))
+    expect(open(await mountReel({ preview: true }))).toBe(false)
+    unmountAll()
+    expect(open(await mountReel({ noAutoplay: true }))).toBe(false)
+    unmountAll()
+
+    const first = await mountReel()
+    expect(open(first)).toBe(true)
+    // A second reel on the page does not cover the one that is open.
+    const second = await mountReel()
+    expect(open(second)).toBe(false)
+    expect(open(first)).toBe(true)
+    unmountAll()
+
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    expect(open(await mountReel())).toBe(false)
+  })
+
+  it('never by itself: full screen off in Vio, an editor’s preview, a page that asked for no autoplay, a reader who asked for less motion', async () => {
+    const still = async (el: HTMLElement) => {
+      show(el, 1)
+      await wait(el, 450)
+      return open(el)
+    }
+    const one = experience({ player: { fullscreen: false } }) as { videos: unknown[] }
+    one.videos.length = 1
+    fetchMock.mockImplementation(answer(one))
+    expect(await still(await mountReel())).toBe(false)
+    unmountAll()
+
+    fetchMock.mockImplementation(answer(experience()))
+    expect(await still(await mountReel({ preview: true }))).toBe(false)
+    unmountAll()
+    expect(await still(await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }) }))).toBe(false)
+    unmountAll()
+    expect(await still(await mountReel({ noAutoplay: true }))).toBe(false)
+    unmountAll()
+
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    const calm = await mountReel()
+    expect(await still(calm)).toBe(false)
+    // The button is still theirs.
+    button(calm).click()
+    await wait(calm, 0)
+    expect(open(calm)).toBe(true)
+  })
+})
+
+describe('vio-reel — all the videos as one (Angelo, 2026-12-09)', () => {
+  const three = (over: Record<string, unknown> = {}) => {
+    const doc = experience(over) as { videos: Array<Record<string, any>> }
+    doc.videos.push({ ...doc.videos[1]!, id: 'third', title: 'Third', media: { ...doc.videos[1]!.media, playbackUrl: 'https://v.test/c.mp4' } })
+    return doc
+  }
+  const blocks = (el: HTMLElement) => Array.from(root(el).querySelectorAll('.surface')) as HTMLElement[]
+  /** The observer that watches every video's block (the last one set up: a new document sets it up again). */
+  const stackObserver = (el: HTMLElement) => FakeIntersectionObserver.instances.filter((o) => !o.disconnected && o.observed.includes(blocks(el)[1]!)).pop()!
+  /** How much of each block is on screen, by position. */
+  const scrolled = async (el: HTMLElement, ratios: number[]) => {
+    const all = blocks(el)
+    stackObserver(el).cb(ratios.map((ratio, i) => ({ target: all[i]!, isIntersecting: ratio > 0, intersectionRatio: ratio })))
+    for (let i = 0; i < 5; i++) await settle(el)
+  }
+  const playingBlock = (el: HTMLElement) => blocks(el).filter((b) => b.dataset.status !== 'idle').map((b) => b.dataset.index)
+  const sources = (el: HTMLElement) => Array.from(root(el).querySelectorAll('video')).map((v) => v.getAttribute('src'))
+  const pauses = () => (HTMLMediaElement.prototype.pause as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+  /** The videos asked to play, in order (here a video never reports that it is playing, so one may be asked again). */
+  const asked = () => play.mock.contexts.map((v) => (v as HTMLVideoElement).dataset.index)
+
+  it('full screen off: every video is its own player in the article, one below the other, with its own products and no ↑ ↓', async () => {
+    fetchMock.mockImplementation(answer(three({ player: { fullscreen: false } })))
+    const el = await mountReel()
+    expect(root(el).querySelector('.stack')).not.toBeNull()
+    const all = blocks(el)
+    expect(all.map((b) => b.dataset.index)).toEqual(['0', '1', '2'])
+    expect(all.map((b) => b.getAttribute('aria-label'))).toEqual(['Se og shop', 'Slik styler du Careless', 'Third'])
+    // One video in each, in its place (none a screen above or below another, as in the feed).
+    expect(all.map((b) => Array.from(b.querySelectorAll('video')).map((v) => [v.dataset.index, v.style.top]))).toEqual([[['0', '0%']], [['1', '0%']], [['2', '0%']]])
+    expect(all.map((b) => b.querySelectorAll('.card').length)).toEqual([2, 1, 1])
+    expect(all.map((b) => b.querySelector('.ctrl.sound') !== null)).toEqual([true, true, true])
+    // Nothing to move between them but the page: no arrows, no «1/3», no expand button.
+    expect(root(el).querySelector('.nav')).toBeNull()
+    expect(root(el).querySelector('.ctrl.expand')).toBeNull()
+    // In the article a video repeats.
+    expect(Array.from(root(el).querySelectorAll('video')).every((v) => v.hasAttribute('loop'))).toBe(true)
+    // The ones that are not playing say so: a play mark over their poster.
+    expect(all.map((b) => b.querySelector('.play-hint') !== null)).toEqual([true, true, true])
+  })
+
+  it('full screen on, or one video only: one player, as before', async () => {
+    const el = await mountReel()
+    expect(root(el).querySelector('.stack')).toBeNull()
+    expect(blocks(el)).toHaveLength(1)
+    expect(position(el)).toBe('1/2')
+    unmountAll()
+
+    const one = experience({ player: { fullscreen: false } }) as { videos: unknown[] }
+    one.videos.length = 1
+    fetchMock.mockImplementation(answer(one))
+    const single = await mountReel()
+    expect(root(single).querySelector('.stack')).toBeNull()
+    expect(blocks(single)).toHaveLength(1)
+  })
+
+  it('one below the other, the video the reader sees most of plays — one at a time, and none when the reel is out of the screen', async () => {
+    fetchMock.mockImplementation(answer(three({ player: { fullscreen: false } })))
+    const el = await mountReel()
+    await scrolled(el, [1, 0.1, 0])
+    expect(playingBlock(el)).toEqual(['0'])
+    expect(asked()).toEqual(['0'])
+    // The next one down is downloaded ahead; the one after it is not.
+    expect(sources(el)).toEqual(['https://v.test/a.mp4', 'https://v.test/b.mp4', null])
+
+    // Two in view, about the same of each: the one playing keeps its place.
+    await scrolled(el, [0.55, 0.58, 0])
+    expect(playingBlock(el)).toEqual(['0'])
+    expect(new Set(asked())).toEqual(new Set(['0']))
+
+    // The second one shows clearly more: it takes over, with its own products named in the analytics.
+    await scrolled(el, [0.2, 0.9, 0])
+    expect(playingBlock(el)).toEqual(['1'])
+    expect(asked().at(-1)).toBe('1')
+    expect(sources(el)).toEqual(['https://v.test/a.mp4', 'https://v.test/b.mp4', 'https://v.test/c.mp4'])
+    const lists = events.filter((e) => e.name === 'view_item_list').map((e) => [e.context.video_id, e.context.video_index])
+    expect(lists).toEqual([
+      ['influencer', 0],
+      ['spray', 1],
+    ])
+
+    // Two blocks further down, the first one lets its stream go.
+    await scrolled(el, [0, 0.1, 1])
+    expect(playingBlock(el)).toEqual(['2'])
+    expect(asked().at(-1)).toBe('2')
+    expect(sources(el)).toEqual([null, 'https://v.test/b.mp4', 'https://v.test/c.mp4'])
+
+    // Past the reel: nothing plays.
+    const before = pauses()
+    const played = asked().length
+    await scrolled(el, [0, 0, 0.2])
+    expect(pauses()).toBeGreaterThan(before)
+    expect(asked()).toHaveLength(played)
+  })
+
+  it('one below the other, a tap on a video that is not the one playing makes it the one', async () => {
+    fetchMock.mockImplementation(answer(three({ player: { fullscreen: false } })))
+    const el = await mountReel()
+    await scrolled(el, [0.7, 0.6, 0])
+    expect(playingBlock(el)).toEqual(['0'])
+    ;(blocks(el)[1]!.querySelector('.tap') as HTMLButtonElement).click()
+    for (let i = 0; i < 5; i++) await settle(el)
+    expect(playingBlock(el)).toEqual(['1'])
+    expect(asked().at(-1)).toBe('1')
+    // A card of a video that is not playing still opens its product, and says which video it was in.
+    const heard: Array<Record<string, unknown>> = []
+    document.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail), { once: true })
+    ;(blocks(el)[0]!.querySelector('.card') as HTMLElement).click()
+    expect(heard[0]).toMatchObject({ productId: '416052', videoIndex: 0 })
+  })
+
+  it('one below the other, the reel has been seen when its first video has (as a whole it is taller than the screen)', async () => {
+    fetchMock.mockImplementation(answer(three({ player: { fullscreen: false } })))
+    const el = await mountReel({ vioSlot: 'reel-stack' })
+    const first = blocks(el)[0]!
+    const impression = FakeIntersectionObserver.instances.filter((o) => o.observed.length === 1 && o.observed[0] === first)
+    expect(impression).toHaveLength(1)
+    vi.useFakeTimers()
+    impression[0]!.show(1)
+    vi.advanceTimersByTime(1_000)
+    vi.useRealTimers()
+    const imp = events.filter((e) => e.name === 'component_impression')
+    expect(imp).toHaveLength(1)
+    expect(imp[0]!.props).toMatchObject({ experience_id: 7, videos: 3, fullscreen: false })
+  })
+
+  it('in the feed a video that ends hands over to the next one, and the last one to the first', async () => {
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    const active = () => root(el).querySelector('video[data-slot="active"]') as HTMLVideoElement
+    // There it does not repeat: its end is the next one's start.
+    expect(active().hasAttribute('loop')).toBe(false)
+    expect(position(el)).toBe('1/2')
+
+    active().dispatchEvent(new Event('ended'))
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+    expect(asked().at(-1)).toBe('1')
+
+    active().dispatchEvent(new Event('ended'))
+    for (let i = 0; i < 5; i++) await settle(el)
+    expect(position(el)).toBe('1/2')
+    expect(asked().at(-1)).toBe('0')
+
+    // A neighbour that is not the video on screen does not move the feed.
+    ;(root(el).querySelector('video[data-slot="next"]') as HTMLVideoElement).dispatchEvent(new Event('ended'))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('1/2')
+  })
+
+  it('in the feed a video that ends while the reader is in a product plays again; it goes on once the product is closed', async () => {
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    const active = () => root(el).querySelector('video[data-slot="active"]') as HTMLVideoElement
+    cards(el)[0]!.click()
+    const page = document.querySelector('vio-product-detail') as HTMLElement & { close(): void }
+    for (let i = 0; i < 3; i++) await settle(page)
+    expect(page.hasAttribute('open')).toBe(true)
+
+    const played = asked().length
+    active().dispatchEvent(new Event('ended'))
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('1/2')
+    // The same video, from its start — and no other one.
+    expect(asked().length).toBeGreaterThan(played)
+    expect(new Set(asked().slice(played))).toEqual(new Set(['0']))
+
+    page.close()
+    for (let i = 0; i < 3; i++) await settle(page)
+    expect(page.hasAttribute('open')).toBe(false)
+    active().dispatchEvent(new Event('ended'))
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+  })
+
+  it('in the article a video repeats, as before: it has `loop`, and an end that still arrives starts it again', async () => {
+    const el = await mountReel()
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    const video = root(el).querySelector('video') as HTMLVideoElement
+    expect(video.hasAttribute('loop')).toBe(true)
+    const played = play.mock.calls.length
+    video.dispatchEvent(new Event('ended'))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('1/2')
+    expect(play.mock.calls.length).toBe(played + 1)
   })
 })
 

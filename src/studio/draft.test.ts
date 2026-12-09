@@ -19,6 +19,7 @@ import {
   mediaUsedElsewhere,
   fromDraft,
   fromPlayer,
+  playerMode,
   fromRevision,
   normalizeDraft,
   priceLabel,
@@ -111,8 +112,8 @@ describe('fromExperience', () => {
       draft: {
         schemaVersion: 1,
         theme: { '--vio-color-accent': '#f0f' },
-        // This answer has no `player`: full screen as it has always been.
-        player: { fullscreen: true },
+        // This answer has no `player`: the default — full screen, opened when the page loads.
+        player: { fullscreen: true, opens: 'load' },
         videos: [
           {
             id: 'influencer',
@@ -161,9 +162,9 @@ describe('fromExperience', () => {
       videoCount: 0,
       mediaCount: 0,
       etag: null,
-      draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] },
+      draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] },
     })
-    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] })
+    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] })
     expect(fromExperience(null)).toBeNull()
     expect(fromExperience('nope')).toBeNull()
   })
@@ -277,7 +278,7 @@ describe('the draft: normalise and check', () => {
     expect(out).toEqual({
       schemaVersion: 1,
       theme: { '--vio-color-accent': '#f0f' },
-      player: { fullscreen: true },
+      player: { fullscreen: true, opens: 'load' },
       videos: [
         {
           id: 'look-1',
@@ -296,22 +297,27 @@ describe('the draft: normalise and check', () => {
       ],
     })
     expect(normalizeDraft({ videos: [video({ mediaId: '' as unknown as number })] }).videos[0]!.mediaId).toBeNull()
-    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] })
+    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] })
   })
 
   it('player: full screen is on unless it is turned off, in what is read and in what is saved; a revision says the one it had (ADR-0054)', () => {
     // Only an explicit false turns it off.
-    expect(fromPlayer(undefined)).toEqual({ fullscreen: true })
-    expect(fromPlayer({})).toEqual({ fullscreen: true })
-    expect(fromPlayer({ fullscreen: 'no' })).toEqual({ fullscreen: true })
-    expect(fromPlayer({ fullscreen: false })).toEqual({ fullscreen: false })
-    expect(fromDraft({ videos: [], player: { fullscreen: false, other: 1 } }).player).toEqual({ fullscreen: false })
+    expect(fromPlayer(undefined)).toEqual({ fullscreen: true, opens: 'load' })
+    expect(fromPlayer({})).toEqual({ fullscreen: true, opens: 'load' })
+    expect(fromPlayer({ fullscreen: 'no', opens: 'later' })).toEqual({ fullscreen: true, opens: 'load' })
+    expect(fromPlayer({ opens: 'view' })).toEqual({ fullscreen: true, opens: 'view' })
+    expect(fromPlayer({ fullscreen: false })).toEqual({ fullscreen: false, opens: 'load' })
+    expect(fromDraft({ videos: [], player: { fullscreen: false, opens: 'view', other: 1 } }).player).toEqual({ fullscreen: false, opens: 'view' })
+    // The editor shows them as one choice of three.
+    expect([fromPlayer({}), fromPlayer({ opens: 'view' }), fromPlayer({ fullscreen: false, opens: 'view' })].map(playerMode)).toEqual(['load', 'view', 'off'])
     // What travels in a save keeps it, and a host's draft without it stays on.
-    expect(normalizeDraft({ videos: [], player: { fullscreen: false } }).player).toEqual({ fullscreen: false })
-    expect(normalizeDraft({ videos: [] }).player).toEqual({ fullscreen: true })
+    expect(normalizeDraft({ videos: [], player: { fullscreen: false } }).player).toEqual({ fullscreen: false, opens: 'load' })
+    expect(normalizeDraft({ videos: [], player: { fullscreen: true, opens: 'view' } }).player).toEqual({ fullscreen: true, opens: 'view' })
+    expect(normalizeDraft({ videos: [] }).player).toEqual({ fullscreen: true, opens: 'load' })
     // A revision: what the service said it went out with; null when it did not say.
-    expect(fromRevision({ number: 3, player: { fullscreen: false } }).player).toEqual({ fullscreen: false })
-    expect(fromRevision({ number: 3, player: {} }).player).toEqual({ fullscreen: true })
+    expect(fromRevision({ number: 3, player: { fullscreen: false } }).player).toEqual({ fullscreen: false, opens: 'load' })
+    expect(fromRevision({ number: 3, player: { fullscreen: true, opens: 'view' } }).player).toEqual({ fullscreen: true, opens: 'view' })
+    expect(fromRevision({ number: 3, player: {} }).player).toEqual({ fullscreen: true, opens: 'load' })
     expect(fromRevision({ number: 3 }).player).toBeNull()
   })
 

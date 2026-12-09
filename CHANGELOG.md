@@ -28,6 +28,13 @@ and *when*, and links there.
 - **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
   deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
   network still shows the stored one.
+- **The product page opens as one movement.** The panel came in with a curve that covered almost half the way in
+  its first 50 ms, and its photo popped into a grey box while the panel was still moving: it read as jumps. It now
+  rises from rest and settles softly (0.6 s; 0.45 s on a browser without `linear()` easing), the photos fade in
+  as they load, and under the main one stands a file of the same photo the browser already has — the one the
+  card that opened the page drew (`vio:product-open` may carry it as `imageSrc`), else the strip's small one —
+  so the panel opens with the photo in it. Closing is as quick as before. Readers who asked for less motion get
+  none of it.
 
 ### Fixed
 - **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
@@ -44,13 +51,22 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
-- **Full screen is switched on or off from Vio, per reel.** The editor has a «Player» section with «Readers can
-  open the reel full screen» (on by default — nothing published changes). Off, the reel has no expand button and
-  stays in the article, also when the page sets `expanded`: a configuration is tried by changing it in Vio and
-  publishing, without touching the page. The setting is part of the draft (`draft.player.fullscreen`), so it is
-  saved, previewed and published like the rest; the editor's history says which revision went out with what, and
-  the reel's impression carries `fullscreen` in its `props` next to the revision. Needs a campaigns service that
-  knows `player` (an older one drops the field: the switch then goes back to on after a save).
+- **How a reel uses the screen is chosen in Vio, per reel — one of three.** The editor's «Player» section has:
+  «Opens when the page loads» (the default: the reel covers the screen as soon as the page has it, the article
+  under it), «Opens when the reader reaches it» (it plays in the article and covers the screen once the reader
+  stops on it; one who only scrolls past is left alone) and «No full screen» (no expand button, also when the
+  page sets `expanded`; several videos are shown one below the other, each with its products, and the one the
+  reader sees most of plays). It opens by itself once per visit to the page — closed, it stays in the article and
+  its button opens it again — and never in the editor's preview, with `no-autoplay`, for a reader who asked for
+  less motion, or over another reel that is open. A configuration is tried by changing it in Vio and publishing,
+  without touching the page. The setting is part of the draft (`draft.player`: `fullscreen` and `opens`,
+  `'load' | 'view'`), so it is saved, previewed and published like the rest; the editor's history says which
+  revision went out with what, and the reel's impression carries `fullscreen` (and `fullscreen_opens`) in its
+  `props` next to the revision. Needs a campaigns service that knows `player` (an older one drops the field: the
+  choice then goes back to the default after a save).
+- **In full screen the videos of a reel play as one**: a video that ends hands over to the next one by itself, the
+  last to the first. While the reader has a product, the cart or the checkout open it plays again instead. In the
+  article a video repeats, as before.
 - **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
   in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
   cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does
@@ -63,10 +79,19 @@ and *when*, and links there.
 ### ⚠️ Upgrade notes
 - A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
   reel's cards removes it; to show none, `free-shipping-label=""`.
+- **A reel now covers the screen by itself when the page loads, unless Vio published it otherwise.** That is what
+  a reel reads as when its document does not say — every reel published before this version included. A host that
+  wants the reel in the article first changes it in Vio («Opens when the reader reaches it», or «No full
+  screen»), not on the page; `no-autoplay` on the tag also keeps it from opening by itself. The page under the
+  reel does not scroll while it is open, and `vio:reel-expanded` says when it opens and closes.
 - A reel can now come without full screen, when Vio published it so. A page that sets `expanded` itself, or
   draws its own «open full screen» button for the reel, will see nothing happen for such a reel: `expanded` goes
-  back to false and no `vio:reel-expanded` is sent. Nothing changes for a reel nobody switched off. A host with
-  hand-written TypeScript drafts for `createStudioClient` needs no change (`player` is optional there).
+  back to false and no `vio:reel-expanded` is sent. Such a reel is as tall as its videos one below the other. A
+  host with hand-written TypeScript drafts for `createStudioClient` needs no change (`player` is optional there,
+  and so is `opens` inside it).
+- The product page takes 0.6 s to open instead of 0.35 s, for every host and not only from a reel. A host that
+  waits for it (a test, a script that acts once the page is in) waits for the panel's `transitionend`, not a
+  fixed time.
 
 ## 0.51.0 — 2026-12-09
 

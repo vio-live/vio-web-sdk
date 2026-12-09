@@ -86,12 +86,17 @@ describe('parseExperience', () => {
     expect(parseExperience(null)).toBeNull()
   })
 
-  it('player: full screen is on unless the document turns it off — a document from before `player`, or with anything else there, is the reel as it was', () => {
-    expect(parseExperience(wire())!.player).toEqual({ fullscreen: true })
-    expect(parseExperience({ ...wire(), player: null })!.player).toEqual({ fullscreen: true })
-    expect(parseExperience({ ...wire(), player: {} })!.player).toEqual({ fullscreen: true })
-    expect(parseExperience({ ...wire(), player: { fullscreen: 'false' } })!.player).toEqual({ fullscreen: true })
-    expect(parseExperience({ ...wire(), player: { fullscreen: false, later: 'ignored' } })!.player).toEqual({ fullscreen: false })
+  it('player: a document that does not say is full screen, opened when the page loads; only `false` turns it off, only `view` moves its opening to the reader’s arrival', () => {
+    const load = { fullscreen: true, opens: 'load' }
+    expect(parseExperience(wire())!.player).toEqual(load)
+    expect(parseExperience({ ...wire(), player: null })!.player).toEqual(load)
+    expect(parseExperience({ ...wire(), player: {} })!.player).toEqual(load)
+    expect(parseExperience({ ...wire(), player: { fullscreen: 'false', opens: 'scroll' } })!.player).toEqual(load)
+    expect(parseExperience({ ...wire(), player: { fullscreen: true, opens: 'view' } })!.player).toEqual({ fullscreen: true, opens: 'view' })
+    expect(parseExperience({ ...wire(), player: { opens: 'view' } })!.player).toEqual({ fullscreen: true, opens: 'view' })
+    // Off keeps which of the two it was: turned on again, it goes back to it.
+    expect(parseExperience({ ...wire(), player: { fullscreen: false, later: 'ignored' } })!.player).toEqual({ fullscreen: false, opens: 'load' })
+    expect(parseExperience({ ...wire(), player: { fullscreen: false, opens: 'view' } })!.player).toEqual({ fullscreen: false, opens: 'view' })
   })
 
   it('a preview has no revision and says so', () => {

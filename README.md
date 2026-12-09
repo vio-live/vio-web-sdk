@@ -849,27 +849,42 @@ cards moves to it by itself: the first product from the start, then whatever
 each cue names. The page's scroll is the page's: no swipe changes the video
 here.
 
-**Covering the screen** (the expand button, or the `expanded` attribute) the
-same reel becomes a vertical feed: the finger moves from one video to the
-next — it follows the finger, changes past a fifth of the screen or on a quick
-flick, and goes back otherwise — with the next video already downloaded and
-taking over where it was. Arrow keys and Page Up/Down do the same; Escape or
-the close button bring the reel back to the article, at the same second. It is
+**Covering the screen** (by itself when Vio says so — see below — the expand
+button, or the `expanded` attribute) the same reel becomes a vertical feed, all
+its videos as one: the finger moves from one video to the next — it follows the
+finger, changes past a fifth of the screen or on a quick flick, and goes back
+otherwise — with the next video already downloaded and taking over where it
+was, and a video that ends hands over to the next one by itself (the last to
+the first; not while the reader has a product, the cart or the checkout open —
+there it plays again). Arrow keys and Page Up/Down do the same; Escape or the
+close button bring the reel back to the article, at the same second. It is
 not the browser's fullscreen (which an iPhone does not give to a page, and
 which would hide the cart): the reel's view is laid over the page as a layer
 at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
 
-**Whether a reel opens full screen is decided in Vio, per reel**, not on the
-page: the editor's «Player» section has «Readers can open the reel full
-screen», and the published reel carries it (`player.fullscreen`). Off, the
-reel has no expand button and stays in the article — also when the page sets
-`expanded`. A configuration is tried by changing it in Vio and publishing; no
-page is edited. Each published revision keeps the setting it went out with,
-and every event of the reel says which revision the reader got
-(`experience_revision`; the impression also carries `fullscreen` in its
-`props`), so the results of two configurations are read revision by revision.
+**How a reel uses the screen is decided in Vio, per reel**, not on the page:
+the editor's «Player» section has one choice of three, and the published reel
+carries it (`player`):
+
+| In the editor | `player` | What the reader gets |
+|---|---|---|
+| Opens when the page loads (the default) | `{ fullscreen: true, opens: 'load' }` | The reel covers the screen as soon as the page has it, wherever it sits in the article; the article is under it. |
+| Opens when the reader reaches it | `{ fullscreen: true, opens: 'view' }` | The reel plays in the article and covers the screen once most of it is on screen and the page has been at rest for a moment — a reader who only scrolls past is left alone. |
+| No full screen | `{ fullscreen: false }` | No expand button, also when the page sets `expanded`. A reel with several videos shows them one below the other, each with its own products and no arrows: the page's scroll moves between them and the one the reader sees most of plays. |
+
+It opens by itself once per visit to the page: closed, it stays in the
+article — one video with its arrows — and the expand button opens it again. It
+never opens by itself in the editor's preview, on a page that set
+`no-autoplay`, for a reader who asked for less motion, or over another reel
+that is open. A document that does not say (`player` missing, or without
+`opens`) is the default. A configuration is tried by changing it in Vio and
+publishing; no page is edited. Each published revision keeps the setting it
+went out with, and every event of the reel says which revision the reader got
+(`experience_revision`; the impression also carries `fullscreen` and, with it
+on, `fullscreen_opens` in its `props`), so the results of two configurations
+are read revision by revision.
 
 **«Fri frakt»** is on the card of a product that has a free delivery for the
 page's country before anything is in the cart: one of its rates costs nothing,

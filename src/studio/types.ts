@@ -46,9 +46,15 @@ export interface StudioVideo {
  * configuration, and each revision keeps the one it went out with (ADR-0054).
  */
 export interface StudioPlayer {
-  /** Readers can open the reel over the whole screen (the expand button). */
+  /** The reel can cover the whole screen, its videos a feed. Off: it stays in the article, its videos one below the other. */
   fullscreen: boolean
+  /** With full screen on, when the reel covers the screen by itself: when the page loads, or when the reader gets to it. */
+  opens: StudioOpens
 }
+
+export type StudioOpens = 'load' | 'view'
+/** The three settings the editor offers, as one choice. */
+export type StudioPlayerMode = StudioOpens | 'off'
 
 export interface StudioDraft {
   schemaVersion: number
@@ -58,8 +64,8 @@ export interface StudioDraft {
   videos: StudioVideo[]
 }
 
-/** A draft as a host hands it to a save or a create: without `player`, full screen stays on. */
-export type StudioDraftInput = Omit<StudioDraft, 'player'> & { player?: StudioPlayer }
+/** A draft as a host hands it to a save or a create: without `player` (or without `opens`), the default — full screen, opened when the page loads. */
+export type StudioDraftInput = Omit<StudioDraft, 'player'> & { player?: Partial<StudioPlayer> }
 
 export type StudioMediaStatus = 'pending' | 'ready' | 'error'
 

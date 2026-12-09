@@ -90,6 +90,7 @@ export const studioStyles = css`
   label.check > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   label.check .check-title { font-weight: 600; }
   label.check .muted { font-size: 12px; }
+  .choices { display: grid; gap: 12px; }
 
   /* ── Sections ── */
   .section { border: 1px solid var(--_border); border-radius: var(--_radius); background: var(--_surface); padding: var(--_gap); min-width: 0; }

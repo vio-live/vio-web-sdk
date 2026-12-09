@@ -59,6 +59,7 @@ import {
   isThemeValue,
   localErrorPath,
   mediaUsedElsewhere,
+  playerMode,
   priceLabel,
   revisionMediaIds,
   searchCatalog,
@@ -78,6 +79,7 @@ import type {
   StudioExperience,
   StudioMedia,
   StudioPlayer,
+  StudioPlayerMode,
   StudioProductRef,
   StudioRevision,
   StudioSlot,
@@ -161,7 +163,7 @@ type PreviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; doc: Record<string, unknown>; campaign: string | undefined }
 
-const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] } })
+const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] } })
 const toForm = (exp: StudioExperience): EditorForm =>
   JSON.parse(JSON.stringify({ title: exp.title, slotId: exp.slotId, draft: exp.draft })) as EditorForm
 const snapshot = (form: EditorForm): string => JSON.stringify({ title: form.title, slotId: form.slotId, draft: form.draft })
@@ -1901,25 +1903,38 @@ export class VioReelEditor extends LitElement {
     `
   }
 
+  /**
+   * One choice of three: full screen when the page loads, full screen when the
+   * reader gets to the reel, or none. Turning it off keeps which of the two it
+   * was, so turning it on again goes back to it.
+   */
   private renderPlayer(): TemplateResult {
     const t = this.t
-    const fullscreen = this.form.draft.player.fullscreen
+    const mode = playerMode(this.form.draft.player)
+    const option = (value: StudioPlayerMode, title: string, text: string) => html`
+      <label class="check">
+        <input
+          type="radio"
+          name="player-mode"
+          data-player-mode=${value}
+          .checked=${mode === value}
+          @change=${() => this.setPlayer(value === 'off' ? { fullscreen: false } : { fullscreen: true, opens: value })}
+        />
+        <span>
+          <span class="check-title">${title}</span>
+          <span class="muted">${text}</span>
+        </span>
+      </label>
+    `
     return html`
       <details class="section" data-player-settings open>
         <summary>${t.player}</summary>
         <p class="section-blurb">${t.playerBlurb}</p>
-        <label class="check">
-          <input
-            type="checkbox"
-            data-player-fullscreen
-            .checked=${fullscreen}
-            @change=${(e: Event) => this.setPlayer({ fullscreen: (e.target as HTMLInputElement).checked })}
-          />
-          <span>
-            <span class="check-title">${t.playerFullscreen}</span>
-            <span class="muted">${fullscreen ? t.playerFullscreenOn : t.playerFullscreenOff}</span>
-          </span>
-        </label>
+        <div class="choices" role="radiogroup" aria-label=${t.playerFullscreen}>
+          ${option('load', t.playerOpensLoad, t.playerOpensLoadText)}
+          ${option('view', t.playerOpensView, t.playerOpensViewText)}
+          ${option('off', t.playerFullscreenNone, t.playerFullscreenNoneText)}
+        </div>
       </details>
     `
   }
@@ -1993,7 +2008,7 @@ export class VioReelEditor extends LitElement {
                   this.publishedByText(r.publishedBy),
                   r.videos != null ? t.videosCount(r.videos) : '',
                   // The configuration the revision went out with: what its numbers are read against.
-                  r.player ? (r.player.fullscreen ? t.fullscreenOn : t.fullscreenOff) : '',
+                  r.player ? { load: t.fullscreenLoad, view: t.fullscreenView, off: t.fullscreenOff }[playerMode(r.player)] : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')

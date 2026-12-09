@@ -104,6 +104,8 @@ export type {
   StudioDraft,
   StudioDraftInput,
   StudioPlayer,
+  StudioOpens,
+  StudioPlayerMode,
   StudioVideo,
   StudioProductRef,
   StudioCue,

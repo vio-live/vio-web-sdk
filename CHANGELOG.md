@@ -16,6 +16,20 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+- **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
+  in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
+  cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does
+  not count and unknown rates say nothing; a brand whose checkout picks the delivery (Kustom) shows none. Asked
+  after the first frame, in one request for all the products of the experience (none when the snapshot has the
+  rates), and only for a reel the reader is near. `free-shipping-label` changes the text; empty turns it off.
+- `commerce.channel.product.getShippingRatesByIds(ids, { currency?, country? })`: the shipping rates of several
+  products in one request (from the snapshot when it has them).
+
+### ⚠️ Upgrade notes
+- A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
+  reel's cards removes it; to show none, `free-shipping-label=""`.
+
 ## 0.51.0 — 2026-12-09
 
 ### Changed

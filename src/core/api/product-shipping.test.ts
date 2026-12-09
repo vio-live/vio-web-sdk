@@ -106,6 +106,36 @@ describe('the delivery time and the carrier logo of a rate', () => {
       expect(String(request.mock.calls[2]?.[0])).not.toContain('logo_url')
     })
 
+    it('several products are asked for in ONE request, each with its own rates', async () => {
+      const client = new CommerceClient({ endpoint: 'https://graph.example', apiKey: 'k' })
+      const request = vi.spyOn(client.raw, 'request').mockResolvedValue({
+        Channel: { GetProductsByIds: [
+          { id: 2, product_shipping: [{ id: 'f', name: 'Bring', default: true, shipping_country: NO(0) }] },
+          { id: 1, product_shipping: [{ id: 'h', name: 'Helthjem', default: true, shipping_country: NO(59) }] },
+          { id: 3, product_shipping: [] },
+        ] },
+      } as any)
+      const rates = await client.channel.product.getShippingRatesByIds([1, 2, 2, 3, 4, 0, Number.NaN], { country: 'NO', currency: 'NOK' })
+      expect(request).toHaveBeenCalledTimes(1)
+      expect((request.mock.calls[0] as unknown[])[1]).toEqual({ productIds: [1, 2, 3, 4], useCache: false, currency: 'NOK', shippingCountryCode: 'NO' })
+      expect(String(request.mock.calls[0]?.[0])).not.toContain('logo_url')
+      expect(rates.get(1)?.map((r) => r.price)).toEqual([59])
+      expect(rates.get(2)?.map((r) => r.price)).toEqual([0])
+      expect(rates.get(3)).toEqual([]) // none for this country
+      expect(rates.get(4)).toBeNull() // the gateway did not answer for it: unknown
+      expect([...rates.keys()]).toEqual([1, 2, 3, 4])
+    })
+
+    it('several products: a failure leaves every one unknown, and nothing is asked for no products', async () => {
+      const client = new CommerceClient({ endpoint: 'https://graph.example', apiKey: 'k' })
+      const request = vi.spyOn(client.raw, 'request').mockRejectedValue(new Error('socket hang up'))
+      const rates = await client.channel.product.getShippingRatesByIds([1, 2], { country: 'NO' })
+      expect([...rates.entries()]).toEqual([[1, null], [2, null]])
+      expect(request).toHaveBeenCalledTimes(1)
+      expect((await client.channel.product.getShippingRatesByIds([])).size).toBe(0)
+      expect(request).toHaveBeenCalledTimes(1)
+    })
+
     it('any other failure is still «could not be read» (null), not a second try', async () => {
       const client = new CommerceClient({ endpoint: 'https://graph.example', apiKey: 'k' })
       const request = vi.spyOn(client.raw, 'request').mockRejectedValue(new Error('socket hang up'))

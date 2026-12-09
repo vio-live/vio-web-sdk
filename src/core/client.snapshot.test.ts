@@ -290,6 +290,20 @@ describe('Vio + CDN snapshot', () => {
     expect(state.graphql).toHaveLength(0)
   })
 
+  it('getShippingRatesByIds reads what the snapshot has and asks GraphQL once for the rest', async () => {
+    Vio.init({ apiKey: key, environment: 'production' })
+    await vi.waitFor(() => expect(script()).not.toBeNull())
+    publish('web')
+    await Vio.bootstrap()
+    const pending = Vio.commerceFor(10).channel.product.getShippingRatesByIds([421638, 421579], { currency: 'NOK', country: 'NO' })
+    await vi.waitFor(() => expect(state.graphql).toHaveLength(1))
+    expect(state.graphql[0]!.variables.productIds).toEqual([421579]) // 421638 came from the snapshot
+    state.graphql[0]!.resolve({ Channel: { GetProductsByIds: [{ id: 421579, product_shipping: [] }] } })
+    const rates = await pending
+    expect(rates.get(421638)?.map((r) => r.price)).toEqual([1])
+    expect(rates.get(421579)).toEqual([])
+  })
+
   it('getShippingRates asks GraphQL when the snapshot cannot answer (no rates on its product, another market)', async () => {
     Vio.init({ apiKey: key, environment: 'production' })
     await vi.waitFor(() => expect(script()).not.toBeNull())

@@ -502,6 +502,46 @@ class ChannelProduct {
   }
 
   /**
+   * The rates of several products at once — a reel's cards. What the
+   * surface's CDN snapshot has is read from it; the rest is asked in ONE
+   * request, never one per product. Each product: its rates for the page's
+   * market (or `country`), cheapest first; `[]` when it has none there;
+   * `null` when they could not be read. Never throws.
+   */
+  async getShippingRatesByIds(
+    productIds: number[],
+    options: { currency?: string | null; country?: string | null } = {},
+  ): Promise<Map<number, ProductShippingRate[] | null>> {
+    const country = options.country || getGlobalCountryCode()
+    const currency = options.currency ?? getGlobalCurrency()
+    const out = new Map<number, ProductShippingRate[] | null>()
+    const ask: number[] = []
+    for (const id of new Set(productIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))) {
+      const fromSource = this.shippingFromSource(id, currency, country)
+      out.set(id, fromSource)
+      if (!fromSource) ask.push(id)
+    }
+    if (!ask.length) return out
+    type Answer = { Channel: { GetProductsByIds: Array<{ id: number; product_shipping?: unknown }> } }
+    try {
+      // Without the carriers' logos: nothing here shows them.
+      const data = await this.client.request<Answer>(GET_PRODUCT_SHIPPING, {
+        productIds: ask,
+        useCache: false,
+        currency,
+        shippingCountryCode: country,
+      })
+      for (const product of data.Channel?.GetProductsByIds ?? []) {
+        const id = Number(product?.id)
+        if (ask.includes(id)) out.set(id, shippingRatesFor(product.product_shipping, country))
+      }
+    } catch {
+      /* the ones asked for stay unknown */
+    }
+    return out
+  }
+
+  /**
    * A product's rates from the source `getByIds` reads first (the CDN
    * snapshot), when it answers at once for this market and its copy of the
    * product carries `product_shipping` (campaigns writes it since

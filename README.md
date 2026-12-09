@@ -841,7 +841,8 @@ sound, the cart with its count, and the button that makes the reel cover the
 screen; with more than one video, up/down arrows and «1/3». At the bottom the
 products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
 produkter», arrows, and one white card per product (image, brand, name, price;
-a lower price shows the one before struck out and «Salg») — and the bar that
+a lower price shows the one before struck out and «Salg»; a product with a
+free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
 shows where the video is and moves it. The product of the current second
 carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
 cards moves to it by itself: the first product from the start, then whatever
@@ -859,6 +860,18 @@ which would hide the cart): the reel's view is laid over the page as a layer
 at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
+
+**«Fri frakt»** is on the card of a product that has a free delivery for the
+page's country before anything is in the cart: one of its rates costs nothing,
+or the page's campaign makes one of the brand's shipping methods free. It says
+what the product page says under the price («Gratis frakt»), with two cautions:
+collecting the order in a shop is not a delivery («Hent selv» at 0 does not
+count), and a product whose rates could not be read says nothing. A brand whose
+checkout picks the delivery (Kustom) has no rate to speak of, and no card says
+it. The rates are asked once per experience, after the first frame, in one
+request for all the products — none when the surface's snapshot has them —
+and only for a reel the reader is near. `free-shipping-label=""` turns it off:
+no badge and no request.
 
 A reader who asked their device for less motion starts the video themselves.
 A video that has no frame after 15 s, or cannot be loaded, says so with
@@ -885,7 +898,8 @@ elements and the cart button — to the page.
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
-`products-label` («Direkte kjøp»); `expanded` (covers the screen; reflected,
+`products-label` («Direkte kjøp»); `free-shipping-label` («Fri frakt»; empty:
+none); `expanded` (covers the screen; reflected,
 so the page can read and set it); `no-shell`; `preview` (an editor's preview:
 no slot is declared and nothing is reported; the product page, the cart and
 the checkout open as for a reader, unless `no-shell`). The `experience`

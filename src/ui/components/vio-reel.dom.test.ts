@@ -5,6 +5,7 @@ import { Vio } from '../../core/client.js'
 import { experienceCacheKey, readCachedExperience } from '../../core/experience.js'
 import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 import { pageScrollLocks } from '../page-scroll-lock.js'
+import { connectionHeld, resetConnection } from '../../core/connection.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
 function memoryStorage(): Storage {
@@ -976,5 +977,116 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
     const el = await mountReel({ vioSlot: 'article-12-reel' })
     expect(position(el)).toBe('1/2')
     expect(apiCalls()).toHaveLength(1)
+  })
+})
+
+describe('vio-reel — «Fri frakt» on the cards', () => {
+  const observers = (el: HTMLElement) => FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
+  const onScreen = async (el: HTMLElement) => {
+    observers(el).forEach((o) => o.show(1))
+    for (let i = 0; i < 4; i++) await settle(el)
+  }
+  const rate = (price: number, over: Record<string, unknown> = {}) => ({ id: `r${price}`, name: 'Posten', price, currency: 'NOK', default: true, description: '', logoUrl: '', ...over })
+  /** What each card of the video on screen says about its delivery. */
+  const free = (el: HTMLElement) => cards(el).map((c) => c.querySelector('.free')?.textContent?.trim() ?? null)
+  let ratesByIds: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    resetConnection()
+    // 416052 has a free delivery, 416053 costs, 416056's rates could not be read.
+    ratesByIds = vi.fn().mockResolvedValue(new Map<number, unknown>([[416052, [rate(0), rate(79)]], [416053, [rate(59)]], [416056, null]]))
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds, getShippingRatesByIds: ratesByIds } } } as any)
+  })
+  afterEach(() => resetConnection())
+
+  it('a product with a free delivery says so on its card; one that costs does not — asked in one request for all of them', async () => {
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(ratesByIds).toHaveBeenCalledTimes(1)
+    expect(ratesByIds).toHaveBeenCalledWith([416052, 416053, 416056], { currency: 'NOK' })
+    expect(free(el)).toEqual(['Fri frakt', null])
+    // Beside «Salg», in the same row.
+    expect(cards(el)[0]!.querySelector('.tags .free')).not.toBeNull()
+  })
+
+  it('waits for the first frame: until then the connection is the video’s', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    expect(connectionHeld()).toBe(true)
+    expect(ratesByIds).not.toHaveBeenCalled()
+    expect(free(el)).toEqual([null, null])
+    root(el).querySelector('video')!.dispatchEvent(new Event('loadeddata'))
+    for (let i = 0; i < 4; i++) await settle(el)
+    expect(ratesByIds).toHaveBeenCalledTimes(1)
+    expect(free(el)).toEqual(['Fri frakt', null])
+  })
+
+  it('a reel the reader is not near asks for nothing; it asks when they get there', async () => {
+    const el = await mountReel({ noAutoplay: true })
+    observers(el).forEach((o) => o.show(0))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(ratesByIds).not.toHaveBeenCalled()
+    await onScreen(el)
+    expect(ratesByIds).toHaveBeenCalledTimes(1)
+  })
+
+  it('the campaign’s free shipping makes its method free — for the page’s country only', async () => {
+    const campaign = vi.spyOn(Vio, 'campaignFreeShipping').mockReturnValue({ shippingId: 'r59', name: '', countries: ['NO'] })
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(campaign).toHaveBeenCalledWith(1338, { campaignId: 12 })
+    expect(free(el)).toEqual(['Fri frakt', 'Fri frakt'])
+    unmountAll()
+    campaign.mockReturnValue({ shippingId: 'r59', name: '', countries: ['SE'] })
+    const other = await mountReel({ noAutoplay: true })
+    await onScreen(other)
+    expect(free(other)).toEqual(['Fri frakt', null])
+  })
+
+  it('a pick-up at 0 is not a free delivery', async () => {
+    ratesByIds.mockResolvedValue(new Map<number, unknown>([[416052, [rate(0, { name: 'Hent selv' }), rate(79)]], [416053, [rate(0)]]]))
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(free(el)).toEqual([null, 'Fri frakt'])
+  })
+
+  it('a brand whose checkout picks the delivery says nothing and asks for nothing', async () => {
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({ commerce: { paymentMethods: ['kustom'] } } as any)
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(ratesByIds).not.toHaveBeenCalled()
+    expect(free(el)).toEqual([null, null])
+  })
+
+  it('`free-shipping-label`: another text is shown; empty shows none and asks for nothing', async () => {
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Gratis frakt' })
+    await onScreen(el)
+    expect(free(el)).toEqual(['Gratis frakt', null])
+    unmountAll()
+    ratesByIds.mockClear()
+    const none = await mountReel({ noAutoplay: true, freeShippingLabel: '' })
+    await onScreen(none)
+    expect(ratesByIds).not.toHaveBeenCalled()
+    expect(free(none)).toEqual([null, null])
+    // Set later: asked then.
+    ;(none as unknown as { freeShippingLabel: string }).freeShippingLabel = 'Fri frakt'
+    for (let i = 0; i < 4; i++) await settle(none)
+    expect(ratesByIds).toHaveBeenCalledTimes(1)
+    expect(free(none)).toEqual(['Fri frakt', null])
+  })
+
+  it('rates that cannot be read leave the cards as they are', async () => {
+    ratesByIds.mockRejectedValue(new Error('GraphQL down'))
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(cards(el)).toHaveLength(2)
+    expect(free(el)).toEqual([null, null])
+  })
+
+  it('a catalogue without the lookup (a host’s stand-in) is not asked', async () => {
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds } } } as any)
+    const el = await mountReel({ noAutoplay: true })
+    await onScreen(el)
+    expect(free(el)).toEqual([null, null])
   })
 })

@@ -158,6 +158,8 @@ export interface AddManualOptions {
   unitPrice: number
   /** What one unit cost before the shop's price cut (its «før-pris»); kept only when above `unitPrice`. */
   compareAtPrice?: number
+  /** The product's lowest price of the last 30 days, one unit (`Product.lowest_price`), when it says one. */
+  lowestPrice?: number | null
   currency: string
   imageUrl: string
   /** The size variants of that image (`ProductImage.sizes`), for the line's thumbnail. */
@@ -363,6 +365,12 @@ function cartCampaignOf(cart: SponsorCartState | undefined): number | undefined 
     }
   }
   return undefined
+}
+
+/** A lowest price worth keeping on a line: a positive amount (two decimals), else `undefined`. */
+function lowestOf(value: unknown): number | undefined {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined
 }
 
 function lineId(): string {
@@ -1130,6 +1138,8 @@ export class CartManager extends EventTarget {
           // The cart read model has one url per line: the sizes are the ones
           // the line was added with, kept while it is the same product and variant.
           ...(matchedLocal?.imageSizes ? { imageSizes: matchedLocal.imageSizes } : {}),
+          // Nor its lowest price of the last 30 days: the one the line was added with.
+          ...(lowestOf(matchedLocal?.lowestPrice) !== undefined ? { lowestPrice: lowestOf(matchedLocal?.lowestPrice) } : {}),
           quantity: intended ?? li.quantity,
           // The server keeps its own copy of the origins (per request); the
           // cart read model does not answer them, so keep the local ones. They
@@ -1215,6 +1225,7 @@ export class CartManager extends EventTarget {
       name,
       unitPrice,
       compareAtPrice: compareAtFromPrice(price, unitPrice),
+      lowestPrice: opts.product.lowest_price,
       currency: price.currency_code,
       imageUrl,
       imageSizes,
@@ -1259,6 +1270,10 @@ export class CartManager extends EventTarget {
       if (!existing.imageSizes && opts.imageSizes && existing.imageUrl === opts.imageUrl) {
         existing.imageSizes = opts.imageSizes
       }
+      // And the lowest price the page knows now, for a line that had none.
+      if (existing.lowestPrice === undefined && lowestOf(opts.lowestPrice) !== undefined) {
+        existing.lowestPrice = lowestOf(opts.lowestPrice)
+      }
     } else {
       const compareAt = compareAtFromPrice({ compare_at: opts.compareAtPrice }, opts.unitPrice)
       const item: CartLineItem = {
@@ -1270,6 +1285,7 @@ export class CartManager extends EventTarget {
         name: opts.name,
         unitPrice: opts.unitPrice,
         ...(compareAt !== undefined ? { compareAtPrice: compareAt } : {}),
+        ...(lowestOf(opts.lowestPrice) !== undefined ? { lowestPrice: lowestOf(opts.lowestPrice) } : {}),
         currency: opts.currency,
         imageUrl: opts.imageUrl,
         ...(opts.imageSizes ? { imageSizes: opts.imageSizes } : {}),

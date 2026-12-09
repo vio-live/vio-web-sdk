@@ -638,11 +638,13 @@ export class VioProduct extends LitElement {
           ${display
             ? html`<div class="price price-display" part="price">${renderPriceDisplay(display.view, display.config, {
                 currency: this.priceCurrency || undefined,
+                // The final price with the code: «839 Kr med PROMO25».
+                ...(promo ? { promotionTitle: promo.promotion.title } : {}),
                 noteOpen: this.priceNoteOpen,
                 onToggleNote: this.onTogglePriceNote,
               })}</div>`
             : promo
-            ? html`<div class="price promo" part="price">${renderPromotionPrice(promo)}</div>`
+            ? html`<div class="price promo" part="price">${renderPromotionPrice(promo, undefined, { withTitle: true })}</div>`
             : this.price
               ? html`<div class="price">${this.price}</div>`
               : ''}

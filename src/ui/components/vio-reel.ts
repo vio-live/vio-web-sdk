@@ -932,7 +932,8 @@ export class VioReel extends LitElement {
     const key = experienceCacheKey(Vio.config.apiKey, id)
     const cached = readCachedExperience(key)
     const refresh = async (): Promise<Experience | null> => {
-      const res = await Vio.api.experience(id, { ifNoneMatch: cached?.etag ?? null })
+      // With a revision in hand the question is «is there another one?»: the service answers it, not the browser's cache.
+      const res = await Vio.api.experience(id, { ifNoneMatch: cached?.etag ?? null, revalidate: !!cached })
       if (res.status === 304) return cached?.experience ?? null
       const fresh = parseExperience(res.body)
       if (fresh && fresh.revision !== null) writeCachedExperience(key, { etag: res.etag, experience: fresh, savedAt: Date.now() })

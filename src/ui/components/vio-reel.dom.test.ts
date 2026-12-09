@@ -664,10 +664,14 @@ describe('vio-reel — what it refuses and what it keeps', () => {
   it('a reader who was here before sees the revision they have at once, and the one published since takes its place — asked for once', async () => {
     await mountReel()
     expect(readCachedExperience(key7())?.etag).toBe('W/"exp-7-r3"')
+    // A first visit is an ordinary request: the browser's cache may answer it.
+    expect((apiCalls().at(-1)![1] as RequestInit).cache).toBeUndefined()
     unmountAll()
     const { el, settled, publish } = await returning()
     const [, init] = apiCalls().at(-1)!
     expect((init as RequestInit).headers).toMatchObject({ 'If-None-Match': 'W/"exp-7-r3"' })
+    // …and the service is the one asked, not the browser's cache (a page elsewhere cannot read the ETag to send).
+    expect((init as RequestInit).cache).toBe('no-cache')
     // The API has not answered: what they had is on screen already.
     expect(titled(el)).toBe('Slik styler du Careless')
     const asked = apiCalls().length

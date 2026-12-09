@@ -16,6 +16,39 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **The reel is a module of its own: a page without a reel does not download it.** `@vio-live/web-sdk/ui` and
+  `/react` no longer include `<vio-reel>` (17 kB gzipped less for every page: `/ui` goes from 100 to 84 kB of its
+  own code). A page gets the reel in one of three ways:
+  - `import '@vio-live/web-sdk/reel'` (React: `@vio-live/web-sdk/react/reel`): part of what the page loads, defined
+    at once. For a page that shows a reel;
+  - the tag alone, with `/ui`: the SDK sees a `<vio-reel>` in the document — on load or added later — and downloads
+    the reel then;
+  - `await loadVioReel()` (from `/ui`): now, by name.
+
+  Measured on a 4G phone profile with the same video (first frame, median of five first visits): 4.96 s before this
+  release's reel, 4.95 s with the new reel imported, 5.04 s with the tag alone. See
+  [Shoppable video](README.md#shoppable-video--vio-reel).
+
+### Added
+- Entries `@vio-live/web-sdk/reel` (`VioReel`, `registerVioReel()`) and `@vio-live/web-sdk/react/reel` (`<VioReel>`,
+  now also with `onReelExpanded`); `loadVioReel()` in `@vio-live/web-sdk/ui`.
+- `npm run check:dist`, run before every publish: each entry registers its elements in its own file, and the reel
+  is only in the two reel entries.
+
+### ⚠️ Upgrade notes
+- **A page with `<vio-reel>` that imports `@vio-live/web-sdk/ui` needs no change** — the reel arrives one request
+  later. Add `import '@vio-live/web-sdk/reel'` where a reel is shown to have it at once.
+- **`VioReel` moved.** The class is no longer a value exported by `@vio-live/web-sdk/ui` (it is a type there), and
+  the React component is no longer exported by `@vio-live/web-sdk/react`. Import them from `@vio-live/web-sdk/reel`
+  and `@vio-live/web-sdk/react/reel`.
+- **`customElements.get('vio-reel')` right after importing `/ui` is `undefined`** on a page whose reel has not been
+  seen yet. Wait with `customElements.whenDefined('vio-reel')`, or `await loadVioReel()`.
+- **A `<vio-reel>` inside a shadow root** is not seen by the SDK's watch of the document: import
+  `@vio-live/web-sdk/reel`, or call `loadVioReel()`.
+- A host that bundles the SDK gets the reel as a chunk of its own in its build (as the product page, the cart and
+  the checkout already are).
+
 ## 0.50.0 — 2026-12-09
 
 ### Changed

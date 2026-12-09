@@ -22,7 +22,8 @@ describe('the UI in two steps', () => {
     ui = await import('./index.js')
     expect(customElements.get('vio-product')).toBeTruthy()
     expect(customElements.get('vio-product-carousel')).toBeTruthy()
-    expect(customElements.get('vio-reel')).toBeTruthy()
+    // The reel only where a page has one (lazy-reel.dom.test.ts).
+    expect(customElements.get('vio-reel')).toBeUndefined()
     expect(customElements.get('vio-cart')).toBeUndefined()
     expect(customElements.get('vio-checkout')).toBeUndefined()
     expect(customElements.get('vio-product-detail')).toBeUndefined()

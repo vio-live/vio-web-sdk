@@ -159,7 +159,9 @@ their ids (an article asks once per block) go out as **one request**; each calle
 own products, in the order it asked. A call on its own is sent and answered as before.
 
 `./ui` defines the cards at once and the product detail, the cart and the checkout a
-moment later, in their own chunk. A `show()` on one of them already in the document, or a
+moment later, in their own chunk. `<vio-reel>` is in a chunk of its own too, downloaded
+only on a page that has one (see [Shoppable video](#shoppable-video--vio-reel)). A `show()`
+on one of them already in the document, or a
 card click, is kept until it is defined. Code that creates one and calls `show()` straight
 away awaits `loadVioElements()` first:
 
@@ -804,6 +806,26 @@ CMS, published in revisions. The page only names it
 product cards, the product page, the cart (with its own cart button) and the
 checkout; the page places and wires nothing else.
 
+**Only a page with a reel carries it.** The reel is a module of its own
+(17 kB gzipped): `@vio-live/web-sdk/ui` and `/react` do not include it, so a
+page without a reel downloads none of it.
+
+```ts
+// A page that shows a reel: the reel is part of what it loads.
+import '@vio-live/web-sdk/reel'
+// React: import { VioReel } from '@vio-live/web-sdk/react/reel'
+```
+
+With `@vio-live/web-sdk/ui` alone the tag still works: the SDK sees a
+`<vio-reel>` in the document — when it loads, or when the tag is added later —
+and downloads the reel then (one more request: 0.1 s later on a 4G phone).
+What was set on the element meanwhile (its attributes, its `experience`) is
+applied when it is defined. A reel the document cannot see — one created
+inside a shadow root — is asked for by name: import the entry above, or
+`await loadVioReel()` (from `@vio-live/web-sdk/ui`), which also resolves with
+its class. `/reel` registers the rest of the UI as `/ui` does; importing both
+is fine.
+
 **The slot decides.** When an experience has been put in the reel's slot from
 the Vio dashboard (the bootstrap's `slots[].experienceId`), that one plays —
 with or without an `experience-id` — so what an article shows can change
@@ -967,7 +989,9 @@ A product card of a host's player that emits `vio:product-click` with
 `experienceId`, `revision`, `videoId` and `videoIndex` in its detail gets them
 on its `select_item`, as `<vio-reel>`'s cards do.
 
-React: `import { VioReel } from '@vio-live/web-sdk/react'`.
+React: `import { VioReel } from '@vio-live/web-sdk/react/reel'` (its own entry,
+so an app without a reel does not carry it; `onProductClick`,
+`onReelExpanded`).
 
 ## Studio — the editor of Vio reel experiences
 
@@ -2034,6 +2058,8 @@ import { Vio, formatPrice, type Product } from '@vio-live/web-sdk/core'
 | `@vio-live/web-sdk/core` | same as above, explicit | no |
 | `@vio-live/web-sdk/ui` | registers the web components (+ injects design tokens) | yes |
 | `@vio-live/web-sdk/react` | typed React wrappers | yes |
+| `@vio-live/web-sdk/reel` | `<vio-reel>` as part of what the page loads (`VioReel`, `registerVioReel()`) — see [Shoppable video](#shoppable-video--vio-reel). Without it, `/ui` downloads the reel only when a page has one | yes, and `<vio-reel>` at once |
+| `@vio-live/web-sdk/react/reel` | the React wrapper `<VioReel>` | yes, and `<vio-reel>` at once |
 | `@vio-live/web-sdk/studio` | the editor of Vio reel experiences: `<vio-reel-studio>`, `<vio-reel-editor>`, `createSessionTransport`, `StudioClient` — see [Studio](#studio--the-editor-of-vio-reel-experiences). Not part of what a reader's page loads | only the studio's two |
 | `@vio-live/web-sdk/studio/server` | `createEditorSession()` — **server only** (it sends the management key) | no |
 

@@ -15,7 +15,6 @@
 
 import { VioProduct } from './components/vio-product.js'
 import { VioProductCarousel } from './components/vio-product-carousel.js'
-import { VioReel } from './components/vio-reel.js'
 import { VioPromotionBanner } from './components/vio-promotion-banner.js'
 import { startHostPromotions } from './host-promotions.js'
 import {
@@ -24,8 +23,9 @@ import {
   registerHeavyElementsLazily,
   type HeavyElementClasses,
 } from './lazy-elements.js'
+import { loadVioReel, registerReelLazily, type ReelClass } from './lazy-reel.js'
 
-export { VioProduct, VioProductCarousel, VioReel, VioPromotionBanner }
+export { VioProduct, VioProductCarousel, VioPromotionBanner, loadVioReel }
 export type { HeavyElementClasses }
 
 /**
@@ -33,10 +33,11 @@ export type { HeavyElementClasses }
  * tags, so calling it from both `./ui` and `./react` is safe) and SSR-safe
  * (no-op when `customElements` is undefined).
  *
- * The cards (`vio-product`, `vio-product-carousel`, `vio-reel`) are defined at
- * once. The heavy three (`vio-product-detail`, `vio-cart`, `vio-checkout`)
- * are defined at once when their classes are given (the React entry, the
- * tests), and otherwise loaded a moment later (see lazy-elements.ts).
+ * The cards (`vio-product`, `vio-product-carousel`) are defined at once. The
+ * heavy three (`vio-product-detail`, `vio-cart`, `vio-checkout`) are defined
+ * at once when their classes are given (the React entry, the tests), and
+ * otherwise loaded a moment later (see lazy-elements.ts). `vio-reel` is
+ * loaded only where a page has one (see lazy-reel.ts).
  */
 export function registerVioElements(heavy?: HeavyElementClasses): void {
   if (
@@ -48,7 +49,6 @@ export function registerVioElements(heavy?: HeavyElementClasses): void {
   const defs: Array<[string, CustomElementConstructor]> = [
     ['vio-product', VioProduct],
     ['vio-product-carousel', VioProductCarousel],
-    ['vio-reel', VioReel],
     ['vio-promotion-banner', VioPromotionBanner],
   ]
   for (const [tag, ctor] of defs) {
@@ -59,6 +59,11 @@ export function registerVioElements(heavy?: HeavyElementClasses): void {
   startHostPromotions()
   if (heavy) defineHeavyElements(heavy)
   else registerHeavyElementsLazily(importHeavy)
+  registerReelLazily(importReel)
+}
+
+function importReel(): Promise<ReelClass> {
+  return import('./components/vio-reel.js').then((m) => m.VioReel)
 }
 
 function importHeavy(): Promise<HeavyElementClasses> {

@@ -32,7 +32,6 @@ import {
   registerVioElements,
   VioProduct as VioProductEl,
   VioProductCarousel as VioProductCarouselEl,
-  VioReel as VioReelEl,
   VioPromotionBanner as VioPromotionBannerEl,
 } from '../ui/elements.js'
 // The wrappers need the classes themselves, so this entry defines all of them at once.
@@ -109,14 +108,6 @@ export const VioCheckout = createComponent({
   },
 })
 
-/** `<vio-reel experience-id>`: a managed shoppable-video experience (ADR-0042). `experience` is a property: pass the JSON for a preview. */
-export const VioReel = createComponent({
-  react: React,
-  tagName: 'vio-reel',
-  elementClass: VioReelEl,
-  events: {
-    onProductClick: 'vio:product-click',
-  },
-})
+// `<VioReel>` is in `@vio-live/web-sdk/react/reel`: an app without a reel does not carry its code.
 
 export { VioTokens, applyVioTheme, type VioThemeOverrides } from '../ui/tokens.js'

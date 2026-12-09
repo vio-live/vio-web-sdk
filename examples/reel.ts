@@ -9,9 +9,13 @@
  */
 import { Vio } from '../src/index'
 import { registerVioElements } from '../src/ui/index'
+import { registerVioReel } from '../src/reel/index'
 
 // Called, not only imported: a production build of this page would otherwise drop the registration.
 registerVioElements()
+// A page that shows a reel has it in what it loads: `@vio-live/web-sdk/reel`. (With `/ui` alone the
+// tag works too; the reel's code is then downloaded when the tag is seen.)
+registerVioReel()
 
 const q = new URLSearchParams(location.search)
 const apiKey = q.get('apiKey') ?? (import.meta.env.VITE_VIO_API_KEY as string | undefined) ?? ''

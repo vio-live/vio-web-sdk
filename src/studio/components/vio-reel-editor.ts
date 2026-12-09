@@ -2038,9 +2038,12 @@ export class VioReelEditor extends LitElement {
 /**
  * `<vio-reel>` for the preview. A page that shows reels already has it; a
  * CMS page may not, and then the SDK's UI entry is loaded — the same module a
- * page imports to register the elements, so there is still ONE reel class.
+ * page imports to register the elements — and the reel through it, so there
+ * is still ONE reel class. Asked for by name: the preview's reel is inside
+ * this editor, where the page's own watch for a `<vio-reel>` does not look.
  */
 async function ensureReelElement(): Promise<void> {
   if (typeof customElements === 'undefined' || customElements.get('vio-reel')) return
-  await import('../../ui/index.js')
+  const ui = await import('../../ui/index.js')
+  await ui.loadVioReel()
 }

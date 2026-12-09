@@ -9,19 +9,27 @@ import type { VioReelEditor } from './vio-reel-editor.js'
 /**
  * The preview on a page that has NOT registered `<vio-reel>` (a CMS that only
  * mounts the studio): the editor loads the SDK's UI entry — the module every
- * page imports to register the elements — instead of carrying a reel of its
- * own. Its own file: nothing here imports the reader UI, so the tag starts
- * undefined; the UI entry is replaced by a stand-in that says it was loaded.
+ * page imports to register the elements — and asks it for the reel by name
+ * (the UI loads the reel by itself only for a `<vio-reel>` the document can
+ * see, and the preview's is inside the editor). Its own file: nothing here
+ * imports the reader UI, so the tag starts undefined; the UI entry is replaced
+ * by a stand-in that says what was asked of it.
  */
 
-const uiEntry = vi.hoisted(() => ({ loads: 0 }))
+const uiEntry = vi.hoisted(() => ({ loads: 0, reelAsked: 0 }))
 vi.mock('../../ui/index.js', () => {
   uiEntry.loads += 1
   class StandInReel extends HTMLElement {
     experience: unknown = null
   }
-  if (!customElements.get('vio-reel')) customElements.define('vio-reel', StandInReel)
-  return {}
+  return {
+    // As the real entry: nothing of the reel until it is asked for.
+    loadVioReel: async () => {
+      uiEntry.reelAsked += 1
+      if (!customElements.get('vio-reel')) customElements.define('vio-reel', StandInReel)
+      return StandInReel
+    },
+  }
 })
 
 registerVioStudio()
@@ -48,7 +56,7 @@ afterEach(() => {
 })
 
 describe('vio-reel-editor — preview without the reader UI on the page', () => {
-  it('registers <vio-reel> by loading the SDK’s UI entry, once, and only when a preview is asked for', async () => {
+  it('registers <vio-reel> by loading the SDK’s UI entry and asking it for the reel, once, and only when a preview is asked for', async () => {
     Vio.init({ apiKey: 'surface-public-key', eventsBase: 'https://events.test' })
     const el = document.createElement('vio-reel-editor') as VioReelEditor
     Object.assign(el, { transport: backend.transport, experienceId: 5 })
@@ -61,6 +69,7 @@ describe('vio-reel-editor — preview without the reader UI on the page', () => 
     el.shadowRoot!.querySelector<HTMLElement>('[data-action="preview"]')!.click()
     await settled(el)
     expect(uiEntry.loads).toBe(1)
+    expect(uiEntry.reelAsked).toBe(1)
     expect(customElements.get('vio-reel')).toBeDefined()
     const reel = el.shadowRoot!.querySelector<HTMLElement & { experience: unknown }>('[data-preview] vio-reel')!
     expect(reel.experience).toEqual(backend.previewDocument())
@@ -71,6 +80,7 @@ describe('vio-reel-editor — preview without the reader UI on the page', () => 
     el.shadowRoot!.querySelector<HTMLElement>('[data-action="preview"]')!.click()
     await settled(el)
     expect(uiEntry.loads).toBe(1)
+    expect(uiEntry.reelAsked).toBe(1)
     expect(el.shadowRoot!.querySelector('[data-preview] vio-reel')).toBeTruthy()
   })
 })

@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.51.0 — 2026-12-09
+
 ### Changed
 - **The reel is a module of its own: a page without a reel does not download it.** `@vio-live/web-sdk/ui` and
   `/react` no longer include `<vio-reel>` (17 kB gzipped less for every page: `/ui` goes from 100 to 84 kB of its
@@ -50,6 +52,8 @@ and *when*, and links there.
   the checkout already are).
 
 ## 0.50.0 — 2026-12-09
+
+_Not published to npm by itself: it reaches npm inside 0.51.0._
 
 ### Changed
 - **`<vio-reel>` has the look and the behaviour of the publisher's reel.** In the article it is a 9:16 column with
@@ -94,7 +98,7 @@ and *when*, and links there.
 
 ## 0.49.0 — 2026-12-09
 
-_Not published to npm by itself: it reaches npm inside 0.50.0._
+_Not published to npm by itself: it reaches npm inside 0.51.0._
 
 ### Changed
 - **`<vio-reel preview>` can be bought from.** A product card of a reel in preview opens the product page, and the

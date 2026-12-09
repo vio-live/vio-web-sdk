@@ -584,6 +584,53 @@ describe('vio-reel — the video on screen', () => {
     expect(play.mock.contexts.every((v) => (v as HTMLVideoElement).getAttribute('src') === 'https://v.test/z.mp4')).toBe(true)
   })
 
+  it('a start the browser cut short — another document took the video\'s place before it began — is not a refusal: the one on screen is asked again and plays', async () => {
+    // As on a real connection: the first request is still waiting when the document changes.
+    let cut!: (err: unknown) => void
+    play.mockImplementationOnce(() => new Promise((_, reject) => (cut = reject)))
+    const el = await mountReel({ experience: experience() })
+    await onScreen(el)
+    expect(play).toHaveBeenCalledTimes(1)
+    const other = experience({ title: 'En annen' }) as { videos: Array<Record<string, any>> }
+    other.videos[0] = { ...other.videos[0]!, id: 'other-first', media: { ...other.videos[0]!.media, playbackUrl: 'https://v.test/z.mp4' } }
+    ;(el as any).experience = other
+    for (let i = 0; i < 4; i++) await settle(el)
+    await onScreen(el)
+    // The browser gives up on the request it had: the source under it changed.
+    cut(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }))
+    await new Promise((r) => setTimeout(r, 20))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect((el as any).autoplayBlocked).toBe(false)
+    const last = play.mock.contexts.at(-1) as HTMLVideoElement
+    expect(last.getAttribute('src')).toBe('https://v.test/z.mp4')
+    expect(play.mock.calls.length).toBeGreaterThan(1)
+    expect((el as any).playing).toBe(true)
+    expect(root(el).querySelector('.play-hint')).toBeNull()
+  })
+
+  it('a start that keeps being cut short is asked again a few times, not forever', async () => {
+    play.mockImplementation(() => Promise.reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })))
+    const el = await mountReel()
+    await onScreen(el)
+    await new Promise((r) => setTimeout(r, 60))
+    for (let i = 0; i < 3; i++) await settle(el)
+    // The first request and three more.
+    expect(play).toHaveBeenCalledTimes(4)
+    expect((el as any).autoplayBlocked).toBe(false)
+    expect((el as any).playing).toBe(false)
+  })
+
+  it('a browser that refuses to start a video by itself: the play mark stays and nothing is asked again until the reader taps', async () => {
+    play.mockImplementation(() => Promise.reject(Object.assign(new Error('The request is not allowed by the user agent.'), { name: 'NotAllowedError' })))
+    const el = await mountReel()
+    await onScreen(el)
+    await new Promise((r) => setTimeout(r, 30))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect((el as any).autoplayBlocked).toBe(true)
+    expect(play).toHaveBeenCalledTimes(1)
+    expect(root(el).querySelector('.play-hint')).not.toBeNull()
+  })
+
   it('a reader\'s pause stays: coming back to the reel does not start the video again; their tap does', async () => {
     const el = await mountReel()
     await onScreen(el)

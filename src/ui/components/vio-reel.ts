@@ -116,6 +116,10 @@ import { REEL_AXIS_LOCK_PX, REEL_SETTLE_MS, reelDragOffset, reelSettle } from '.
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
+/** How many times in a row a start the browser cut short is asked again for the same video. */
+const MAX_PLAY_RETRIES = 3
+/** `play()` was interrupted (a pause, a new source) — not refused by the browser's autoplay policy (`NotAllowedError`). */
+const isAbortError = (err: unknown): boolean => (err as { name?: unknown } | null)?.name === 'AbortError'
 export const REEL_TEMPLATE_ID = 'reel'
 /** A video asked to play that has shown nothing after this long says so, with a way to try again. */
 export const REEL_LOAD_TIMEOUT_MS = 15_000
@@ -492,6 +496,8 @@ export class VioReel extends LitElement {
   private userPlayed = false
   /** The browser refused to start the video by itself: the reel does not insist. */
   private autoplayBlocked = false
+  /** How many times in a row the browser cut a video's start short (see `tryPlay`). */
+  private cutShort = new WeakMap<HTMLVideoElement, number>()
   /** The reader is moving the bar: the video's own clock does not move it meanwhile. */
   private scrubbing = false
   private tabVisible = true
@@ -1347,6 +1353,7 @@ export class VioReel extends LitElement {
 
   private tryPlay(index: number, video: HTMLVideoElement): void {
     const started = () => {
+      this.cutShort.delete(video)
       if (this.active !== index) return
       this.playing = true
       this.markReady(index, video)
@@ -1359,6 +1366,22 @@ export class VioReel extends LitElement {
       // The browser will not start it by itself (a phone saving battery): the play mark stays, the reader's tap starts it.
       if (!this.userPlayed) this.autoplayBlocked = true
     }
+    // The browser cut the request short (AbortError): the video was paused, or its source wired again —
+    // another document took its place — before it began. That says nothing about what this browser lets
+    // a page start, so nothing is remembered: whatever is on screen now is asked again, a few times at most.
+    const cutShort = () => {
+      if (this.active !== index) return
+      this.playing = false
+      this.waiting = false
+      this.clearLoadTimer()
+      const times = this.cutShort.get(video) ?? 0
+      if (times >= MAX_PLAY_RETRIES) return
+      this.cutShort.set(video, times + 1)
+      setTimeout(() => {
+        if (this.isConnected) this.syncPlayback()
+      }, 0)
+    }
+    const failed = (err: unknown) => (isAbortError(err) ? cutShort() : refused())
     if (!this.framesShown.has(index)) {
       this.waiting = true
       this.armLoadTimer(index)
@@ -1366,13 +1389,14 @@ export class VioReel extends LitElement {
     try {
       const p = video.play?.()
       if (p && typeof (p as Promise<void>).then === 'function') {
-        ;(p as Promise<void>).then(started).catch(() => {
+        ;(p as Promise<void>).then(started).catch((err: unknown) => {
+          if (isAbortError(err)) return cutShort()
           // Sound refused: fall back to muted, as every reel does.
           if (!video.muted) {
             video.muted = true
             this.muted = true
             const again = video.play?.()
-            if (again && typeof (again as Promise<void>).then === 'function') (again as Promise<void>).then(started).catch(refused)
+            if (again && typeof (again as Promise<void>).then === 'function') (again as Promise<void>).then(started).catch(failed)
             else started()
           } else {
             refused()

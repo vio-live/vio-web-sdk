@@ -37,6 +37,11 @@ and *when*, and links there.
   open right then; that one goes once it is closed.
 - The reel's impression, when it had not been sent yet, reported the experience the reel first loaded with after
   another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
+- **A reel whose document changed while its first video was starting stayed paused.** When another document took
+  the place of the one on screen before its video had begun — a new revision reaching a returning reader, a page
+  setting `experience` again — the browser cut the pending start short (`AbortError`), and the reel read that as
+  «this browser does not let a page start a video» and waited for a tap. A start that was cut short is now asked
+  again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
 - **Full screen is switched on or off from Vio, per reel.** The editor has a «Player» section with «Readers can

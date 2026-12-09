@@ -1354,6 +1354,7 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `description-label` | — (`Vio.configureDetail({ descriptionLabel })`) | text, default `Beskrivelse` | Heading of the description fold, e.g. `Produktbeskrivelse` |
 | `highlights` | — | `[{ icon, title, text }]` (JSON) | The brand's promises under the buy zone. By default the brand's own (dashboard Settings → Brand, sponsor block `highlights`); this list replaces them on the page. Icons: `plane heart shirt truck return leaf star shield mailbox home pin clock`, or an image URL. `detailHighlightsDisplay: 'none'` hides the strip |
 | `delivery-time` | — | text, e.g. `2-5 virkedager` | «Leveringstid …» in «Frakt & retur» for a brand whose rates do not say it (each rate's own text in Commerce — «Leveringstid 1-5 dager» — wins) |
+| `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |
@@ -1415,7 +1416,7 @@ Vio.detailLayout()     // what a detail without its own layout applies (the page
 |---|---|
 | `brand` | The product's brand line (`.brand`) |
 | `title` | The product name |
-| `stock` | «På lager» / «Få igjen» / «Utsolgt» |
+| `stock` | «På lager» / «Kun 2 igjen i M» (1–3 units the feed reports for the chosen variant) / «Utsolgt» |
 | `price` | Price + compare-at price |
 | `options` | The size / option groups and their prompt («Velg størrelse») |
 | `purchase` | The SDK's buy group, never split: «Frakt fra…», Vipps / Apple Pay / the other ways to pay, quantity + «Legg i handlekurv», «Du handler direkte hos …» and the terms links |

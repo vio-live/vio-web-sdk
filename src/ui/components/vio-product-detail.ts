@@ -229,6 +229,12 @@ export class VioProductDetail extends LitElement {
    */
   @property({ type: String, attribute: 'delivery-time' }) deliveryTime = ''
   /**
+   * The brand's size guide: a «Størrelsesguide» link beside the size
+   * option's name, opening in a new tab. An absolute https URL; anything else
+   * shows nothing. None by default.
+   */
+  @property({ type: String, attribute: 'size-guide-url' }) sizeGuideUrl = ''
+  /**
    * Carrier logos for «Frakt & retur», by the carrier's name as the rate
    * starts (`{ "Bring": "https://…/bring.svg", "Helthjem": "…" }`, any case;
    * attribute: the same as JSON), for rates without their own logo in
@@ -1057,6 +1063,17 @@ export class VioProductDetail extends LitElement {
       font-size: 13px;
       font-weight: 600;
       color: var(--vio-color-accent, #c14a3b);
+    }
+    /* The prompt and the size guide together at the end of the label's line. */
+    .option-label-end { display: inline-flex; align-items: baseline; gap: 12px; }
+    .size-guide {
+      text-transform: none;
+      letter-spacing: normal;
+      font-size: 12px;
+      color: var(--vio-color-text, #0a0a0a);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      white-space: nowrap;
     }
     .option-group.needs-choice .option-pill:not(.unavailable) {
       border-color: var(--vio-color-accent, #c14a3b);
@@ -2200,22 +2217,46 @@ export class VioProductDetail extends LitElement {
   }
 
   /**
-   * «Få igjen — N stk» only for the variant actually chosen: before a size is
-   * picked the count belonged to the first variant, which said «Få igjen» of
-   * a product with plenty of other sizes.
+   * «Kun 2 igjen i M» only for the variant actually chosen: before a size is
+   * picked the count belonged to the first variant, which spoke of a product
+   * with plenty of other sizes.
    */
   private stockLabel(): { text: string; cls: 'in-stock' | 'low-stock' | 'out-of-stock' } {
     const qty = this.availableQuantity
     if (qty <= 0) return { text: 'Utsolgt', cls: 'out-of-stock' }
-    if (qty <= 3 && !this.missingOption()) return { text: `Få igjen — ${qty} stk`, cls: 'low-stock' }
+    const low = this.lowStock()
+    if (low) return { text: low.value ? `Kun ${low.units} igjen i ${low.value}` : `Kun ${low.units} igjen`, cls: 'low-stock' }
     return { text: 'På lager', cls: 'in-stock' }
+  }
+
+  /**
+   * 1–3 units left of the chosen variant, and the value the shopper chose
+   * (the size's, else the first option with a choice; '' with none). Only a
+   * count the feed reports for that variant: a variant without one says
+   * nothing (the product's stock is every size's), nor does a boolean
+   * «available». A product without variants: its own stock.
+   */
+  private lowStock(): { units: number; value: string } | null {
+    const p = this.product
+    if (!p || this.missingOption()) return null
+    const variants = Array.isArray(p.variants) ? p.variants : []
+    let units: number | null
+    if (variants.length === 0) units = typeof p.quantity === 'number' ? p.quantity : null
+    else {
+      const v = this.selectedVariant()
+      units = v ? this.getVariantQty(v) : null
+      if (units === null && variants.length === 1 && typeof p.quantity === 'number') units = p.quantity
+    }
+    if (units === null || !(units >= 1 && units <= 3)) return null
+    const choices = this.choosableOptions().filter((o) => normalizeValues(o.values).length > 1)
+    const option = choices.find((o) => isSizeOption(o)) ?? choices[0]
+    return { units: Math.floor(units), value: option ? String(this.selectedOptions[option.name] ?? '').trim() : '' }
   }
 
   /** «Velg størrelse» for a size, «Velg farge» for a colour… */
   private promptFor(option: ProductOption): string {
-    const name = String(option.name ?? '').trim()
-    if (!name || /^(st(ø|o)rrelse|str\.?|size)$/i.test(name)) return 'Velg størrelse'
-    return `Velg ${name.toLowerCase()}`
+    if (!String(option.name ?? '').trim() || isSizeOption(option)) return 'Velg størrelse'
+    return `Velg ${String(option.name).trim().toLowerCase()}`
   }
 
   /**
@@ -3745,20 +3786,26 @@ export class VioProductDetail extends LitElement {
 
   private renderOptionPickers(options: ProductOption[]) {
     if (options.length === 0) return ''
+    const sizeGuide = httpsUrl(this.sizeGuideUrl)
     return html`${options.map((opt) => {
       const values = normalizeValues(opt.values)
       if (values.length === 0) return ''
       const chosen = String(this.selectedOptions[opt.name] ?? '').trim()
       const asked = this.selectionPrompt === opt.name && !chosen
+      const prompt = asked
+        ? html`<span class="option-prompt" part="option-prompt" role="alert">${this.promptFor(opt)}</span>`
+        : ''
+      // The brand's size guide, on the size's line (with the prompt, when it asks).
+      const guide = sizeGuide && isSizeOption(opt)
+        ? html`<a class="size-guide" part="size-guide" href=${sizeGuide} target="_blank" rel="noopener noreferrer" data-vio-cta="size_guide">Størrelsesguide</a>`
+        : null
       return html`
         <div class="option-group ${asked ? 'needs-choice' : ''}" part="option-group">
           <div class="option-label" part="option-label">
             <span
               >${opt.name}${chosen ? html`: <span class="option-chosen" part="option-chosen">${chosen}</span>` : ''}</span
             >
-            ${asked
-              ? html`<span class="option-prompt" part="option-prompt" role="alert">${this.promptFor(opt)}</span>`
-              : ''}
+            ${guide ? html`<span class="option-label-end">${prompt}${guide}</span>` : prompt}
           </div>
           <div class="option-values" part="options">
             ${values.map((val) => {
@@ -3798,6 +3845,22 @@ export class VioProductDetail extends LitElement {
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .trim()
+  }
+}
+
+/** The size option, by its name: «Størrelse», «Str.», «Size». */
+function isSizeOption(option: ProductOption): boolean {
+  return /^(st(ø|o)rrelse|str\.?|size)$/i.test(String(option.name ?? '').trim())
+}
+
+/** An absolute https URL for a link the shopper opens, or ''. */
+function httpsUrl(value: unknown): string {
+  const v = typeof value === 'string' ? value.trim() : ''
+  if (!v) return ''
+  try {
+    return new URL(v).protocol === 'https:' ? v : ''
+  } catch {
+    return ''
   }
 }
 

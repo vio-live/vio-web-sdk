@@ -16,6 +16,21 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
+  earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its
+  place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
+  from under the reader — they touched the reel, it covers the screen, or its video has played 3 s — in which
+  case it waits for the next open, as before. Nothing is asked twice: the answer that brings the news is the one
+  shown.
+- **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
+  deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
+  network still shows the stored one.
+
+### Fixed
+- The reel's impression, when it had not been sent yet, reported the experience the reel first loaded with after
+  another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
+
 ### Added
 - **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
   in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the

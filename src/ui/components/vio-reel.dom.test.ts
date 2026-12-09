@@ -39,7 +39,11 @@ class FakeIntersectionObserver {
   observe(el: Element): void {
     this.observed.push(el)
   }
-  disconnect(): void {}
+  /** Recorded only: the tests that fire every observer by hand still reach this one. */
+  disconnected = false
+  disconnect(): void {
+    this.disconnected = true
+  }
   /** What it observes is on screen (ratio) — or not. */
   show(ratio = 1): void {
     for (const target of this.observed) this.cb([{ target, isIntersecting: ratio > 0, intersectionRatio: ratio }])
@@ -636,24 +640,118 @@ describe('vio-reel — what it refuses and what it keeps', () => {
     }
   })
 
-  it('keeps the last good revision: shows the cached one at once, asks with If-None-Match, stores a newer one for the next mount', async () => {
+  /** A reader who was here before (revision 3 stored), and an API that answers only when the test says so. */
+  async function returning() {
+    fetchMock.mockImplementation(answer(experience(), { etag: 'W/"exp-7-r3"' }))
     await mountReel()
-    const key = experienceCacheKey(apiKey, 7)
-    expect(readCachedExperience(key)?.etag).toBe('W/"exp-7-r3"')
     unmountAll()
-
-    // The API publishes revision 4 with another title.
-    fetchMock.mockImplementation(answer(experience({ revision: 4, title: 'Versjon fire' }), { etag: 'W/"exp-7-r4"' }))
+    let arrive: (body: unknown, init?: { status?: number; etag?: string }) => void = () => {}
+    fetchMock.mockImplementation((url: unknown) =>
+      String(url).includes('/v2/experiences/')
+        ? new Promise((resolve) => {
+            arrive = (body, init = {}) => resolve(answer(body, init)(url))
+          })
+        : Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    )
     const el = await mountReel()
+    const settled = async () => {
+      for (let i = 0; i < 6; i++) await settle(el)
+    }
+    return { el, settled, publish: (over: Record<string, unknown> = {}) => arrive(experience({ revision: 4, title: 'Versjon fire', ...over }), { etag: 'W/"exp-7-r4"' }), answer: (body: unknown, init?: { status?: number; etag?: string }) => arrive(body, init) }
+  }
+  const key7 = () => experienceCacheKey(apiKey, 7)
+
+  it('a reader who was here before sees the revision they have at once, and the one published since takes its place — asked for once', async () => {
+    await mountReel()
+    expect(readCachedExperience(key7())?.etag).toBe('W/"exp-7-r3"')
+    unmountAll()
+    const { el, settled, publish } = await returning()
     const [, init] = apiCalls().at(-1)!
     expect((init as RequestInit).headers).toMatchObject({ 'If-None-Match': 'W/"exp-7-r3"' })
-    // Still revision 3 on screen; 4 is stored for the next open.
+    // The API has not answered: what they had is on screen already.
     expect(titled(el)).toBe('Slik styler du Careless')
-    expect(readCachedExperience(key)?.experience.revision).toBe(4)
+    const asked = apiCalls().length
+    publish()
+    await settled()
+    expect(titled(el)).toBe('Versjon fire')
+    expect(readCachedExperience(key7())?.experience.revision).toBe(4)
+    expect(apiCalls()).toHaveLength(asked) // the answer itself is shown: nothing is asked again
+    expect(cards(el)).toHaveLength(2)
+  })
+
+  it('a revision published since is not put under a reader who touched the reel: it waits for the next open', async () => {
+    const { el, settled, publish } = await returning()
+    ;(root(el).querySelector('.ctrl.sound') as HTMLButtonElement).click()
+    publish()
+    await settled()
+    expect(titled(el)).toBe('Slik styler du Careless')
+    expect(readCachedExperience(key7())?.experience.revision).toBe(4)
+    unmountAll()
+    fetchMock.mockImplementation(answer(null, { status: 304, etag: 'W/"exp-7-r4"' }))
+    expect(titled(await mountReel())).toBe('Versjon fire')
+  })
+
+  it('nor once the video has played three seconds, nor while the reel covers the screen', async () => {
+    const watching = await returning()
+    const video = root(watching.el).querySelector('video')!
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => 3.2, set: () => {} })
+    video.dispatchEvent(new Event('timeupdate'))
+    watching.publish()
+    await watching.settled()
+    expect(titled(watching.el)).toBe('Slik styler du Careless')
+    expect(readCachedExperience(key7())?.experience.revision).toBe(4)
+    unmountAll()
+    localStorage.clear()
+
+    const covering = await returning()
+    ;(covering.el as unknown as { expanded: boolean }).expanded = true
+    await covering.settled()
+    covering.publish()
+    await covering.settled()
+    expect(titled(covering.el)).toBe('Slik styler du Careless')
+    expect(readCachedExperience(key7())?.experience.revision).toBe(4)
+  })
+
+  it('the impression after a newer revision took over is of the revision on screen', async () => {
+    const { el, settled, publish } = await returning()
+    publish()
+    await settled()
+    vi.useFakeTimers()
+    // The observers still watching: the one of the revision that left was disconnected.
+    for (const io of FakeIntersectionObserver.instances.filter((o) => !o.disconnected)) io.cb([{ target: el, isIntersecting: true, intersectionRatio: 1 }])
+    vi.advanceTimersByTime(1_000)
+    vi.useRealTimers()
+    const imp = events.filter((e) => e.name === 'component_impression')
+    expect(imp).toHaveLength(1)
+    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 4 })
+  })
+
+  it('an experience the service no longer has is forgotten: taken down at once, and not shown on the next visit', async () => {
+    const { el, settled, answer: reply } = await returning()
+    expect(root(el).querySelector('.surface')).not.toBeNull()
+    reply({ message: 'Experience not found' }, { status: 404 })
+    await settled()
+    expect(root(el).querySelector('.surface')).toBeNull()
+    expect(readCachedExperience(key7())).toBeNull()
+    unmountAll()
+    fetchMock.mockImplementation(answer({ message: 'Experience not found' }, { status: 404 }))
+    expect(root(await mountReel()).querySelector('.surface')).toBeNull()
+  })
+
+  it('…but not from under a reader who touched it; and a failing service is not «gone»', async () => {
+    const touched = await returning()
+    ;(root(touched.el).querySelector('.ctrl.sound') as HTMLButtonElement).click()
+    touched.answer({ message: 'Experience not found' }, { status: 404 })
+    await touched.settled()
+    expect(root(touched.el).querySelector('.surface')).not.toBeNull()
+    expect(readCachedExperience(key7())).toBeNull() // the next visit does not show it
     unmountAll()
 
-    const again = await mountReel()
-    expect(titled(again)).toBe('Versjon fire')
+    const failing500 = await returning()
+    failing500.answer({ message: 'boom' }, { status: 500 })
+    await failing500.settled()
+    expect(root(failing500.el).querySelector('.surface')).not.toBeNull()
+    expect(readCachedExperience(key7())?.experience.revision).toBe(3)
   })
 
   it('a 304 keeps the cached revision; a network failure with a cached copy still renders', async () => {

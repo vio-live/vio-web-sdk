@@ -9,8 +9,12 @@
  * the element does the DOM.
  *
  * Rules the element relies on (ADR-0042 points 6–8):
- *   - a revision is never swapped mid-interaction: the one the element
- *     mounted with stays until the next mount; a newer one is stored for it;
+ *   - a revision is never swapped mid-interaction: a newer one takes the
+ *     place of the stored one only while the reader has not touched the reel
+ *     and its video has barely started; otherwise it is stored for the next
+ *     mount;
+ *   - an experience the service says is gone (404) is forgotten: it is not
+ *     the network failing;
  *   - the last good revision is kept per experience and used when the
  *     network fails;
  *   - an experience of another campaign than the page's is NOT shown — never
@@ -279,6 +283,11 @@ export function readCachedExperience(key: string, now: number = Date.now()): Cac
 
 export function writeCachedExperience(key: string, value: CachedExperience): void {
   safeStorageSet(key, JSON.stringify(value))
+}
+
+/** Forget the stored revision: the experience is gone (deleted, or no longer this surface's). */
+export function removeCachedExperience(key: string): void {
+  safeStorageRemove(key)
 }
 
 /** The products of an experience, each with the sponsor that sells it (one sponsor per experience today). */

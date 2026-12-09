@@ -93,6 +93,7 @@ import {
   type Experience,
   type ExperienceProduct,
   type ExperienceVideo,
+  removeCachedExperience,
 } from '../../core/experience.js'
 import { displayPrice, formatPrice, getGlobalCountryCode, primaryImageUrl, type Product } from '../../core/types.js'
 import { imageSources, primaryImage } from '../../core/images.js'
@@ -115,6 +116,13 @@ const ACTIVE_RATIO = 0.6
 export const REEL_TEMPLATE_ID = 'reel'
 /** A video asked to play that has shown nothing after this long says so, with a way to try again. */
 export const REEL_LOAD_TIMEOUT_MS = 15_000
+/**
+ * A revision published since the reader's last visit takes the place of the
+ * one they had only while the video on screen has played less than this
+ * (seconds) — and they have not touched the reel. Later, it waits for the
+ * next open.
+ */
+export const REEL_NEWER_UNTIL_S = 3
 /** On the reel's view (the element that is moved to `document.body` while the reel covers the screen). */
 export const REEL_STAGE_ATTR = 'data-vio-reel-stage'
 
@@ -537,6 +545,11 @@ export class VioReel extends LitElement {
     this.renderOptions.renderBefore ??= root.firstChild
     hostRoot.append(hostStyle, stage)
     this.stage = stage
+    // Anything the reader does in the reel: from then on nothing is changed under them (see `offerNewer`).
+    const touch = () => {
+      this.touched = true
+    }
+    for (const type of ['pointerdown', 'keydown', 'click']) root.addEventListener(type, touch, { capture: true, passive: true })
     return root
   }
 
@@ -663,6 +676,14 @@ export class VioReel extends LitElement {
     const token = ++this.loadToken
     this.loadedFor = this.loadKey()
     this.loadedSlot = this.effectiveSlot
+    if (!replacement) {
+      this.touched = false
+      this.newer.clear()
+      this.gone.clear()
+    }
+    // The impression not sent yet is of what is on screen when it is sent, not of what this load replaces.
+    this.unobserveImpression?.()
+    this.unobserveImpression = null
     this.teardownPlayback()
     this.tracker = null
     this.doc = null
@@ -706,7 +727,7 @@ export class VioReel extends LitElement {
       }
       // The page's own experience is asked for at once; what the slot holds is
       // known with the bootstrap. If the slot holds another one, that one wins.
-      const ownFetch = own ? this.fetchExperience(own) : null
+      const ownFetch = own ? this.fetchExperience(own, token) : null
       const slotKnown = !!Vio.bootstrapCache
       const placedSoon = this.slotExperienceId()
       if (ownFetch && !slotKnown) {
@@ -717,9 +738,9 @@ export class VioReel extends LitElement {
         void placedSoon.then(async (placed) => {
           if (token !== this.loadToken || !placed || placed === own) return
           this.warmPlayer(placed)
-          const doc = await this.fetchExperience(placed)
+          const doc = await this.fetchExperience(placed, token)
           if (token !== this.loadToken || !doc) return
-          void this.load(doc)
+          if (!this.gone.has(doc.id)) void this.load(this.newer.get(doc.id) ?? doc)
         })
       }
       const placed = ownFetch && !slotKnown ? 0 : await placedSoon
@@ -727,7 +748,7 @@ export class VioReel extends LitElement {
       if (placed && placed !== own) {
         this.status = 'loading'
         this.warmPlayer(placed)
-        experience = await this.fetchExperience(placed)
+        experience = await this.fetchExperience(placed, token)
         if (token !== this.loadToken) return
         // The placed one did not load: the page's own, if it has one, rather than nothing.
         if (!experience && ownFetch) experience = await ownFetch
@@ -742,6 +763,13 @@ export class VioReel extends LitElement {
         this.rest('error')
         return
       }
+      // What the service said meanwhile about the one this reader had from an earlier visit:
+      // it is gone, or another revision is published — that one.
+      if (this.gone.has(experience.id)) {
+        this.rest('error')
+        return
+      }
+      experience = this.newer.get(experience.id) ?? experience
     }
 
     // The page's campaign decides: an experience of another one is not shown.
@@ -886,7 +914,21 @@ export class VioReel extends LitElement {
    * newer one is only STORED (applied on the next mount). Without a cached
    * copy the network answer is shown. Network down: the cached copy, if any.
    */
-  private async fetchExperience(id: number): Promise<Experience | null> {
+  /** The reader has done something in the reel since it loaded. */
+  private touched = false
+  /** Revisions published since the reader's last visit, by experience, as they arrive during this load. */
+  private newer = new Map<number, Experience>()
+  /** Experiences the service said are gone during this load. */
+  private gone = new Set<number>()
+
+  /**
+   * The published revision of an experience. A reader who has one from an
+   * earlier visit gets that one at once, and the service is asked meanwhile:
+   * what it answers is stored and, when it is another revision, offered to
+   * what is on screen (`offerNewer`). An experience the service no longer has
+   * (404) is forgotten and taken down under the same rule.
+   */
+  private async fetchExperience(id: number, token: number): Promise<Experience | null> {
     const key = experienceCacheKey(Vio.config.apiKey, id)
     const cached = readCachedExperience(key)
     const refresh = async (): Promise<Experience | null> => {
@@ -897,8 +939,18 @@ export class VioReel extends LitElement {
       return fresh
     }
     if (cached) {
-      // Show the known revision now; learn about a new one in the background.
-      void refresh().catch(() => undefined)
+      // Show the known revision now; learn about a new one meanwhile.
+      void refresh().then(
+        (fresh) => {
+          if (fresh && fresh.revision !== cached.experience.revision) this.offerNewer(fresh, token)
+        },
+        (err) => {
+          // Gone is not the network failing: the next visit must not show it either.
+          if ((err as { status?: unknown } | null)?.status !== 404) return
+          removeCachedExperience(key)
+          this.offerGone(id, token)
+        },
+      )
       return cached.experience
     }
     try {
@@ -907,6 +959,42 @@ export class VioReel extends LitElement {
       this.warn(`experience ${id} could not be loaded —`, err)
       return null
     }
+  }
+
+  /** Nothing would be taken from under the reader: they have not touched the reel, it does not cover the screen, and its video has barely started. */
+  private get untouched(): boolean {
+    return !this.touched && !this.expanded && this.time < REEL_NEWER_UNTIL_S
+  }
+
+  /**
+   * A revision published since this reader's last visit arrived. Before the
+   * one they had is on screen, it simply is the one shown. With that one on
+   * screen it takes its place only while `untouched`; otherwise it waits,
+   * stored, for the next open (ADR-0042 point 8: never mid-interaction).
+   */
+  private offerNewer(fresh: Experience, token: number): void {
+    if (token !== this.loadToken) return
+    this.newer.set(fresh.id, fresh)
+    const doc = this.doc
+    // Still loading: `load()` picks it up from `newer`.
+    if (!doc || this.status !== 'ready') return
+    if (doc.id !== fresh.id || doc.revision === fresh.revision || !this.untouched) return
+    void this.load(fresh)
+  }
+
+  /** The experience on screen, shown from an earlier visit, no longer exists: taken down under the same rule. */
+  private offerGone(id: number, token: number): void {
+    if (token !== this.loadToken) return
+    this.gone.add(id)
+    const doc = this.doc
+    // Still loading: `load()` reads `gone`.
+    if (!doc || this.status !== 'ready' || doc.id !== id || !this.untouched) return
+    this.loadToken++
+    this.teardownPlayback()
+    this.tracker = null
+    this.doc = null
+    this.rest('error')
+    this.warn(`experience ${id} is no longer published — not shown`)
   }
 
   private async fetchProducts(experience: Experience): Promise<Map<number, Product>> {

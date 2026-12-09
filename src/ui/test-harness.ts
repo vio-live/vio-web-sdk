@@ -13,6 +13,8 @@
 
 import { registerVioElements } from './elements.js'
 import { VioProductDetail, VioCart, VioCheckout } from './heavy-elements.js'
+import { defineVioReel } from './lazy-reel.js'
+import { VioReel } from './components/vio-reel.js'
 
 /**
  * The `<vio-*>` tags are registered explicitly by `registerVioElements()`, not
@@ -21,8 +23,9 @@ import { VioProductDetail, VioCart, VioCheckout } from './heavy-elements.js'
  * HTMLUnknownElement with no shadow root. Idempotent, so calling it from every
  * test file is fine.
  */
-// All of them at once: a test mounts the cart or the checkout straight away.
+// All of them at once: a test mounts the cart, the checkout or a reel straight away.
 registerVioElements({ VioProductDetail, VioCart, VioCheckout })
+defineVioReel(VioReel)
 
 /** Wait for Lit to flush its update queue, and anything it awaited. */
 export async function settle(el?: unknown): Promise<void> {

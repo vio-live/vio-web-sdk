@@ -9,6 +9,8 @@
   "sideEffects": [
     "./dist/ui/index.js",
     "./dist/react/index.js",
+    "./dist/reel/index.js",
+    "./dist/react/reel.js",
     "./dist/studio/index.js"
   ],
   "exports": {
@@ -27,6 +29,14 @@
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"
+    },
+    "./reel": {
+      "types": "./dist/reel/index.d.ts",
+      "import": "./dist/reel/index.js"
+    },
+    "./react/reel": {
+      "types": "./dist/react/reel.d.ts",
+      "import": "./dist/react/reel.js"
     },
     "./preload": {
       "types": "./dist/preload/index.d.ts",
@@ -53,7 +63,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "check:dist": "node scripts/check-dist.mjs",
+    "prepublishOnly": "npm run build && npm run check:dist"
   },
   "dependencies": {
     "graphql-request": "^7.1.0",

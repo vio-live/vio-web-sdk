@@ -615,6 +615,28 @@ describe('vio-reel — the purchase comes with it', () => {
     const el = await mountReel({ noShell: true })
     expect(root(el).querySelector('.ctrl.cart')).toBeNull()
   })
+
+  it('an editor\'s preview can be bought from too: the product page, the cart and the cart button, and still nothing reported', async () => {
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => 1)
+    const el = await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }), preview: true, vioSlot: 'vio-dashboard-preview' })
+    expect(shell()).toEqual([])
+    const heard: Array<Record<string, unknown>> = []
+    document.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail), { once: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual(['vio-product-detail', 'vio-cart', 'vio-checkout'])
+    expect(heard).toHaveLength(1)
+    expect(root(el).querySelector('.item[data-index="0"] .ctrl.cart')).not.toBeNull()
+    expect((el as any).effectiveSlot).toBe('')
+    expect(events.filter((e) => /^video_|view_item_list|impression|sdk_error/.test(e.name))).toEqual([])
+  })
+
+  it('a preview with no-shell opens nothing (the studio\'s own dialog)', async () => {
+    vi.spyOn(Vio.cart, 'itemCount', 'get').mockImplementation(() => 1)
+    const el = await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }), preview: true, noShell: true })
+    cards(el)[0]!.click()
+    expect(shell()).toEqual([])
+    expect(root(el).querySelector('.ctrl.cart')).toBeNull()
+  })
 })
 
 describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {

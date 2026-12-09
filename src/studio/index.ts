@@ -35,6 +35,7 @@ export type {
   StudioDeletedDetail,
   StudioErrorDetail,
   StudioCloseDetail,
+  StudioPreviewDetail,
 } from './components/vio-reel-editor.js'
 
 // Client

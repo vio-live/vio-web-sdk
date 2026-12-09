@@ -94,12 +94,16 @@ import {
   type ExperienceProduct,
   type ExperienceVideo,
 } from '../../core/experience.js'
-import { displayPrice, formatPrice, primaryImageUrl, type Product } from '../../core/types.js'
+import { displayPrice, formatPrice, getGlobalCountryCode, primaryImageUrl, type Product } from '../../core/types.js'
 import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
 import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, wantsHlsJs, type AttachedSource } from '../hls.js'
-import { holdConnection } from '../../core/connection.js'
+import { holdConnection, whenConnectionFree } from '../../core/connection.js'
+import { campaignFreeShippingAppliesIn } from '../../core/campaign-free-shipping.js'
+import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
+import { productShipsFree } from '../../core/ships-free.js'
+import type { ProductShippingRate } from '../../core/api/commerce.js'
 import { preconnect } from '../../core/preload.js'
 import { ENVIRONMENT_URLS } from '../../core/environments.js'
 import { ensureCommerceShell, openCommerceCart } from '../commerce-shell.js'
@@ -350,7 +354,11 @@ const reelStyles = css`
   .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 600; font-size: 16px; }
   .card .p.reduced { color: var(--_mark); }
   .card .was { font-size: 11px; text-decoration: line-through; color: var(--vio-color-text-secondary, #737373); }
-  .card .sale { align-self: flex-start; margin-top: 4px; padding: 4px 8px; background: var(--_mark); color: #fff; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; }
+  .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+  .card .sale, .card .free { padding: 4px 8px; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; white-space: nowrap; }
+  .card .sale { background: var(--_mark); color: #fff; }
+  /* A free delivery: the soft green of «Gratis frakt» on the product page, at the far end of the row. */
+  .card .free { margin-left: auto; background: var(--vio-discount-bg, #edf4ea); color: var(--vio-discount-color, #29462c); }
   .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; }
   .card .now i { width: 6px; height: 6px; border-radius: 50%; background: var(--_mark); }
   /* The products are on their way: the card keeps its place. */
@@ -404,6 +412,12 @@ export class VioReel extends LitElement {
   /** Over the product cards (default Norwegian). */
   @property({ type: String, attribute: 'products-label' }) productsLabel = 'Direkte kjøp'
   /**
+   * On the card of a product that has a free delivery for the page's country
+   * (default Norwegian). Empty: no card says it, and the reel does not ask
+   * for the products' shipping rates.
+   */
+  @property({ type: String, attribute: 'free-shipping-label' }) freeShippingLabel = 'Fri frakt'
+  /**
    * The reel covers the screen, its videos a feed the finger moves through.
    * The reader's expand button sets it; a page can set it too (a reel that
    * opens that way) and hears `vio:reel-expanded` when it changes.
@@ -432,6 +446,8 @@ export class VioReel extends LitElement {
   @state() private products = new Map<number, Product>()
   /** The products' answer is in (whatever it brought); until then the cards are placeholders. */
   @state() private productsReady = false
+  /** The products delivered for free here: their cards say so (`free-shipping-label`). */
+  @state() private shipsFree: ReadonlySet<number> = new Set()
   @state() private status: Status = 'idle'
   @state() private active = 0
   @state() private muted = true
@@ -625,6 +641,7 @@ export class VioReel extends LitElement {
     // Also when another experience takes the place of one that was ready (the status does not change then).
     if ((changed.has('status') || changed.has('doc')) && this.status === 'ready') queueMicrotask(() => this.setupPlayback())
     if (changed.has('expanded') || changed.has('status')) this.syncStage()
+    if (changed.has('freeShippingLabel')) this.askShipping()
   }
 
   /** What the last `load()` was for: the object itself, or the id. */
@@ -651,6 +668,7 @@ export class VioReel extends LitElement {
     this.doc = null
     this.products = new Map()
     this.productsReady = false
+    this.shipsFree = new Set()
     this.active = 0
     this.time = 0
     this.duration = 0
@@ -756,6 +774,7 @@ export class VioReel extends LitElement {
     if (token !== this.loadToken) return
     this.products = products
     this.productsReady = true
+    this.askShipping()
     this.observeForAnalytics()
     // The list of the video on screen waited for its products' names and prices.
     if (this.visible && this.activatedOnce) this.trackVideoList(this.active)
@@ -917,6 +936,55 @@ export class VioReel extends LitElement {
     return out
   }
 
+  /** The reel has been within a screen of the reader: what only its cards need is worth asking for. */
+  private nearSeen = false
+  /** The load whose cards already asked for their shipping rates. */
+  private shippingAskedFor = 0
+
+  /**
+   * «Fri frakt» on the cards: which products of the experience have a free
+   * delivery for the page's country (core/ships-free.ts). Asked once per
+   * experience, only for a reel the reader is near, and after whatever needs
+   * the connection first — this reel's first frame. One request for all the
+   * products, and none when the surface's snapshot has their rates.
+   */
+  private askShipping(): void {
+    const doc = this.doc
+    if (!doc || !this.productsReady || !this.nearSeen || !this.products.size) return
+    if (!this.freeShippingLabel.trim() || this.shippingAskedFor === this.loadToken) return
+    const token = (this.shippingAskedFor = this.loadToken)
+    const products = this.products
+    try {
+      whenConnectionFree(() => void this.readShipping(doc, products, token))
+    } catch {
+      /* a badge, never an error */
+    }
+  }
+
+  private async readShipping(experience: Experience, products: Map<number, Product>, token: number): Promise<void> {
+    if (token !== this.loadToken) return
+    try {
+      const ctx = { campaignId: experience.campaignId }
+      // A brand whose checkout picks the delivery: its rate in Vio is a placeholder.
+      if (shippingPickedAtCheckout(Vio.sponsorCommerce(experience.sponsorId, ctx)?.commerce)) return
+      const catalogue = Vio.commerceFor(experience.sponsorId, ctx).channel.product as {
+        getShippingRatesByIds?: (ids: number[], o?: { currency?: string }) => Promise<Map<number, ProductShippingRate[] | null>>
+      }
+      if (typeof catalogue.getShippingRatesByIds !== 'function') return
+      const rates = await catalogue.getShippingRatesByIds([...products.keys()], { currency: this.currency })
+      if (token !== this.loadToken) return
+      const campaign = Vio.campaignFreeShipping(experience.sponsorId, ctx)
+      const here = campaign && campaignFreeShippingAppliesIn(campaign, getGlobalCountryCode()) ? campaign : null
+      const free = new Set<number>()
+      for (const [id, p] of products) {
+        if (productShipsFree(rates.get(id), { currency: p.price?.currency_code ?? this.currency, campaign: here })) free.add(id)
+      }
+      this.shipsFree = free
+    } catch {
+      /* the cards stay as they are */
+    }
+  }
+
   private applyTheme(experience: Experience): void {
     for (const [k, v] of safeThemeEntries(experience.theme)) this.style.setProperty(k, v)
   }
@@ -1006,8 +1074,11 @@ export class VioReel extends LitElement {
           (entries) => {
             for (const e of entries) {
               this.observerSpoke = true
-              if (e.isIntersecting) void this.ensureAttached(this.active)?.catch(() => undefined)
-              else this.freeConnection()
+              if (e.isIntersecting) {
+                this.nearSeen = true
+                this.askShipping()
+                void this.ensureAttached(this.active)?.catch(() => undefined)
+              } else this.freeConnection()
             }
           },
           { rootMargin: '100% 0px 100% 0px', threshold: 0 },
@@ -1038,6 +1109,7 @@ export class VioReel extends LitElement {
     this.framesShown.clear()
     this.playbackFor = null
     this.activatedOnce = false
+    this.nearSeen = false
     if (this.fallbackTimer) clearTimeout(this.fallbackTimer)
     this.fallbackTimer = null
     this.clearLoadTimer()
@@ -1064,6 +1136,8 @@ export class VioReel extends LitElement {
     const doc = this.doc
     if (!doc || !doc.videos[index]) return
     this.activatedOnce = true
+    this.nearSeen = true
+    this.askShipping()
     const changed = this.active !== index
     if (changed) {
       const previous = this.videoRef(this.active)
@@ -1900,6 +1974,8 @@ export class VioReel extends LitElement {
     const amount = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
     const before = Number(p?.price?.compare_at_incl_taxes ?? p?.price?.compare_at)
     const reduced = !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
+    const label = this.freeShippingLabel.trim()
+    const free = !!p && !!label && this.shipsFree.has(ref.productId)
     return html`
       <button
         class="card ${current ? 'current' : ''} ${!p && !this.productsReady ? 'loading' : ''}"
@@ -1919,7 +1995,12 @@ export class VioReel extends LitElement {
                 ${reduced ? html`<span class="was">${formatPrice(before, p.price.currency_code)}</span>` : nothing}
               </span>`
             : nothing}
-          ${reduced ? html`<span class="sale">Salg</span>` : nothing}
+          ${reduced || free
+            ? html`<span class="tags">
+                ${reduced ? html`<span class="sale">Salg</span>` : nothing}
+                ${free ? html`<span class="free">${label}</span>` : nothing}
+              </span>`
+            : nothing}
           ${current ? html`<span class="now"><i aria-hidden="true"></i>${this.cueLabel}</span>` : nothing}
         </span>
       </button>

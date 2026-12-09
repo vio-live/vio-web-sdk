@@ -19,7 +19,10 @@
  *   - the expand button makes the reel cover the screen (`expanded`). There
  *     the videos are a feed: the next one follows the finger and takes over
  *     on release (ui/reel-swipe.ts); only the video on screen and its
- *     neighbours exist, and only the next one is downloaded ahead;
+ *     neighbours exist, and only the next one is downloaded ahead. Vio can
+ *     turn this off for an experience (`player.fullscreen`, ADR-0054): then
+ *     there is no button and the reel stays in the article, whatever the page
+ *     sets — a configuration is tried from Vio, not by changing the page;
  *   - over the video, the brand and the title; under it, the product cards —
  *     the whole card opens the product, the image is shown whole, part of the
  *     next card is in view. The product the current second names carries
@@ -428,7 +431,8 @@ export class VioReel extends LitElement {
   /**
    * The reel covers the screen, its videos a feed the finger moves through.
    * The reader's expand button sets it; a page can set it too (a reel that
-   * opens that way) and hears `vio:reel-expanded` when it changes.
+   * opens that way) and hears `vio:reel-expanded` when it changes. It stays
+   * false for an experience Vio published with full screen off.
    */
   @property({ type: Boolean, reflect: true }) expanded = false
   /** Slot this reel sits in (ADR-0027); without it, `reel-N`. See `<vio-product-carousel>`. */
@@ -641,6 +645,16 @@ export class VioReel extends LitElement {
     this.unobserveImpression?.()
     this.unobserveImpression = null
     this.slotRegistration.clear()
+  }
+
+  /** Vio decides whether this experience opens over the screen (ADR-0054), not the page. Not known yet = as always. */
+  private get fullscreenAllowed(): boolean {
+    return this.doc?.player.fullscreen !== false
+  }
+
+  override willUpdate(): void {
+    // Full screen is off for this experience: the reel stays in the article, whoever asked for it.
+    if (this.expanded && !this.fullscreenAllowed) this.expanded = false
   }
 
   override updated(changed: Map<string, unknown>): void {
@@ -1780,7 +1794,8 @@ export class VioReel extends LitElement {
       this.unobserveImpression = Vio.analytics.observeImpression(this, { ...this.attribution(doc), ...this.experienceContext(doc) }, {
         key: `reel:${this.effectiveSlot || doc.id}`,
         commerce: () => this.commerceOf(doc.videos),
-        props: { experience_id: doc.id, revision: doc.revision, videos: doc.videos.length },
+        // `fullscreen`: the configuration the reader got, next to the revision that carries it (ADR-0054).
+        props: { experience_id: doc.id, revision: doc.revision, videos: doc.videos.length, fullscreen: doc.player.fullscreen },
       })
     } catch {
       /* analytics never breaks rendering */
@@ -1933,9 +1948,11 @@ export class VioReel extends LitElement {
                     ${ICON.bag}
                     ${this.cartCount > 0 ? html`<span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>` : nothing}
                   </button>`}
-              <button class="ctrl expand" type="button" @click=${() => (this.expanded = !this.expanded)} aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}>
-                ${this.expanded ? ICON.close : ICON.expand}
-              </button>
+              ${this.fullscreenAllowed
+                ? html`<button class="ctrl expand" type="button" @click=${() => (this.expanded = !this.expanded)} aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}>
+                    ${this.expanded ? ICON.close : ICON.expand}
+                  </button>`
+                : nothing}
             </div>
           </div>
           ${many

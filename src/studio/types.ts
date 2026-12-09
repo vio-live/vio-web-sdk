@@ -40,12 +40,26 @@ export interface StudioVideo {
   cues: StudioCue[]
 }
 
+/**
+ * How the player behaves for readers. Decided here, in Vio, and published with
+ * the experience: the publisher's page is not changed to try another
+ * configuration, and each revision keeps the one it went out with (ADR-0054).
+ */
+export interface StudioPlayer {
+  /** Readers can open the reel over the whole screen (the expand button). */
+  fullscreen: boolean
+}
+
 export interface StudioDraft {
   schemaVersion: number
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
+  player: StudioPlayer
   videos: StudioVideo[]
 }
+
+/** A draft as a host hands it to a save or a create: without `player`, full screen stays on. */
+export type StudioDraftInput = Omit<StudioDraft, 'player'> & { player?: StudioPlayer }
 
 export type StudioMediaStatus = 'pending' | 'ready' | 'error'
 
@@ -80,6 +94,8 @@ export interface StudioRevision {
   publishedAt: string | null
   /** How many videos the revision has. */
   videos: number | null
+  /** The configuration the revision went out with; null when the service did not say. */
+  player: StudioPlayer | null
   /** The published document; only `GET /:id/revisions` brings it. */
   document: unknown
 }
@@ -139,7 +155,7 @@ export interface StudioDraftPatch {
   sponsorId?: number
   /** null lets go of the slot. */
   slotId?: number | null
-  draft?: StudioDraft
+  draft?: StudioDraftInput
 }
 
 export interface StudioCreateInput {
@@ -147,5 +163,5 @@ export interface StudioCreateInput {
   title: string
   sponsorId?: number
   slotId?: number | null
-  draft?: StudioDraft
+  draft?: StudioDraftInput
 }

@@ -86,6 +86,16 @@ export interface ExperienceVideo {
   cues: ExperienceCue[]
 }
 
+/**
+ * How the player behaves. Decided in Vio, per experience and published with
+ * it (ADR-0054) — not on the page: a publisher's code is not touched to try
+ * another configuration, and each revision carries the one it was read with.
+ */
+export interface ExperiencePlayer {
+  /** The reader can open the reel over the whole screen (the expand button). */
+  fullscreen: boolean
+}
+
 /** `GET /v2/experiences/:id` — the published revision (or a preview, `revision: null`). */
 export interface Experience {
   schemaVersion: number
@@ -99,6 +109,8 @@ export interface Experience {
   binding: { slot: string | null }
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
+  /** A document from before `player` existed reads as it behaved then: full screen on. */
+  player: ExperiencePlayer
   videos: ExperienceVideo[]
   /** Only on a preview of the draft (editors). */
   preview?: boolean
@@ -186,6 +198,8 @@ export function parseExperience(raw: unknown): Experience | null {
     title: text(raw.title) ?? '',
     binding: { slot: isRecord(raw.binding) ? text(raw.binding.slot) : null },
     theme,
+    // Only an explicit `false` turns it off: anything else is the reel as it has always been.
+    player: { fullscreen: !(isRecord(raw.player) && raw.player.fullscreen === false) },
     videos,
     ...(raw.preview === true ? { preview: true } : {}),
   }

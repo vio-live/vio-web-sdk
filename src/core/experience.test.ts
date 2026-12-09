@@ -86,6 +86,14 @@ describe('parseExperience', () => {
     expect(parseExperience(null)).toBeNull()
   })
 
+  it('player: full screen is on unless the document turns it off — a document from before `player`, or with anything else there, is the reel as it was', () => {
+    expect(parseExperience(wire())!.player).toEqual({ fullscreen: true })
+    expect(parseExperience({ ...wire(), player: null })!.player).toEqual({ fullscreen: true })
+    expect(parseExperience({ ...wire(), player: {} })!.player).toEqual({ fullscreen: true })
+    expect(parseExperience({ ...wire(), player: { fullscreen: 'false' } })!.player).toEqual({ fullscreen: true })
+    expect(parseExperience({ ...wire(), player: { fullscreen: false, later: 'ignored' } })!.player).toEqual({ fullscreen: false })
+  })
+
   it('a preview has no revision and says so', () => {
     const exp = parseExperience({ ...wire(), revision: null, preview: true })!
     expect(exp.revision).toBeNull()

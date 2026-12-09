@@ -17,6 +17,9 @@ import {
   isThemeValue,
   localErrorPath,
   mediaUsedElsewhere,
+  fromDraft,
+  fromPlayer,
+  fromRevision,
   normalizeDraft,
   priceLabel,
   revisionMediaIds,
@@ -108,6 +111,8 @@ describe('fromExperience', () => {
       draft: {
         schemaVersion: 1,
         theme: { '--vio-color-accent': '#f0f' },
+        // This answer has no `player`: full screen as it has always been.
+        player: { fullscreen: true },
         videos: [
           {
             id: 'influencer',
@@ -134,8 +139,8 @@ describe('fromExperience', () => {
         },
       ],
       revisions: [
-        { number: 2, publishedBy: 'dashboard', publishedAt: '2026-11-05T13:00:00.000Z', videos: 1, document: null },
-        { number: 1, publishedBy: 'management', publishedAt: '2026-11-05T12:07:32.176Z', videos: 1, document: null },
+        { number: 2, publishedBy: 'dashboard', publishedAt: '2026-11-05T13:00:00.000Z', videos: 1, player: null, document: null },
+        { number: 1, publishedBy: 'management', publishedAt: '2026-11-05T12:07:32.176Z', videos: 1, player: null, document: null },
       ],
       createdAt: '2026-11-05T11:00:00.000Z',
       updatedAt: '2026-11-05T12:07:32.176Z',
@@ -156,9 +161,9 @@ describe('fromExperience', () => {
       videoCount: 0,
       mediaCount: 0,
       etag: null,
-      draft: { schemaVersion: 1, theme: {}, videos: [] },
+      draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] },
     })
-    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, videos: [] })
+    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] })
     expect(fromExperience(null)).toBeNull()
     expect(fromExperience('nope')).toBeNull()
   })
@@ -272,6 +277,7 @@ describe('the draft: normalise and check', () => {
     expect(out).toEqual({
       schemaVersion: 1,
       theme: { '--vio-color-accent': '#f0f' },
+      player: { fullscreen: true },
       videos: [
         {
           id: 'look-1',
@@ -290,7 +296,23 @@ describe('the draft: normalise and check', () => {
       ],
     })
     expect(normalizeDraft({ videos: [video({ mediaId: '' as unknown as number })] }).videos[0]!.mediaId).toBeNull()
-    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, videos: [] })
+    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] })
+  })
+
+  it('player: full screen is on unless it is turned off, in what is read and in what is saved; a revision says the one it had (ADR-0054)', () => {
+    // Only an explicit false turns it off.
+    expect(fromPlayer(undefined)).toEqual({ fullscreen: true })
+    expect(fromPlayer({})).toEqual({ fullscreen: true })
+    expect(fromPlayer({ fullscreen: 'no' })).toEqual({ fullscreen: true })
+    expect(fromPlayer({ fullscreen: false })).toEqual({ fullscreen: false })
+    expect(fromDraft({ videos: [], player: { fullscreen: false, other: 1 } }).player).toEqual({ fullscreen: false })
+    // What travels in a save keeps it, and a host's draft without it stays on.
+    expect(normalizeDraft({ videos: [], player: { fullscreen: false } }).player).toEqual({ fullscreen: false })
+    expect(normalizeDraft({ videos: [] }).player).toEqual({ fullscreen: true })
+    // A revision: what the service said it went out with; null when it did not say.
+    expect(fromRevision({ number: 3, player: { fullscreen: false } }).player).toEqual({ fullscreen: false })
+    expect(fromRevision({ number: 3, player: {} }).player).toEqual({ fullscreen: true })
+    expect(fromRevision({ number: 3 }).player).toBeNull()
   })
 
   it('a valid draft has no errors (an empty one too)', () => {

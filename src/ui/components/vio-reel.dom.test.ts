@@ -347,8 +347,21 @@ describe('vio-reel — what it shows', () => {
     const imp = events.filter((e) => e.name === 'component_impression')
     expect(imp).toHaveLength(1)
     expect(imp[0]!.context).toMatchObject({ location_id: 'reel-imp', component_template_id: 'reel', sponsor_id: 1338 })
-    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, videos: 2 })
+    // With the configuration the reader got: full screen on, as nobody turned it off.
+    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, videos: 2, fullscreen: true })
     expect(imp[0]!.commerce.items.map((i: any) => i.product_id)).toEqual(['416052', '416053', '416056'])
+  })
+
+  it('the impression says the reader got the reel without full screen when Vio published it so (ADR-0054)', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: { fullscreen: false } })))
+    const el = await mountReel({ vioSlot: 'reel-imp-off' })
+    vi.useFakeTimers()
+    for (const io of FakeIntersectionObserver.instances) io.cb([{ target: el, isIntersecting: true, intersectionRatio: 1 }])
+    vi.advanceTimersByTime(1_000)
+    vi.useRealTimers()
+    const imp = events.filter((e) => e.name === 'component_impression')
+    expect(imp).toHaveLength(1)
+    expect(imp[0]!.props).toMatchObject({ experience_id: 7, revision: 3, fullscreen: false })
   })
 
   it('renders from the `experience` property without fetching (the editor preview)', async () => {
@@ -396,6 +409,41 @@ describe('vio-reel — covering the screen', () => {
     expect(stage(el).hasAttribute('data-expanded')).toBe(false)
     expect(pageScrollLocks()).toBe(held)
     expect(heard).toEqual([true, false])
+  })
+
+  it('Vio turned full screen off for the experience: no expand button, and the reel stays in the article whatever the page sets (ADR-0054)', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: { fullscreen: false } })))
+    const el = await mountReel({ expanded: true })
+    await onScreen(el)
+    const heard: boolean[] = []
+    el.addEventListener('vio:reel-expanded', (e) => heard.push((e as CustomEvent).detail.expanded))
+    // The page asked for it open: it is not.
+    expect(expand(el)).toBeNull()
+    expect((el as any).expanded).toBe(false)
+    expect(el.hasAttribute('expanded')).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    expect(stage(el).hasAttribute('data-expanded')).toBe(false)
+    // The rest of the reel is there: the video, its cards, the sound button.
+    expect(root(el).querySelector('video')).not.toBeNull()
+    expect(cards(el).length).toBeGreaterThan(0)
+
+    // Asked again later, by the page: still in the article, and nobody is told it opened.
+    ;(el as any).expanded = true
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect((el as any).expanded).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    expect(heard).toEqual([])
+  })
+
+  it('a reel that is open when a revision without full screen takes its place goes back to the article', async () => {
+    const el = await mountReel({ experience: { ...experience(), revision: null, preview: true }, expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(stage(el).parentNode).toBe(document.body)
+    ;(el as any).experience = { ...experience({ player: { fullscreen: false } }), revision: null, preview: true }
+    for (let i = 0; i < 5; i++) await settle(el)
+    expect((el as any).expanded).toBe(false)
+    expect(stage(el).parentNode).toBe(el.shadowRoot)
+    expect(expand(el)).toBeNull()
   })
 
   it('there the videos are a feed: the neighbours are drawn, only the next one is downloaded ahead, and only one plays', async () => {

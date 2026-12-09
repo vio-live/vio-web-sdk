@@ -861,6 +861,16 @@ at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
 
+**Whether a reel opens full screen is decided in Vio, per reel**, not on the
+page: the editor's «Player» section has «Readers can open the reel full
+screen», and the published reel carries it (`player.fullscreen`). Off, the
+reel has no expand button and stays in the article — also when the page sets
+`expanded`. A configuration is tried by changing it in Vio and publishing; no
+page is edited. Each published revision keeps the setting it went out with,
+and every event of the reel says which revision the reader got
+(`experience_revision`; the impression also carries `fullscreen` in its
+`props`), so the results of two configurations are read revision by revision.
+
 **«Fri frakt»** is on the card of a product that has a free delivery for the
 page's country before anything is in the cart: one of its rates costs nothing,
 or the page's campaign makes one of the brand's shipping methods free. It says
@@ -900,7 +910,8 @@ Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
 `products-label` («Direkte kjøp»); `free-shipping-label` («Fri frakt»; empty:
 none); `expanded` (covers the screen; reflected,
-so the page can read and set it); `no-shell`; `preview` (an editor's preview:
+so the page can read and set it; stays false for a reel Vio published with
+full screen off); `no-shell`; `preview` (an editor's preview:
 no slot is declared and nothing is reported; the product page, the cart and
 the checkout open as for a reader, unless `no-shell`). The `experience`
 **property** takes the API's JSON directly (an editor's preview) and skips the
@@ -1025,7 +1036,8 @@ it goes straight to the video provider, with progress — or paste an https
 URL; rename, reorder, remove); per video, the products from the sponsor's
 catalogue (search by name or SKU, up to 12, reorder, an optional replacement
 image with a focal point) and the cues («this product is on screen from second
-N», added at the player's current time, up to 60); a few theme tokens; save
+N», added at the player's current time, up to 60); whether readers can open
+the reel full screen («Player»); a few theme tokens; save
 the draft (the button or Ctrl/⌘ S); preview it in the real `<vio-reel>`;
 publish; restore an earlier revision; delete.
 

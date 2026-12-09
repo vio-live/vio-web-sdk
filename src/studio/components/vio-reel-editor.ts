@@ -77,6 +77,7 @@ import type {
   StudioDraft,
   StudioExperience,
   StudioMedia,
+  StudioPlayer,
   StudioProductRef,
   StudioRevision,
   StudioSlot,
@@ -160,7 +161,7 @@ type PreviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; doc: Record<string, unknown>; campaign: string | undefined }
 
-const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, videos: [] } })
+const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true }, videos: [] } })
 const toForm = (exp: StudioExperience): EditorForm =>
   JSON.parse(JSON.stringify({ title: exp.title, slotId: exp.slotId, draft: exp.draft })) as EditorForm
 const snapshot = (form: EditorForm): string => JSON.stringify({ title: form.title, slotId: form.slotId, draft: form.draft })
@@ -755,6 +756,12 @@ export class VioReelEditor extends LitElement {
     this.touch()
   }
 
+  /** A player setting: part of the draft, so it is saved and published like the rest (ADR-0054). */
+  private setPlayer(change: Partial<StudioPlayer>): void {
+    this.form.draft.player = { ...this.form.draft.player, ...change }
+    this.touch()
+  }
+
   private setTheme(name: string, value: string): void {
     const theme = this.form.draft.theme
     if (value.trim() === '') delete theme[name]
@@ -850,6 +857,7 @@ export class VioReelEditor extends LitElement {
     this.form.slotId = server.slotId
     this.form.draft.schemaVersion = server.draft.schemaVersion
     this.form.draft.theme = server.draft.theme
+    this.form.draft.player = server.draft.player
     const mine = this.form.draft.videos
     const theirs = server.draft.videos
     if (mine.length !== theirs.length) {
@@ -1220,7 +1228,7 @@ export class VioReelEditor extends LitElement {
           <div class="root" part="editor" role="group" aria-label=${t.editorLabel}>
             ${this.renderHeader()} ${this.renderNotices()} ${this.renderPlacement()}
             <div class="cols">${this.renderVideos()} ${this.renderSelected()}</div>
-            ${this.renderTheme()} ${this.renderHistory()}
+            ${this.renderPlayer()} ${this.renderTheme()} ${this.renderHistory()}
             <div class="danger-zone">
               <button type="button" class="btn danger" data-action="delete" @click=${() => this.askDelete()}>${t.deleteExperience}</button>
             </div>
@@ -1893,6 +1901,29 @@ export class VioReelEditor extends LitElement {
     `
   }
 
+  private renderPlayer(): TemplateResult {
+    const t = this.t
+    const fullscreen = this.form.draft.player.fullscreen
+    return html`
+      <details class="section" data-player-settings open>
+        <summary>${t.player}</summary>
+        <p class="section-blurb">${t.playerBlurb}</p>
+        <label class="check">
+          <input
+            type="checkbox"
+            data-player-fullscreen
+            .checked=${fullscreen}
+            @change=${(e: Event) => this.setPlayer({ fullscreen: (e.target as HTMLInputElement).checked })}
+          />
+          <span>
+            <span class="check-title">${t.playerFullscreen}</span>
+            <span class="muted">${fullscreen ? t.playerFullscreenOn : t.playerFullscreenOff}</span>
+          </span>
+        </label>
+      </details>
+    `
+  }
+
   private renderTheme(): TemplateResult {
     const t = this.t
     const theme = this.form.draft.theme
@@ -1957,7 +1988,13 @@ export class VioReelEditor extends LitElement {
           : html`<ul class="revisions">
               ${revisions.map((r) => {
                 const current = r.number === exp.publishedRevision
-                const meta = [dateTimeText(t, r.publishedAt), this.publishedByText(r.publishedBy), r.videos != null ? t.videosCount(r.videos) : '']
+                const meta = [
+                  dateTimeText(t, r.publishedAt),
+                  this.publishedByText(r.publishedBy),
+                  r.videos != null ? t.videosCount(r.videos) : '',
+                  // The configuration the revision went out with: what its numbers are read against.
+                  r.player ? (r.player.fullscreen ? t.fullscreenOn : t.fullscreenOff) : '',
+                ]
                   .filter(Boolean)
                   .join(' · ')
                 return html`<li data-revision=${r.number}>

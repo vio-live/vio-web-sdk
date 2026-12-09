@@ -212,6 +212,7 @@ describe('vio-reel-editor — editing and saving', () => {
           draft: {
             schemaVersion: 1,
             theme: {},
+            player: { fullscreen: true },
             videos: [
               { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
               { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
@@ -700,6 +701,33 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     expect(eventsOf('vio-studio-published')).toHaveLength(1)
     expect(eventsOf('vio-studio-published')[0]).toMatchObject({ experienceId: 5, revision: 2, restored: false, experience: { version: 4 } })
     expect($$(el, '[data-revision]').map((r) => r.dataset.revision)).toEqual(['2', '1'])
+  })
+
+  it('player: full screen is switched off here, saved with the draft, published, and the history says which revision had what (ADR-0054)', async () => {
+    const el = await mountEditor()
+    const box = () => need(el, '[data-player-fullscreen]') as HTMLInputElement
+    expect(box().checked).toBe(true)
+    expect(text(need(el, '[data-player-settings]'))).toContain('On: the expand button is shown')
+    // What is already published went out with full screen on.
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on')
+
+    box().checked = false
+    box().dispatchEvent(new Event('change', { bubbles: true }))
+    await el.updateComplete
+    expect(text(need(el, '[data-player-settings]'))).toContain('Off: no expand button')
+    expect(text($(el, '[data-unsaved]'))).toBe('Unsaved')
+
+    await click(el, button(el, 'save'))
+    expect(draftPuts()).toHaveLength(1)
+    expect((draftPuts()[0]!.body as { draft: { player: unknown } }).draft.player).toEqual({ fullscreen: false })
+    expect($(el, '[data-unsaved]')).toBeNull()
+    expect(box().checked).toBe(false)
+
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen off')
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on')
+    expect(text(button(el, 'publish'))).toBe('Published')
   })
 
   it('once published there is nothing to publish: the button is off and says so, until a change is saved', async () => {

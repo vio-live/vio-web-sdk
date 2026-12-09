@@ -39,6 +39,13 @@ and *when*, and links there.
   another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
 
 ### Added
+- **Full screen is switched on or off from Vio, per reel.** The editor has a «Player» section with «Readers can
+  open the reel full screen» (on by default — nothing published changes). Off, the reel has no expand button and
+  stays in the article, also when the page sets `expanded`: a configuration is tried by changing it in Vio and
+  publishing, without touching the page. The setting is part of the draft (`draft.player.fullscreen`), so it is
+  saved, previewed and published like the rest; the editor's history says which revision went out with what, and
+  the reel's impression carries `fullscreen` in its `props` next to the revision. Needs a campaigns service that
+  knows `player` (an older one drops the field: the switch then goes back to on after a save).
 - **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
   in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
   cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does
@@ -51,6 +58,10 @@ and *when*, and links there.
 ### ⚠️ Upgrade notes
 - A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
   reel's cards removes it; to show none, `free-shipping-label=""`.
+- A reel can now come without full screen, when Vio published it so. A page that sets `expanded` itself, or
+  draws its own «open full screen» button for the reel, will see nothing happen for such a reel: `expanded` goes
+  back to false and no `vio:reel-expanded` is sent. Nothing changes for a reel nobody switched off. A host with
+  hand-written TypeScript drafts for `createStudioClient` needs no change (`player` is optional there).
 
 ## 0.51.0 — 2026-12-09
 

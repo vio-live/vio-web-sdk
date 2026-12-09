@@ -102,6 +102,8 @@ export {
 export type {
   StudioExperience,
   StudioDraft,
+  StudioDraftInput,
+  StudioPlayer,
   StudioVideo,
   StudioProductRef,
   StudioCue,

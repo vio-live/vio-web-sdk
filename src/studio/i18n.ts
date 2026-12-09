@@ -192,6 +192,13 @@ const en = {
   removeCue: (name: string, time: string) => `Remove cue for ${name} at ${time}`,
 
   // ── Theme ──
+  player: 'Player',
+  playerBlurb: 'How the reel behaves for readers. A change reaches them when you publish, and each published revision keeps the setting it went out with, so their results can be compared.',
+  playerFullscreen: 'Readers can open the reel full screen',
+  playerFullscreenOn: 'On: the expand button is shown, and full screen is a feed readers swipe through.',
+  playerFullscreenOff: 'Off: no expand button. The reel stays where it is on the page.',
+  fullscreenOn: 'full screen on',
+  fullscreenOff: 'full screen off',
   theme: 'Theme',
   themeBlurb: 'CSS tokens the player reads. Leave a field empty to use the default.',
   themeTokens: {
@@ -453,6 +460,13 @@ const nb: StudioStrings = {
   cueTimeLabel: (name) => `Tidspunkt for ${name}`,
   removeCue: (name, time) => `Fjern tidsmerket for ${name} ved ${time}`,
 
+  player: 'Spiller',
+  playerBlurb: 'Hvordan reelen oppfører seg for leserne. En endring når dem når du publiserer, og hver publiserte versjon beholder innstillingen den gikk ut med, slik at resultatene kan sammenlignes.',
+  playerFullscreen: 'Leserne kan åpne reelen i fullskjerm',
+  playerFullscreenOn: 'På: utvid-knappen vises, og fullskjerm er en feed leserne sveiper gjennom.',
+  playerFullscreenOff: 'Av: ingen utvid-knapp. Reelen blir der den står på siden.',
+  fullscreenOn: 'fullskjerm på',
+  fullscreenOff: 'fullskjerm av',
   theme: 'Utseende',
   themeBlurb: 'CSS-variabler som spilleren bruker. La et felt stå tomt for å bruke standardverdien.',
   themeTokens: {

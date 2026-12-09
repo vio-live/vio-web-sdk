@@ -20,6 +20,7 @@ import type {
   StudioExperience,
   StudioMedia,
   StudioMediaStatus,
+  StudioPlayer,
   StudioProductRef,
   StudioRevision,
   StudioVideo,
@@ -139,8 +140,14 @@ export function fromDraft(raw: unknown): StudioDraft {
   return {
     schemaVersion: typeof d.schemaVersion === 'number' ? d.schemaVersion : 1,
     theme,
+    player: fromPlayer(d.player),
     videos: list(d.videos).map(fromVideo),
   }
+}
+
+/** Only an explicit `false` turns full screen off: a draft from before `player` behaves as it did. */
+export function fromPlayer(raw: unknown): StudioPlayer {
+  return { fullscreen: !(isRecord(raw) && raw.fullscreen === false) }
 }
 
 export function fromRevision(raw: unknown): StudioRevision {
@@ -150,6 +157,7 @@ export function fromRevision(raw: unknown): StudioRevision {
     publishedBy: textOrNull(r.publishedBy),
     publishedAt: textOrNull(r.publishedAt),
     videos: numOrNull(r.videos),
+    player: isRecord(r.player) ? fromPlayer(r.player) : null,
     document: r.document ?? null,
   }
 }
@@ -270,6 +278,7 @@ export function normalizeDraft(draft: Partial<StudioDraft> | null | undefined): 
   return {
     schemaVersion: 1,
     theme,
+    player: fromPlayer(draft?.player),
     videos: (draft?.videos ?? []).map((v) => ({
       id: String(v.id ?? '').trim(),
       title: String(v.title ?? '').trim(),

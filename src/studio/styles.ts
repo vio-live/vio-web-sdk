@@ -85,6 +85,11 @@ export const studioStyles = css`
   label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--_muted); min-width: 0; }
   label.field > span:first-child { font-weight: 600; }
   .field-error { color: var(--_danger); font-size: 12px; margin-top: 2px; }
+  label.check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  label.check input { margin: 3px 0 0; flex: none; }
+  label.check > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  label.check .check-title { font-weight: 600; }
+  label.check .muted { font-size: 12px; }
 
   /* ── Sections ── */
   .section { border: 1px solid var(--_border); border-radius: var(--_radius); background: var(--_surface); padding: var(--_gap); min-width: 0; }

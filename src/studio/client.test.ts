@@ -336,6 +336,8 @@ describe('StudioClient — one method per operation', () => {
         draft: {
           schemaVersion: 1,
           theme: {},
+          // The host gave no `player`: full screen stays on.
+          player: { fullscreen: true },
           videos: [
             {
               id: 'a',

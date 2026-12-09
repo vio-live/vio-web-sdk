@@ -16,6 +16,21 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **`<vio-reel preview>` can be bought from.** A product card of a reel in preview opens the product page, and the
+  cart, the reel's cart button and the checkout follow, as for a reader. Before, a preview opened none of them. It
+  still declares no slot and reports nothing. `no-shell` turns it off, as on any reel.
+
+### Added
+- **Studio: `vio-studio-preview`, cancelable.** Fired when Preview is pressed. A host that calls `preventDefault()`
+  shows its own preview — a page with its own address, where the purchase opens too — and the editor's dialog does
+  not open. A host that does nothing gets the dialog as before.
+
+### ⚠️ Upgrade notes
+- The studio's own Preview dialog is as it was: its reel has `no-shell`, so a product card opens nothing there.
+- A page that shows a draft in a `<vio-reel preview>` of its own now gets the product page, the cart and the
+  checkout from it. If that page has its own, or wants none, add `no-shell`.
+
 ## 0.48.1 — 2026-12-08
 
 ### Fixed

@@ -835,7 +835,8 @@ before opening anything that draws over the page. `no-shell` leaves all of it
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label`; `no-shell`; `preview`
-(an editor's preview: no slot is declared and nothing is reported). The
+(an editor's preview: no slot is declared and nothing is reported; the product
+page, the cart and the checkout open as for a reader, unless `no-shell`). The
 `experience` **property** takes the API's JSON directly (an editor's preview)
 and skips the fetch.
 
@@ -1014,6 +1015,13 @@ says so; everything else works. The preview's reel declares itself as the slot
 `vio-studio-preview`, and — as any reel — reports analytics if the page
 started them: do not call `Vio.analytics.start()` on an editing page.
 
+The reel in that dialog is for looking: a product card opens nothing there
+(the product page, the cart and the checkout would open under the dialog). For
+a preview one can buy from, take `vio-studio-preview` — it is cancelable — and
+show the draft on a page of your own: a `<vio-reel preview>` with the draft
+(`GET …/:id?preview=draft`) as its `experience`. There a product card opens
+the product page, and the cart and the checkout follow, as for a reader.
+
 ### Events
 
 Bubbling and composed, on both elements:
@@ -1024,6 +1032,7 @@ Bubbling and composed, on both elements:
 | `vio-studio-published` | readers get another revision: a publish, or an earlier one restored | `{ experienceId, revision, restored, experience }` |
 | `vio-studio-deleted` | the experience was deleted | `{ experienceId }` |
 | `vio-studio-close` | the editor asked to leave: Back (unsaved changes already confirmed) or after deleting | `{ experienceId, reason: 'back' \| 'deleted' }` |
+| `vio-studio-preview` | Preview was pressed (the draft is saved). **Cancelable**: `preventDefault()` and the dialog does not open — the host shows its own preview | `{ experienceId }` |
 | `vio-studio-error` | the service or the network refused something | `{ action, experienceId, error: { status, code, message, details } }` — `action`: `load`, `save`, `publish`, `rollback`, `delete`, `media`, `catalog`, `preview`, `list`, `create` |
 
 ### What it guarantees

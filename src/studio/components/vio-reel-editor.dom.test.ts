@@ -1121,6 +1121,29 @@ describe('vio-reel-editor — the preview is the real <vio-reel>', () => {
     expect($(el, '[data-preview]')).toBeNull()
   })
 
+  it('tells the host first (vio-studio-preview): one that takes it shows its own preview and the dialog stays closed', async () => {
+    const el = await mountEditor()
+    const asked: Array<Record<string, unknown>> = []
+    const take = (e: Event) => {
+      asked.push((e as CustomEvent).detail)
+      e.preventDefault()
+    }
+    el.addEventListener('vio-studio-preview', take)
+    await click(el, button(el, 'preview'))
+    await settled(el)
+    expect(asked).toEqual([{ experienceId: 5 }])
+    expect($(el, '[data-preview]')).toBeNull()
+    expect(backend.requests.filter((r) => r.query?.preview)).toEqual([])
+
+    // A host that only listens gets the dialog as before.
+    el.removeEventListener('vio-studio-preview', take)
+    el.addEventListener('vio-studio-preview', (e) => asked.push((e as CustomEvent).detail))
+    await click(el, button(el, 'preview'))
+    await settled(el)
+    expect(asked).toHaveLength(2)
+    expect($(el, '[data-preview]')).not.toBeNull()
+  })
+
   it('with Vio initialised, <vio-reel> gets the draft the service resolved as its `experience` and plays it', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })))
@@ -1140,6 +1163,8 @@ describe('vio-reel-editor — the preview is the real <vio-reel>', () => {
     // A known slot name of its own — never a page's `reel-N` — and no campaign claimed for it.
     expect(reel.getAttribute('vio-slot')).toBe('vio-studio-preview')
     expect(reel.hasAttribute('vio-campaign')).toBe(false)
+    // Under this dialog a product page, a cart or a checkout would not be seen: the reel opens none.
+    expect(reel.hasAttribute('no-shell')).toBe(true)
     // The real element rendered the draft: both videos, and the product of the first.
     for (let i = 0; i < 4; i++) await settled(reel)
     expect(reel.shadowRoot!.querySelectorAll('video')).toHaveLength(2)

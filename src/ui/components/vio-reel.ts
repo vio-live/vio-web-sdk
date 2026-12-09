@@ -44,7 +44,10 @@
  * Preview for editors: set the `experience` PROPERTY (the same JSON the API
  * answers, e.g. the draft resolved by `?preview=draft`) and nothing is fetched.
  * With the `preview` attribute the reel also declares no slot and reports
- * nothing (the studio's preview is not a reader).
+ * nothing (an editor's preview is not a reader). The purchase still comes with
+ * it: a product card opens the product page, and the cart and the checkout
+ * follow, as for a reader — a preview one cannot buy from shows half of what
+ * was made. `no-shell` turns that off, as on any reel.
  *
  * The video goes first (measured on a 4G profile, 2026-12-03): the reel is
  * drawn as soon as the experience is known and the products fill their cards
@@ -124,7 +127,7 @@ export class VioReel extends LitElement {
   @property({ type: String, attribute: 'vio-campaign' }) vioCampaign = ''
   @property({ type: String, attribute: 'vio-content-id' }) vioContentId = ''
   @property({ type: String, attribute: 'vio-content-title' }) vioContentTitle = ''
-  /** An editor's preview: no slot is declared and nothing is reported. */
+  /** An editor's preview: no slot is declared and nothing is reported. The product page, the cart and the checkout still open (see `no-shell`). */
   @property({ type: Boolean }) preview = false
   /**
    * The page brings its own product page, cart and checkout — and its own way
@@ -935,7 +938,7 @@ export class VioReel extends LitElement {
     const product = this.products.get(ref.productId)
     if (!doc) return
     // A page without its own product page, cart and checkout gets them now, before the event that opens the first.
-    if (!this.noShell && !this.quiet) ensureCommerceShell(this.themeTokens())
+    if (!this.noShell) ensureCommerceShell(this.themeTokens())
     void this.leaveFullscreen()
     this.dispatchEvent(
       new CustomEvent('vio:product-click', {
@@ -1154,7 +1157,7 @@ export class VioReel extends LitElement {
             </div>
           </div>
           <div class="controls">
-            ${this.cartCount > 0 && !this.noShell && !this.quiet
+            ${this.cartCount > 0 && !this.noShell
               ? html`<button class="ctrl cart" @click=${() => void this.openCart()} aria-label=${`Handlekurv (${this.cartCount})`}>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
                   <span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>

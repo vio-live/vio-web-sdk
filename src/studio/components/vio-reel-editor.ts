@@ -33,8 +33,9 @@
  * (`en` default, `nb`), `noClose` (attribute `no-close`: hides Back).
  *
  * Events (bubbling, composed): `vio-studio-saved`, `vio-studio-published`,
- * `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close` — see the
- * `Studio*Detail` types.
+ * `vio-studio-deleted`, `vio-studio-error`, `vio-studio-close`,
+ * `vio-studio-preview` (cancelable: a host with a preview of its own shows
+ * that instead of the dialog) — see the `Studio*Detail` types.
  */
 
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit'
@@ -114,6 +115,14 @@ export interface StudioErrorDetail {
 export interface StudioCloseDetail {
   experienceId: number
   reason: 'back' | 'deleted'
+}
+/**
+ * `vio-studio-preview`: Preview was asked for, of the saved draft. Cancelable:
+ * a host that calls `preventDefault()` shows its own preview (a page with its
+ * own address, say) and the editor's dialog does not open.
+ */
+export interface StudioPreviewDetail {
+  experienceId: number
 }
 
 // ── Internals ───────────────────────────────────────────────────────────────
@@ -1097,6 +1106,14 @@ export class VioReelEditor extends LitElement {
     const client = this.client
     const exp = this.exp
     if (!client || !exp) return
+    // A host with a preview of its own takes over here. Asked before anything is awaited: it may open a window.
+    const asked = new CustomEvent<StudioPreviewDetail>('vio-studio-preview', {
+      detail: { experienceId: exp.id },
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    })
+    if (!this.dispatchEvent(asked)) return
     const token = ++this.previewToken
     // The reel reads the products with the page's SDK: without it there is nothing to show.
     if (!pageSdk()) {
@@ -1980,6 +1997,9 @@ export class VioReelEditor extends LitElement {
     `
   }
 
+  /* The reel here has `no-shell`: the product page, the cart and the checkout
+     would open UNDER this dialog. A host that wants a preview one can buy from
+     shows the draft on a page of its own (`vio-studio-preview`). */
   private renderPreview(): TemplateResult | typeof nothing {
     const preview = this.preview
     if (!preview) return nothing
@@ -2001,6 +2021,7 @@ export class VioReelEditor extends LitElement {
                 : html`<div class="preview-frame">
                     <vio-reel
                       preview
+                      no-shell
                       .experience=${preview.doc}
                       vio-slot=${PREVIEW_SLOT}
                       vio-slot-name="Studio preview"

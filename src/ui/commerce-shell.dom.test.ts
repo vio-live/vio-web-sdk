@@ -95,6 +95,66 @@ describe('the commerce shell', () => {
     expect(warn).toHaveBeenCalled()
   })
 
+  describe('a host that mounts its own elements after the shell did', () => {
+    /** MutationObserver callbacks are microtasks. */
+    const seen = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    it('the shell steps back: what it added of that kind goes, the rest stays', async () => {
+      ensureCommerceShell()
+      expect(added()).toHaveLength(3)
+      const host = document.createElement('div')
+      host.innerHTML = '<vio-product-detail id="own-detail"></vio-product-detail><vio-cart id="own-cart"></vio-cart>'
+      document.body.appendChild(host)
+      await seen()
+      expect(added()).toEqual(['vio-checkout'])
+      expect(document.querySelectorAll('vio-product-detail')).toHaveLength(1)
+      expect(document.querySelectorAll('vio-cart')).toHaveLength(1)
+      // …and from then on the page's are the ones used.
+      const shell = ensureCommerceShell()!
+      expect(shell.detail.id).toBe('own-detail')
+      expect(shell.cart.id).toBe('own-cart')
+      expect(added()).toEqual(['vio-checkout'])
+    })
+
+    it('with all three the page\'s, nothing of the shell is left and it stops watching', async () => {
+      ensureCommerceShell()
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+      document.body.insertAdjacentHTML('beforeend', '<vio-product-detail></vio-product-detail><vio-cart></vio-cart><vio-checkout></vio-checkout>')
+      await seen()
+      expect(added()).toEqual([])
+      expect(disconnect).toHaveBeenCalled()
+    })
+
+    it('one the reader has open is not taken from under them: it goes at the next need, once closed', async () => {
+      const shell = ensureCommerceShell()!
+      ;(shell.cart as HTMLElement & { open?: boolean }).open = true
+      document.body.insertAdjacentHTML('beforeend', '<vio-cart id="own-cart"></vio-cart>')
+      await seen()
+      expect(document.querySelectorAll('vio-cart')).toHaveLength(2)
+      expect(ensureCommerceShell()!.cart.id).toBe('own-cart') // the page's is the one opened from now on
+      ;(shell.cart as HTMLElement & { open?: boolean }).open = false
+      ensureCommerceShell()
+      expect(document.querySelectorAll('vio-cart')).toHaveLength(1)
+      expect(document.querySelector('vio-cart')!.id).toBe('own-cart')
+    })
+
+    it('a host inside its own shadow root is found at the next need', () => {
+      ensureCommerceShell()
+      const host = document.createElement('div')
+      host.attachShadow({ mode: 'open' }).innerHTML = '<vio-product-detail></vio-product-detail><vio-cart></vio-cart><vio-checkout></vio-checkout>'
+      document.body.appendChild(host)
+      ensureCommerceShell()
+      expect(added()).toEqual([])
+    })
+
+    it('what the shell adds itself, and anything else added to the page, changes nothing', async () => {
+      ensureCommerceShell()
+      document.body.insertAdjacentHTML('beforeend', '<section><p>An article</p><vio-product></vio-product></section>')
+      await seen()
+      expect(added()).toEqual(['vio-product-detail', 'vio-cart', 'vio-checkout'])
+    })
+  })
+
   it('opening the cart adds the shell when the page has none, and shows the cart', () => {
     const show = vi.fn()
     document.body.innerHTML = '<vio-cart id="own-cart"></vio-cart>'

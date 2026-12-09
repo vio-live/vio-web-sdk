@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.50.0 — 2026-12-09
+
 ### Changed
 - **`<vio-reel>` has the look and the behaviour of the publisher's reel.** In the article it is a 9:16 column with
   one video (arrows and «1/3» for the others); the expand button lays it over the page as a vertical feed where the
@@ -58,6 +60,8 @@ and *when*, and links there.
   while it covers the screen.
 
 ## 0.49.0 — 2026-12-09
+
+_Not published to npm by itself: it reaches npm inside 0.50.0._
 
 ### Changed
 - **`<vio-reel preview>` can be bought from.** A product card of a reel in preview opens the product page, and the

@@ -22,7 +22,9 @@ and *when*, and links there.
   place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
   from under the reader — they touched the reel, it covers the screen, or its video has played 3 s — in which
   case it waits for the next open, as before. Nothing is asked twice: the answer that brings the news is the one
-  shown.
+  shown. That check now always reaches the service (`cache: 'no-cache'`): a page on another origin cannot read the
+  `ETag`, so no `If-None-Match` went out and the browser's own cache answered for up to eleven minutes — whoever
+  looked at the article, published, and looked again saw the old reel. Unchanged still costs no body.
 - **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
   deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
   network still shows the stored one.

@@ -928,7 +928,7 @@ Rules it keeps, so a page published once never needs republishing:
 - **Revisions.** `GET /v2/experiences/:id` with the surface key, `ETag` and
   `If-None-Match`. A reader who was here before sees the revision they have
   (`localStorage`, `vio.reel.*`, one week) at once, and the service is asked
-  meanwhile. A revision published since takes its place right then — a
+  meanwhile (always the service: the browser's cache does not answer that one). A revision published since takes its place right then — a
   fraction of a second later — as long as nothing is taken from under the
   reader: they have not touched the reel, it does not cover the screen, and
   its video has played less than 3 s. Otherwise it is stored and shown on the

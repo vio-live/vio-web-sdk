@@ -369,6 +369,14 @@ export class VioProductDetail extends LitElement {
   @state() private shippingRates: Array<{ id: string; name: string; price: number; currency: string; description: string; logoUrl: string }> = []
   @state() private isLoading = false
   @state() private fetchError = ''
+  /**
+   * What the card that opened this page drew for the product (the event's
+   * `imageSrc`, else its `imageUrl`): a file the browser already has.
+   */
+  private openerImages: string[] = []
+  /** The main photo has been shown since the page opened: nothing stands under it any more. */
+  @state() private heroShown = false
+  private heroShownTimer: ReturnType<typeof setTimeout> | null = null
   @state() private selectedOptions: SelectedOptions = {}
   /** The option a buy button asked for and the shopper has not chosen yet ('' = none asked). */
   @state() private selectionPrompt = ''
@@ -461,6 +469,8 @@ export class VioProductDetail extends LitElement {
       campaignId?: number | string
       contentId?: string | number
       contentTitle?: string
+      imageUrl?: string
+      imageSrc?: string
     }>
     const productIdNum = parseInt(ev.detail.productId, 10)
     // Skip non-numeric IDs (affiliate products) — host handles those.
@@ -488,6 +498,9 @@ export class VioProductDetail extends LitElement {
     this.eventContentTitle = typeof ev.detail.contentTitle === 'string' ? ev.detail.contentTitle.trim() : ''
     this.productId = ev.detail.productId
     this.sponsorId = sponsorIdNum
+    this.openerImages = [ev.detail.imageSrc, ev.detail.imageUrl].filter(
+      (u): u is string => typeof u === 'string' && u.trim() !== '',
+    )
     // The event may carry the page currency; otherwise use the global one.
     this.currency = ev.detail.currency || getGlobalCurrency()
     this.show()
@@ -523,6 +536,26 @@ export class VioProductDetail extends LitElement {
       overflow-y: auto;
     }
     :host([open]) .modal { transform: translateY(0); }
+    /* Opening moves like a sheet of the phone's own: a spring that starts
+       from rest and settles softly (critically damped, half a second). With
+       the curve above the panel was 43 % of the way in after 50 ms and moved
+       up to 119 px between two frames — it read as a jump, not as a movement
+       (Angelo, 2026-12-09); the spring moves 47 px at most. Closing keeps the
+       quick curve: it answers the tap at once. The drawer on a wide screen
+       opens with it too. Not for readers who asked for less motion. */
+    @media (prefers-reduced-motion: no-preference) {
+      :host([open]) .backdrop { transition-duration: 0.35s; }
+      :host([open]) .modal { transition: transform 0.45s cubic-bezier(0.25, 0.1, 0.25, 1); }
+      @supports (transition-timing-function: linear(0, 1)) {
+        :host([open]) .modal {
+          transition: transform 0.6s
+            linear(
+              0, 0.037 4%, 0.124 8%, 0.23 12%, 0.341 16%, 0.447 20%, 0.565 25%, 0.663 30%, 0.743 35%, 0.807 40%,
+              0.865 46%, 0.907 52%, 0.944 60%, 0.972 70%, 0.988 80%, 0.996 90%, 1
+            );
+        }
+      }
+    }
     /* Focus lands on the panel itself only as a fallback — no ring for it. */
     .modal:focus { outline: none; }
 
@@ -690,6 +723,22 @@ export class VioProductDetail extends LitElement {
       object-position: var(--vio-detail-image-position, center);
       transform: scale(var(--vio-detail-image-zoom, 1));
     }
+    /* A photo comes in when it has loaded, with a short fade: it used to pop
+       into its grey box while the panel was still moving (the class «in», set by
+       onGalleryImageSettled). Under the main one, while its 1024 px file
+       loads, a file of the same photo the browser already has (heroStandIn):
+       the panel opens with the photo in it. */
+    .gallery img.stand-in {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .gallery img[data-hero] { position: relative; z-index: 1; }
+    @media (prefers-reduced-motion: no-preference) {
+      .gallery img:not(.stand-in) { opacity: 0; transition: opacity 0.25s ease; }
+      .gallery img.in { opacity: 1; }
+    }
     /* Thumbnails: one row, never a second line — swipe on touch, arrows with a
        mouse; the selected one scrolls into view by itself. */
     .thumbs { position: relative; min-width: 0; }
@@ -787,6 +836,7 @@ export class VioProductDetail extends LitElement {
       scroll-snap-align: start;
       scroll-snap-stop: always;
       overflow: hidden;
+      position: relative;
     }
     .carousel-slide img {
       display: block;
@@ -1525,12 +1575,19 @@ export class VioProductDetail extends LitElement {
     document.addEventListener('vio:product-click', this.boundProductClick)
     this.stopCtaClicks?.()
     this.stopCtaClicks = trackCtaClicks(this, 'detail', this.ctaContext)
+    // `load` and `error` do not bubble: heard on their way down.
+    this.renderRoot.addEventListener('load', this.onGalleryImageSettled, true)
+    this.renderRoot.addEventListener('error', this.onGalleryImageSettled, true)
   }
 
   override disconnectedCallback(): void {
     if (this.addedToastTimer) clearTimeout(this.addedToastTimer)
     this.addedToastTimer = null
     document.removeEventListener('vio:product-click', this.boundProductClick)
+    this.renderRoot.removeEventListener('load', this.onGalleryImageSettled, true)
+    this.renderRoot.removeEventListener('error', this.onGalleryImageSettled, true)
+    if (this.heroShownTimer) clearTimeout(this.heroShownTimer)
+    this.heroShownTimer = null
     Vio.cart.removeEventListener('change', this.boundCartChange)
     this.stopCtaClicks?.()
     this.stopCtaClicks = null
@@ -1694,8 +1751,46 @@ export class VioProductDetail extends LitElement {
   }
 
   show(): void {
+    if (!this.open) {
+      if (this.heroShownTimer) clearTimeout(this.heroShownTimer)
+      this.heroShownTimer = null
+      this.heroShown = false
+    }
     this.open = true
     this.hideAddedToast()
+  }
+
+  /**
+   * A gallery photo has loaded (or failed): it fades in. The main one also
+   * retires what stood under it — after the fade, so a photo with transparent
+   * parts never shows the grey box in between.
+   */
+  private onGalleryImageSettled = (e: Event): void => {
+    const img = e.target as HTMLElement | null
+    if (!img || img.tagName !== 'IMG' || !img.closest?.('.gallery')) return
+    img.classList.add('in')
+    if (!img.hasAttribute('data-hero') || this.heroShown || this.heroShownTimer) return
+    this.heroShownTimer = setTimeout(() => {
+      this.heroShownTimer = null
+      this.heroShown = true
+    }, 300)
+  }
+
+  /**
+   * A file of the main photo that the browser already has, to stand under the
+   * 1024 px one while it loads: the one the opening card drew, when it is a
+   * file of this same photo; else the strip's 150 px one, which the strip
+   * loads anyway. Nothing when neither is the case — never a download made
+   * only for this.
+   */
+  private heroStandIn(image: ProductImage, inStrip: boolean) {
+    if (this.heroShown) return nothing
+    const main = imageSources(image, 'detail')?.src ?? image.url
+    const small = imageSources(image, 'thumb')?.src
+    const own = [imageSources(image, 'card')?.src, small, image.url]
+    const src = this.openerImages.find((u) => own.includes(u)) ?? (inStrip ? small : undefined)
+    if (!src || src === main) return nothing
+    return html`<img class="stand-in" src=${src} alt="" aria-hidden="true" />`
   }
 
   /**
@@ -1716,6 +1811,7 @@ export class VioProductDetail extends LitElement {
         this.eventContentTitle = ''
         this.eventCampaignId = undefined
         this.eventProductId = ''
+        this.openerImages = []
         this.product = null
         this.sellerName = null
         this.sellerSettled = false
@@ -2305,10 +2401,10 @@ export class VioProductDetail extends LitElement {
   private renderImage(
     image: ProductImage,
     role: ImageRole,
-    { alt, loading }: { alt: string; loading?: 'eager' | 'lazy' },
+    { alt, loading, hero }: { alt: string; loading?: 'eager' | 'lazy'; hero?: boolean },
   ) {
     const sources = imageSources(image, role)
-    return html`<img loading=${loading ?? nothing} src=${sources?.src ?? image.url} alt=${alt} />`
+    return html`<img ?data-hero=${!!hero} loading=${loading ?? nothing} src=${sources?.src ?? image.url} alt=${alt} />`
   }
 
   private allImages(): ProductImage[] {
@@ -2916,7 +3012,8 @@ export class VioProductDetail extends LitElement {
           ${images.map(
             (img, idx) => html`
               <div class="carousel-slide" part="slide" aria-label=${`Bilde ${idx + 1} av ${count}`}>
-                ${this.renderImage(img, 'detail', { alt: idx === 0 ? title : '', loading: idx === 0 ? 'eager' : 'lazy' })}
+                ${idx === 0 ? this.heroStandIn(img, false) : nothing}
+                ${this.renderImage(img, 'detail', { alt: idx === 0 ? title : '', loading: idx === 0 ? 'eager' : 'lazy', hero: idx === 0 })}
               </div>
             `,
           )}
@@ -3232,7 +3329,7 @@ export class VioProductDetail extends LitElement {
         ${this.galleryMode === 'carousel' ? this.renderCarousel(images, p.title) : html`<div class="gallery" part="gallery">
           <div class="gallery-main" part="image">
             ${activeImage?.url
-              ? this.renderImage(activeImage, 'detail', { alt: p.title })
+              ? html`${this.heroStandIn(activeImage, images.length > 1)}${this.renderImage(activeImage, 'detail', { alt: p.title, hero: true })}`
               : ''}
           </div>
           ${images.length > 1

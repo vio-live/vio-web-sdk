@@ -16,6 +16,8 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.49.0 — 2026-12-09
+
 ### Changed
 - **`<vio-reel preview>` can be bought from.** A product card of a reel in preview opens the product page, and the
   cart, the reel's cart button and the checkout follow, as for a reader. Before, a preview opened none of them. It

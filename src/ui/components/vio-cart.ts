@@ -35,6 +35,7 @@ import type { CtaInput } from '../../core/analytics/cta.js'
 import { lineOrigins } from '../../core/cart/cart-manager.js'
 import { cartDiscountTotal, cartNetTotal, isGiftLine, isGiftOnlyCart } from '../../core/cart/discount.js'
 import { discountReasonOfError } from '../../core/cart/discount-code.js'
+import { lineSaving, lowestPriceTotals, showsLowestPrice, shownSaving, withLowestPrice, type LowestPriceTotals } from '../lowest-price-cart.js'
 import {
   discountPartRow,
   discountStyles,
@@ -1197,6 +1198,8 @@ export class VioCart extends LitElement {
   override render() {
     const isEmpty = this.itemCount === 0
     const sponsorCarts = [...this.carts.values()].filter((c) => c.items.length > 0)
+    // A brand that shows its lowest price: its lines priced from it, as its own cart (lowest-price-cart.ts).
+    const lowest = this.lowestPriceView(sponsorCarts)
 
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
@@ -1230,7 +1233,12 @@ export class VioCart extends LitElement {
                               <div class="item-brand">${item.brand}</div>
                               <div class="item-name">${item.name}</div>
                               ${this.isPromotionLine(cart, item)
-                                ? renderPromotionChip(this.promotionTitleOf(cart, item), item, cart.currency)
+                                ? renderPromotionChip(
+                                    this.promotionTitleOf(cart, item),
+                                    item,
+                                    cart.currency,
+                                    lowest ? lineSaving(lowest.lines.get(item) ?? item, lowest.totals.whole) : undefined,
+                                  )
                                 : ''}
                               <div class="item-row">
                                 <span class="item-qty">
@@ -1267,8 +1275,8 @@ export class VioCart extends LitElement {
                                   </button>
                                 </span>
                                 <span class="item-price">${this.isPromotionLine(cart, item)
-                                  ? renderPromotionLinePrice(item)
-                                  : renderLinePrice(item)}</span>
+                                  ? renderPromotionLinePrice(lowest?.lines.get(item) ?? item)
+                                  : renderLinePrice(lowest?.lines.get(item) ?? item)}</span>
                               </div>
                               ${isGiftLine(item) && item.quantity > 1
                                 ? html`<p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
@@ -1281,16 +1289,16 @@ export class VioCart extends LitElement {
                   `,
                 )}
                 <div class="summary" part="cart-summary">
-                  ${this.renderDiscountList()}
+                  ${this.renderDiscountList(!lowest)}
                   ${this.discountField.render()}
                   <div class="subtotal-row">
-                    <span class="subtotal-label">${this.subtotalLabel}</span>
+                    <span class="subtotal-label">${lowest ? DISCOUNT_TEXT.goodsRow : this.subtotalLabel}</span>
                     <span class="subtotal-value">
-                      ${formatPrice(this.totalAcrossSponsors, this.primaryCurrency)}
+                      ${formatPrice(lowest ? lowest.totals.goods : this.totalAcrossSponsors, this.primaryCurrency)}
                     </span>
                   </div>
-                  ${this.renderDiscountRow()}
-                  ${this.renderShippingRows()}
+                  ${lowest ? this.renderLowestPriceDiscountRow(lowest.totals) : this.renderDiscountRow()}
+                  ${this.renderShippingRows(!lowest)}
                   ${this.renderBrandHighlights()}
                 </div>
               </div>
@@ -1471,7 +1479,7 @@ export class VioCart extends LitElement {
   }
 
   /** «Frakt» (the chosen or cheapest rate) and «Totalt» with it; «Beregnes i kassen» when unknown. */
-  private renderShippingRows() {
+  private renderShippingRows(savings = true) {
     const rate = this.shippingAcrossSponsors
     // A «from» price until a rate is chosen among several — the shopper picks
     // it in Vipps or in the next step, and the note says so.
@@ -1504,7 +1512,7 @@ export class VioCart extends LitElement {
             ? 'Gratis'
             : `${fra}${formatPrice(shipping, this.primaryCurrency)}`}</span>
       </div>
-      ${this.renderSavings()}
+      ${savings ? this.renderSavings() : ''}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span>Totalt</span>
@@ -1539,7 +1547,7 @@ export class VioCart extends LitElement {
    * (with its «Fjern»), a free shipping and the promotions still locked —
    * together, over the totals.
    */
-  private renderDiscountList() {
+  private renderDiscountList(amounts = true) {
     const carts = this.cartsWithLines()
     if (carts.length === 0) return ''
     const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
@@ -1554,7 +1562,7 @@ export class VioCart extends LitElement {
         lead: promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), hint.currency || cart.currency)) ?? '',
       })),
     )
-    const entries = discountListEntries({ parts, percentages, code, shippingDiscounts, locked, currency: this.primaryCurrency })
+    const entries = discountListEntries({ parts, percentages, code, shippingDiscounts, locked, currency: this.primaryCurrency, amounts })
     return renderDiscountList(entries, { onRemove: this.discountField.removeCode, removing: this.discountField.isRemoving() })
   }
 
@@ -1562,6 +1570,33 @@ export class VioCart extends LitElement {
   private campaignCodeLabel(shippingDiscounts: ReadonlyArray<{ source?: string; title?: string | null }>): string {
     const titled = shippingDiscounts.find((d) => d?.source === 'CODE' && d.title && d.title !== DISCOUNT_TEXT.freeShipping)
     return titled?.title || DISCOUNT_TEXT.campaignCode
+  }
+
+  /**
+   * The carts' lines priced as a brand that shows its lowest price of the
+   * last 30 days prices them (lowest-price-cart.ts) — when every brand in the
+   * cart shows it (one article is one brand) — and the rows under them;
+   * `null` otherwise: the cart as always.
+   */
+  private lowestPriceView(carts: ReadonlyArray<SponsorCartState>): {
+    lines: Map<object, SponsorCartState['items'][number]>
+    totals: LowestPriceTotals
+  } | null {
+    if (carts.length === 0) return null
+    const ctxOf = (cart: SponsorCartState) => (cart.channelId ? { channelId: cart.channelId, retired: true } : {})
+    if (!carts.every((cart) => showsLowestPrice(cart.sponsorId, ctxOf(cart)))) return null
+    const lines = new Map<object, SponsorCartState['items'][number]>()
+    for (const cart of carts) for (const item of cart.items) lines.set(item, withLowestPrice(item, cart.sponsorId, ctxOf(cart)))
+    return { lines, totals: lowestPriceTotals([...lines.values()]) }
+  }
+
+  /** «Rabatt −691 Kr»: all the lines save, from their lowest prices; nothing when nothing. */
+  private renderLowestPriceDiscountRow(totals: LowestPriceTotals) {
+    if (!(totals.discount > 0)) return ''
+    return html`<div class="discount-row" part="cart-discount">
+      <span class="subtotal-label">${DISCOUNT_TEXT.discountRow}</span>
+      <span>−${formatPrice(shownSaving(totals.discount, totals.whole), this.primaryCurrency)}</span>
+    </div>`
   }
 
   /** «Du sparer»: the discounts and the free shipping together. */

@@ -17,7 +17,7 @@ import { Vio } from '../core/client.js'
 import { formatPrice, type SponsorPromotion } from '../core/types.js'
 import { isPromotionNotOver, msUntilPromotionChange, promotionPrices } from '../core/promotions.js'
 import type { CampaignHint } from '../core/slots.js'
-import { DISCOUNT_TEXT } from './discount-texts.js'
+import { DISCOUNT_TEXT, priceWithPromotion } from './discount-texts.js'
 
 /** What a product shows with its brand's promotion: the promotion, the price with it and the price struck through. */
 export interface ProductPromotionView {
@@ -75,12 +75,18 @@ export function renderPromotionBadge(view: ProductPromotionView) {
   >`
 }
 
-/** The price with the promotion, then the price before struck through («Kampanjepris 899 Kr  Ordinær pris 1 199 Kr»). */
-export function renderPromotionPrice(view: ProductPromotionView, currency?: string) {
+/**
+ * The price with the promotion, then the price before struck through
+ * («Kampanjepris 899 Kr  Ordinær pris 1 199 Kr»). `withTitle`: which
+ * promotion gives it, after the price («899 Kr med PROMO25»), as a card says it.
+ */
+export function renderPromotionPrice(view: ProductPromotionView, currency?: string, opts: { withTitle?: boolean } = {}) {
   const money = view.currency || currency
   return html`<span class="promo-price-now" part="promotion-price"
       ><span class="promo-vh">${DISCOUNT_TEXT.promotionPrice} </span>${formatPrice(view.price, money)}</span
-    >
+    >${opts.withTitle && view.promotion.title
+      ? html` <span class="price-with-promotion" part="price-with-promotion">${priceWithPromotion(view.promotion.title)}</span>`
+      : ''}
     <s class="promo-price-before" part="promotion-price-before"
       ><span class="promo-vh">${DISCOUNT_TEXT.listPrice} </span>${formatPrice(view.before, money)}</s
     >`
@@ -143,6 +149,12 @@ export const promotionPriceStyles = css`
     white-space: nowrap;
   }
   .promo-price-now { color: var(--vio-promo-price-color, inherit); }
+  .price-with-promotion {
+    font-size: 0.75em;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--vio-promo-price-color, var(--vio-color-accent, #c14a3b));
+  }
   .promo-price-before {
     margin-left: 8px;
     font-size: 0.85em;

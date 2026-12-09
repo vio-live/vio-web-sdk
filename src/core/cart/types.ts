@@ -94,6 +94,13 @@ export interface CartLineItem {
    * charged: `unitPrice` is the cut price already.
    */
   compareAtPrice?: number
+  /**
+   * The product's lowest price of the last 30 days, one unit (ADR-0046:
+   * `Product.lowest_price`), when the brand keeps one and the line was added
+   * from a product that said it. A brand that shows it strikes it through in
+   * the cart in place of the «før-pris» (`lineWithLowestPrice`).
+   */
+  lowestPrice?: number
   /** Currency code (e.g. "NOK"). */
   currency: string
   /** Display image URL. */

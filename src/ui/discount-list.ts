@@ -40,6 +40,11 @@ export interface DiscountListInput {
   /** The promotions still locked: their title and what they lack («Legg til én vare til for å låse opp 25 % rabatt.»). */
   locked?: ReadonlyArray<{ title: string; lead: string }>
   currency?: string
+  /**
+   * `false`: the rows name the discounts without what they take off — a brand
+   * that shows its lowest price says it all in «Rabatt» (lowest-price-cart.ts).
+   */
+  amounts?: boolean
 }
 
 const cents = (n: number): number => Math.round(n * 100) / 100
@@ -51,6 +56,11 @@ const amountOf = (d: CartShippingDiscount): number => Math.max(0, Number(d?.amou
  * free shippings of the brand's promotion and of the campaign, the locked ones.
  */
 export function discountListEntries(input: DiscountListInput): DiscountListEntry[] {
+  const entries = listEntries(input)
+  return input.amounts === false ? entries.map((entry) => ({ ...entry, value: '' })) : entries
+}
+
+function listEntries(input: DiscountListInput): DiscountListEntry[] {
   const { currency } = input
   const shipping = Array.isArray(input.shippingDiscounts) ? input.shippingDiscounts : []
   const entries: DiscountListEntry[] = []

@@ -58,7 +58,7 @@ describe('a host\'s own card', () => {
     decorateCard(card)
     expect(card.firstElementChild!.getAttribute('data-vio-generated')).toBe('badge')
     expect(text(card.firstElementChild)).toBe('PARTY25')
-    expect(text(card.querySelector('[data-vio-price]'))).toBe('899,25 Kr 1 199 Kr')
+    expect(text(card.querySelector('[data-vio-price]'))).toBe('899,25 Kr med PARTY25 1 199 Kr')
     expect(text(card.querySelector('[data-vio-price] s'))).toBe('1 199 Kr')
   })
 
@@ -89,7 +89,7 @@ describe('a host\'s own card', () => {
     vi.spyOn(Vio, 'channelProducts').mockReturnValue([])
     const priced = replitCard({ 'data-vio-price-amount': '1199' })
     decorateCard(priced)
-    expect(text(priced.querySelector('[data-vio-price]'))).toBe('899,25 Kr 1 199 Kr')
+    expect(text(priced.querySelector('[data-vio-price]'))).toBe('899,25 Kr med PARTY25 1 199 Kr')
     priced.remove()
 
     const bare = replitCard()
@@ -133,7 +133,7 @@ describe('a host\'s own card', () => {
     products.mockReturnValue([DRESS] as any)
     arrive()
     await settle()
-    expect(text(card.querySelector('[data-vio-price]'))).toBe('899,25 Kr 1 199 Kr')
+    expect(text(card.querySelector('[data-vio-price]'))).toBe('899,25 Kr med PARTY25 1 199 Kr')
     expect(card.querySelectorAll('[data-vio-generated="badge"]')).toHaveLength(1)
   })
 
@@ -151,7 +151,19 @@ describe('a host\'s own card', () => {
     const price = card.querySelector('[data-vio-price]')!
     // Whole kroner, as the brand's web: 899,25 → 899.
     expect(text(price.querySelector('.vio-price-main'))).toBe('899 Kr')
+    // The final price with the code: which promotion gives it.
+    expect(text(price.querySelector('.vio-price-with'))).toBe('med PARTY25')
     expect(text(price.querySelector('.vio-price-ref'))).toBe('Opprinnelig: 1 199 Kr −25 %')
+  })
+
+  it('a price that is not the promotion\'s says no promotion after it', () => {
+    block({ promotions: [], priceDisplay: { enabled: true, showLowest: false, saveType: 'percent', infoNote: false } })
+    vi.spyOn(Vio, 'channelProducts').mockReturnValue([{ ...DRESS, price: { ...DRESS.price, compare_at_incl_taxes: 1499 } }] as any)
+    const card = replitCard()
+    decorateCard(card)
+    const price = card.querySelector('[data-vio-price]')!
+    expect(text(price.querySelector('.vio-price-main'))).toBe('1 199 Kr')
+    expect(price.querySelector('.vio-price-with')).toBeNull()
   })
 })
 

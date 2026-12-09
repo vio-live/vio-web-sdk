@@ -60,6 +60,8 @@ describe('<vio-product> with the brand\'s promotion', () => {
     expect(text(root.querySelector('.image .promo-badge'))).toBe('Kampanje PARTY25')
     expect(text(root.querySelector('.price .promo-price-now'))).toBe('Kampanjepris 899,25 Kr')
     expect(text(root.querySelector('.price .promo-price-before'))).toBe('Ordinær pris 1 199 Kr')
+    // The final price with the code: which promotion gives it.
+    expect(text(root.querySelector('.price .price-with-promotion'))).toBe('med PARTY25')
     expect(root.querySelector('.card')!.getAttribute('aria-label')).toContain('PARTY25 899,25 Kr')
   })
 
@@ -405,6 +407,8 @@ describe('the price before and after, switched on in Vio (ADR-0046)', () => {
     // The shop's prices are whole kroner: shown rounded, as its web (899,25 → 899).
     expect(text(root.querySelector('.price-main'))).toBe('899 Kr')
     expect(root.querySelector('.price-main')!.classList.contains('reduced')).toBe(true)
+    // The final price with the code: which promotion gives it.
+    expect(text(root.querySelector('.price-with-promotion'))).toBe('med PARTY25')
     expect(text(root.querySelector('[part="price-original"]'))).toBe('Opprinnelig: 1 199 Kr −25 %')
     expect(text(root.querySelector('[part="price-lowest"]'))).toBe('Siste laveste pris: 999 Kr −10 %')
     expect(root.querySelector('.price-note')).toBeNull()
@@ -424,6 +428,8 @@ describe('the price before and after, switched on in Vio (ADR-0046)', () => {
     const el = await card({ ...DRESS, 'price-amount': '699', 'compare-at-amount': '999', 'lowest-price-amount': '999' })
     expect(text(el.shadowRoot!.querySelector('[part="price-original"]'))).toBe('Før: 999 Kr −30 %')
     expect(el.shadowRoot!.querySelector('[part="price-lowest"]')).toBeNull()
+    // A sale price that is no promotion's: nothing after it.
+    expect(el.shadowRoot!.querySelector('.price-with-promotion')).toBeNull()
     el.shadowRoot!.querySelector<HTMLButtonElement>('.price-info')!.click()
     await settle(el)
     expect(text(el.shadowRoot!.querySelector('.price-note'))).toBe('Varens veiledende pris og vår laveste pris siste 30 dager')

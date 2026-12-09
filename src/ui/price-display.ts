@@ -10,7 +10,7 @@ import { css, html } from 'lit'
 import { formatPrice } from '../core/types.js'
 import { displayAmount } from '../core/price-display.js'
 import type { PriceDisplayConfig, PriceDisplayView, PriceReference } from '../core/price-display.js'
-import { DISCOUNT_TEXT, priceOffText } from './discount-texts.js'
+import { DISCOUNT_TEXT, priceOffText, priceWithPromotion } from './discount-texts.js'
 
 function referenceLine(view: PriceDisplayView, label: string, ref: PriceReference, currency: string | undefined, part: string) {
   const amount = ref.saveType === 'amount' ? formatPrice(displayAmount(view, Math.abs(ref.off)), currency) : undefined
@@ -23,17 +23,20 @@ function referenceLine(view: PriceDisplayView, label: string, ref: PriceReferenc
 /**
  * The main price and its reference lines. `noteOpen` / `onToggleNote`: the
  * info button's state, kept by the element (a card stops the tap from
- * opening the product).
+ * opening the product). `promotionTitle`: after a main price that is the
+ * promotion's, which one gives it («839 Kr med PROMO25»), as a card says it.
  */
 export function renderPriceDisplay(
   view: PriceDisplayView,
   config: PriceDisplayConfig,
-  opts: { currency?: string; noteOpen: boolean; onToggleNote: (e: Event) => void; mainClass?: string },
+  opts: { currency?: string; noteOpen: boolean; onToggleNote: (e: Event) => void; mainClass?: string; promotionTitle?: string },
 ) {
   const note = view.note === 'both' ? DISCOUNT_TEXT.priceNoteBoth : view.note === 'original' ? DISCOUNT_TEXT.priceNoteOriginal : ''
   return html`<span class="price-main ${view.reduced ? 'reduced' : ''} ${opts.mainClass ?? ''}" part="price-main"
       >${formatPrice(displayAmount(view, view.main), opts.currency)}</span
-    >
+    >${view.promotion && opts.promotionTitle
+      ? html` <span class="price-with-promotion" part="price-with-promotion">${priceWithPromotion(opts.promotionTitle)}</span>`
+      : ''}
     ${view.original || view.lowest
       ? html`<span class="price-refs" part="price-refs">
           ${view.original ? referenceLine(view, config.originalLabel || DISCOUNT_TEXT.priceOriginal, view.original, opts.currency, 'price-original') : ''}
@@ -58,6 +61,12 @@ export function renderPriceDisplay(
 /** Styles of the price display; add to the component's own. */
 export const priceDisplayStyles = css`
   .price-main.reduced { color: var(--vio-promo-price-color, var(--vio-color-accent, #c14a3b)); }
+  .price-with-promotion {
+    font-size: 0.75em;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--vio-promo-price-color, var(--vio-color-accent, #c14a3b));
+  }
   .price-refs {
     display: flex;
     flex-direction: column;

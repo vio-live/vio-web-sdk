@@ -84,6 +84,8 @@ export interface PriceDisplayView {
   note?: 'both' | 'original'
   /** The shop's prices are whole kroner: the amounts are shown rounded to the krone (`displayAmount`). */
   whole?: boolean
+  /** The main price is the live promotion's: a card says which one gives it («839 Kr med PROMO25»). */
+  promotion?: boolean
 }
 
 /**
@@ -119,6 +121,7 @@ export function priceDisplayView(
   const compareAt = num(prices.compareAt)
   const lowest = num(prices.lowest)
   const view: PriceDisplayView = { main, reduced: main < unit }
+  if (main < unit && main === promo) view.promotion = true
   if (Number.isInteger(unit)) view.whole = true
   if (compareAt !== undefined && compareAt > main) {
     view.original = reference(main, compareAt, config.saveType)

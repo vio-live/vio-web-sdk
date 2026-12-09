@@ -3,7 +3,7 @@
  * (the line's «før-pris») and the discount code, together.
  */
 import { describe, expect, it } from 'vitest'
-import { cartSavingsTotal, compareAtFromPrice, lineBeforeTotal, lineCompareAt, lineSavings } from './savings.js'
+import { cartSavingsTotal, compareAtFromPrice, lineBeforeTotal, lineCompareAt, lineSavings, lineWithLowestPrice } from './savings.js'
 
 describe('compareAtFromPrice — the «før-pris» Commerce says of a price', () => {
   it('taxes included when Commerce says so, as the price is read', () => {
@@ -93,3 +93,34 @@ describe('the cart', () => {
     expect(cartSavingsTotal(null)).toBe(0)
   })
 })
+
+describe('lineWithLowestPrice — a brand that strikes its lowest price of the last 30 days through', () => {
+  const DRESS = { unitPrice: 684, quantity: 1, compareAtPrice: 979, discount: 171 }
+
+  it('the lowest price above the price takes the place of the «før-pris»: it is what is saved from', () => {
+    const line = lineWithLowestPrice({ ...DRESS, lowestPrice: 779 })
+    expect(line.compareAtPrice).toBe(779)
+    expect(lineBeforeTotal(line)).toBe(779)
+    expect(lineSavings(line)).toBe(266)
+  })
+
+  it('the lowest price the caller knows, over the line’s own', () => {
+    expect(lineWithLowestPrice({ ...DRESS, lowestPrice: 779 }, 800).compareAtPrice).toBe(800)
+    expect(lineWithLowestPrice(DRESS, 779).compareAtPrice).toBe(779)
+  })
+
+  it('a lowest price not above the price: no cut to show, only the discount', () => {
+    const line = lineWithLowestPrice({ ...DRESS, lowestPrice: 684 })
+    expect('compareAtPrice' in line).toBe(false)
+    expect(lineBeforeTotal(line)).toBe(684)
+    expect(lineSavings(line)).toBe(171)
+  })
+
+  it('without one, the line as it is', () => {
+    const line = { ...DRESS }
+    expect(lineWithLowestPrice(line)).toBe(line)
+    expect(lineWithLowestPrice(line, null)).toBe(line)
+    expect(lineWithLowestPrice(line, 0)).toBe(line)
+  })
+})
+

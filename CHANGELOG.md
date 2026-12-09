@@ -28,6 +28,11 @@ and *when*, and links there.
   network still shows the stored one.
 
 ### Fixed
+- **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
+  two of each.** The reel adds the three at the first need on a page that has none. A host whose own elements
+  appeared only later (a component that renders once its setup is done) ended with both, and two product pages
+  answered one click. The ones the SDK added now go the moment the page's own appear — unless the reader has one
+  open right then; that one goes once it is closed.
 - The reel's impression, when it had not been sent yet, reported the experience the reel first loaded with after
   another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
 

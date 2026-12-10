@@ -24,7 +24,7 @@
  * Pure module: no DOM, no side effects.
  */
 
-import { normalizeLayoutOrigin, type DetailLayoutOrigin } from '../detail-layout.js'
+import { layoutToken, normalizeLayoutOrigin, type DetailLayoutOrigin } from '../detail-layout.js'
 import { toNumber } from '../slots.js'
 import type { AnalyticsContext } from './analytics-manager.js'
 
@@ -74,6 +74,13 @@ export interface CtaInput {
   experienceRevision?: number | null
   videoId?: string
   videoIndex?: number
+  /**
+   * The A/B test of the reel the reader is in and their half of it
+   * (`experiment_id` / `variant_id` on the wire). Only with `experienceId`,
+   * and never next to a `layout`: a layout's own test is the one its event says.
+   */
+  experimentId?: string
+  experimentVariantId?: string
 }
 
 /** What `vio:cta-click` carries: a `CtaInput` whose `location` is always said. */
@@ -125,16 +132,22 @@ function warn(message: string): void {
 }
 
 /** The reel fields of a tap, each only when it is what the collector takes; none without the reel itself. */
-function reelOf(i: CtaInput): Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex'> {
+function reelOf(
+  i: CtaInput,
+): Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex' | 'experimentId' | 'variantId'> {
   const experienceId = positive(i.experienceId)
   if (experienceId === undefined) return {}
   const whole = (value: unknown, max: number): number | undefined =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max ? value : undefined
+  // The reel's A/B test: the test and the half together, or neither.
+  const experimentId = layoutToken(i.experimentId)
+  const variantId = layoutToken(i.experimentVariantId)
   return {
     experienceId,
     experienceRevision: whole(i.experienceRevision, 4_294_967_295),
     videoId: typeof i.videoId === 'string' && VIDEO_ID_PATTERN.test(i.videoId) ? i.videoId : undefined,
     videoIndex: whole(i.videoIndex, 255),
+    ...(experimentId && variantId ? { experimentId, variantId } : {}),
   }
 }
 

@@ -76,17 +76,44 @@ export interface StudioPlayer {
   fullscreen: boolean
   /** With full screen on, when the reel covers the screen by itself: when the page loads, or when the reader gets to it. */
   opens: StudioOpens
+  /**
+   * The first-time hints — the finger that shows a reader, once, how to swipe
+   * to the next video, move through the products and open one. On unless
+   * this is `false`; a player that has them does not carry the key.
+   */
+  hints?: boolean
 }
 
 export type StudioOpens = 'load' | 'view'
-/** The three settings the editor offers, as one choice. */
+/** The three settings a player can have, as one value: full screen opened on load, full screen opened when reached, or none («Standard»). */
 export type StudioPlayerMode = StudioOpens | 'off'
+
+/** One half of an A/B test: its share of the readers (of 100) and the player they get. */
+export interface StudioExperimentVariant {
+  id: string
+  weight: number
+  player: StudioPlayer
+}
+
+/**
+ * An A/B test of the player: while a draft has one, every reader of the
+ * published reel is split between its two halves and gets their half's
+ * player instead of the draft's own — and the results say each half apart.
+ * Its `id` is new for every new test (`newExperimentId`), so the results of
+ * two tests never mix.
+ */
+export interface StudioExperiment {
+  id: string
+  variants: StudioExperimentVariant[]
+}
 
 export interface StudioDraft {
   schemaVersion: number
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
   player: StudioPlayer
+  /** The A/B test of the player; null (or absent) = none: one fixed player, the draft's. */
+  experiment?: StudioExperiment | null
   brand: StudioBrand
   labels: StudioLabels
   videos: StudioVideo[]
@@ -138,6 +165,8 @@ export interface StudioRevision {
   videos: number | null
   /** The configuration the revision went out with; null when the service did not say. */
   player: StudioPlayer | null
+  /** The A/B test the revision went out with; absent when it had none. */
+  experiment?: StudioExperiment | null
   /** The published document; only `GET /:id/revisions` brings it. */
   document: unknown
 }

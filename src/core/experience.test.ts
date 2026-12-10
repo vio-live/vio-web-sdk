@@ -5,6 +5,8 @@ import {
   brandShown,
   productStartAt,
   readBrand,
+  readExperiment,
+  readPlayer,
   readLabels,
   saleTagText,
   brandInitials,
@@ -103,6 +105,105 @@ describe('parseExperience', () => {
     // Off keeps which of the two it was: turned on again, it goes back to it.
     expect(parseExperience({ ...wire(), player: { fullscreen: false, later: 'ignored' } })!.player).toEqual({ fullscreen: false, opens: 'load' })
     expect(parseExperience({ ...wire(), player: { fullscreen: false, opens: 'view' } })!.player).toEqual({ fullscreen: false, opens: 'view' })
+  })
+
+  it('player.hints: the first-time hints are on unless the document turns them off — only `false` is carried, in the player and in a half of a test', () => {
+    const load = { fullscreen: true, opens: 'load' }
+    // Nothing said, `true`, or anything that is not `false`: with hints, and no key.
+    for (const on of [undefined, true, null, 'false', 0]) {
+      const player = parseExperience({ ...wire(), player: { hints: on } })!.player
+      expect(player).toEqual(load)
+      expect('hints' in player).toBe(false)
+    }
+    expect(parseExperience({ ...wire(), player: { hints: false } })!.player).toEqual({ ...load, hints: false })
+    expect(parseExperience({ ...wire(), player: { fullscreen: false, opens: 'view', hints: false } })!.player).toEqual({ fullscreen: false, opens: 'view', hints: false })
+    expect(readPlayer({ hints: false })).toEqual({ ...load, hints: false })
+    expect(readPlayer(null)).toEqual(load)
+    // A half may turn them off for itself (a test of the hints); the copy this browser keeps says the same.
+    const exp = parseExperience({
+      ...wire(),
+      experiment: {
+        id: 'hints-2026-12',
+        variants: [
+          { id: 'a', weight: 50, player: { fullscreen: true, hints: true } },
+          { id: 'b', weight: 50, player: { fullscreen: true, hints: false } },
+        ],
+      },
+    })!
+    expect(exp.experiment!.variants.map((v) => v.player)).toEqual([load, { ...load, hints: false }])
+    expect(parseExperience(JSON.parse(JSON.stringify(exp)))!.experiment).toEqual(exp.experiment)
+  })
+
+  it('experiment: a document that runs an A/B test carries it whole, each half with a complete player; one that does not carries none', () => {
+    const variants = [
+      { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' } },
+      { id: 'b', weight: 50, player: { fullscreen: false } },
+    ]
+    expect('experiment' in parseExperience(wire())!).toBe(false)
+    expect('experiment' in parseExperience({ ...wire(), experiment: null })!).toBe(false)
+    const exp = parseExperience({ ...wire(), player: { fullscreen: true, opens: 'view' }, experiment: { id: ' fullscreen-2026-12 ', variants, goal: 'ignored' } })!
+    expect(exp.experiment).toEqual({
+      id: 'fullscreen-2026-12',
+      variants: [
+        { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' } },
+        { id: 'b', weight: 50, player: { fullscreen: false, opens: 'load' } },
+      ],
+    })
+    // The document's own player stays what it says: it is what a preview shows.
+    expect(exp.player).toEqual({ fullscreen: true, opens: 'view' })
+    // A test survives the copy this browser keeps.
+    expect(parseExperience(JSON.parse(JSON.stringify(exp)))!.experiment).toEqual(exp.experiment)
+  })
+
+  it('experiment: every id a reader can be given fits what the analytics keep (`[A-Za-z0-9._:-]`, 64 at most)', () => {
+    // The collector stores an experiment or variant id only when it fits; one that does not is stored empty,
+    // and that reader drops out of the test's numbers. So the reader takes no test whose ids could not be kept.
+    const KEPT = /^[A-Za-z0-9._:-]{1,64}$/
+    const player = { fullscreen: true }
+    const ids = ['a', 'b', 'fullscreen-2026-12', 'ab-20261210-k3f9x2', '0', 'x'.repeat(40), 'a-b-c']
+    for (const id of ids) {
+      const variant = id.slice(0, 16)
+      const read = readExperiment({ id, variants: [{ id: variant, weight: 50, player }, { id: `${variant.slice(0, 14)}-2`, weight: 50, player }] })
+      expect(read, id).not.toBeNull()
+      expect(read!.id).toMatch(KEPT)
+      for (const v of read!.variants) expect(v.id).toMatch(KEPT)
+    }
+    // Anything outside lowercase letters, digits and hyphens — which is all inside what is kept — is no test at all.
+    for (const id of ['Full-Screen', 'full screen', 'full_screen', 'full/screen', 'fullscreen;drop', 'ø', '-lead', 'x'.repeat(41), 'x'.repeat(65)]) {
+      expect(readExperiment({ id, variants: [{ id: 'a', weight: 50, player }, { id: 'b', weight: 50, player }] }), id).toBeNull()
+      expect(readExperiment({ id: 't', variants: [{ id: 'a', weight: 50, player }, { id, weight: 50, player }] }), id).toBeNull()
+    }
+  })
+
+  it('experiment: a test that is not whole is no test — every reader gets the document’s own player', () => {
+    const a = { id: 'a', weight: 50, player: { fullscreen: true } }
+    const b = { id: 'b', weight: 50, player: { fullscreen: false } }
+    expect(readExperiment({ id: 't', variants: [a, b] })?.variants.map((v) => v.id)).toEqual(['a', 'b'])
+    // Weights are shares: they need not add up to 100 for a reader to be placed.
+    expect(readExperiment({ id: 't', variants: [{ ...a, weight: 3 }, { ...b, weight: 1 }] })?.variants.map((v) => v.weight)).toEqual([3, 1])
+    for (const broken of [
+      undefined,
+      null,
+      'fullscreen',
+      [],
+      {},
+      { id: 't' },
+      { variants: [a, b] },
+      { id: '', variants: [a, b] },
+      { id: 'Full Screen', variants: [a, b] },
+      { id: 'x'.repeat(41), variants: [a, b] },
+      { id: 't', variants: [a] },
+      { id: 't', variants: [a, { ...b, id: 'a' }] },
+      { id: 't', variants: [a, { ...b, id: 'B!' }] },
+      { id: 't', variants: [a, { ...b, weight: 0 }] },
+      { id: 't', variants: [a, { ...b, weight: -5 }] },
+      { id: 't', variants: [a, { ...b, weight: '50' }] },
+      { id: 't', variants: [a, { ...b, weight: Number.POSITIVE_INFINITY }] },
+      { id: 't', variants: [a, 'b'] },
+    ]) {
+      expect(readExperiment(broken)).toBeNull()
+    }
+    expect('experiment' in parseExperience({ ...wire(), experiment: { id: 't', variants: [a] } })!).toBe(false)
   })
 
   it('brand: a document that does not say names nobody; a name is trimmed, an avatar is https or nothing; a video says its own only when it has one', () => {

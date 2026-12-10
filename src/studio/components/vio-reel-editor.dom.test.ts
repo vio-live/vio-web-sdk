@@ -717,9 +717,14 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     const saved = () => (draftPuts().at(-1)!.body as { draft: { player: unknown } }).draft.player
     expect(chosen()).toEqual(['load'])
     const settings = text(need(el, '[data-player-settings]'))
-    expect(settings).toContain('Opens when the page loads')
-    expect(settings).toContain('Opens when the reader reaches it')
-    expect(settings).toContain('No full screen')
+    // «Full screen», with when it opens, or «Standard» — and no A/B test in an editor the host did not allow them in.
+    expect(settings).toContain('Full screen')
+    expect(settings).toContain('On load')
+    expect(settings).toContain('When the reader reaches it')
+    expect(settings).toContain('Standard')
+    expect(settings).not.toContain('A/B test')
+    expect($(el, '[data-player-choice="split"]')).toBeNull()
+    expect(need<HTMLInputElement>(el, '[data-player-choice="fullscreen"]').checked).toBe(true)
     // What is already published went out as the default.
     expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
 
@@ -740,7 +745,8 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     expect(chosen()).toEqual(['off'])
     await click(el, button(el, 'publish'))
     await confirm(el)
-    expect(text(need(el, '[data-revision="3"]'))).toContain('full screen off')
+    expect(text(need(el, '[data-revision="3"]'))).toContain('standard')
+    expect(need<HTMLInputElement>(el, '[data-player-choice="fullscreen"]').checked).toBe(false)
     expect(text(need(el, '[data-revision="2"]'))).toContain('full screen when reached')
     expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
     expect(text(button(el, 'publish'))).toBe('Published')

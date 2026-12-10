@@ -99,6 +99,9 @@ export {
   type DraftErrorCode,
   type ThemeTokenField,
 } from './draft.js'
+// The A/B test of the player: what a host that builds its own form needs to write one.
+export { fromExperiment, newExperimentId, experimentModes, experimentFor, playerOfMode, EXPERIMENT_DEFAULT_MODES } from './draft.js'
+export type { StudioExperiment, StudioExperimentVariant } from './types.js'
 export type {
   StudioExperience,
   StudioDraft,

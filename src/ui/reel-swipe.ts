@@ -18,6 +18,10 @@ export const REEL_FLICK_VELOCITY = 0.45
 export const REEL_FLICK_MIN_PX = 24
 /** How long the video takes to settle after the release. */
 export const REEL_SETTLE_MS = 300
+/** A finger that moved less than this was tapping: the browser's own slop, more or less. */
+export const REEL_TAP_SLOP_PX = 16
+/** For this long after a swipe lets go, a click on a card is the end of the swipe, not a tap. */
+export const REEL_SWIPE_CLICK_MS = 350
 
 /**
  * Where the video is drawn for a finger `dy` away from where it started. With

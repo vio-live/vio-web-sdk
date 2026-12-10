@@ -24,6 +24,12 @@ import {
   fromLabels,
   fromPlayer,
   playerMode,
+  playerOfMode,
+  EXPERIMENT_DEFAULT_MODES,
+  experimentFor,
+  experimentModes,
+  fromExperiment,
+  newExperimentId,
   fromRevision,
   normalizeDraft,
   priceLabel,
@@ -310,6 +316,100 @@ describe('the draft: normalise and check', () => {
     })
     expect(normalizeDraft({ videos: [video({ mediaId: '' as unknown as number })] }).videos[0]!.mediaId).toBeNull()
     expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, brand: { name: null, logoUrl: null }, labels: { products: null, cue: null, sale: null, freeShipping: null }, videos: [] })
+  })
+
+  it('player.hints: the first-time hints are on unless they are turned off — only `false` is read, saved and said of a revision', () => {
+    const load = { fullscreen: true, opens: 'load' }
+    for (const on of [undefined, true, null, 'false', 0]) {
+      expect(fromPlayer({ hints: on })).toEqual(load)
+      expect('hints' in fromPlayer({ hints: on })).toBe(false)
+    }
+    expect(fromPlayer({ hints: false })).toEqual({ ...load, hints: false })
+    expect(fromDraft({ videos: [], player: { fullscreen: false, opens: 'view', hints: false } }).player).toEqual({ fullscreen: false, opens: 'view', hints: false })
+    // What is saved: turned off travels; on (said or not) does not.
+    expect(normalizeDraft({ videos: [], theme: {}, schemaVersion: 1, player: { hints: false } }).player).toEqual({ ...load, hints: false })
+    expect(normalizeDraft({ videos: [], theme: {}, schemaVersion: 1, player: { hints: true } }).player).toEqual(load)
+    expect(normalizeDraft({ videos: [], theme: {}, schemaVersion: 1 }).player).toEqual(load)
+    // A revision keeps what it went out with; the setting is not how the reel uses the screen.
+    expect(fromRevision({ number: 3, player: { fullscreen: true, hints: false } }).player).toEqual({ ...load, hints: false })
+    expect(playerMode(fromPlayer({ hints: false }))).toBe('load')
+    // The halves an editor writes say nothing of the hints: the draft's own word holds for both.
+    expect(experimentFor('load', 'off', null).variants.map((v) => 'hints' in v.player)).toEqual([false, false])
+    // A half that does say (a test of the hints, set from outside) is read whole.
+    expect(fromExperiment({ id: 't', variants: [{ id: 'a', weight: 50, player: {} }, { id: 'b', weight: 50, player: { hints: false } }] })!.variants[1]!.player).toEqual({ ...load, hints: false })
+  })
+
+  it('experiment: the A/B test of the player is read and saved whole — and a draft or a revision without one says nothing of it', () => {
+    const wire = {
+      id: 'ab-20261210-k3f9x2',
+      variants: [
+        { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' } },
+        { id: 'b', weight: 50, player: { fullscreen: false } },
+      ],
+    }
+    const read = {
+      id: 'ab-20261210-k3f9x2',
+      variants: [
+        { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' } },
+        { id: 'b', weight: 50, player: { fullscreen: false, opens: 'load' } },
+      ],
+    }
+    expect(fromDraft({ videos: [], experiment: wire }).experiment).toEqual(read)
+    expect(fromRevision({ number: 3, player: {}, experiment: wire }).experiment).toEqual(read)
+    expect(normalizeDraft({ videos: [], theme: {}, schemaVersion: 1, experiment: { ...wire, id: ' ab-20261210-k3f9x2 ' } as never }).experiment).toEqual(read)
+    // None: the key is not there at all — the service reads a draft that says nothing as «no test».
+    for (const none of [undefined, null, 'split', {}, { id: 't' }, { variants: [] }]) {
+      expect('experiment' in fromDraft({ videos: [], experiment: none })).toBe(false)
+      expect('experiment' in fromRevision({ number: 3, experiment: none })).toBe(false)
+      expect('experiment' in normalizeDraft({ videos: [], theme: {}, schemaVersion: 1, experiment: none as never })).toBe(false)
+      expect(fromExperiment(none)).toBeNull()
+    }
+    // The draft's own player stays next to it: what the preview shows, and what readers get again when the test ends.
+    expect(fromDraft({ videos: [], player: { fullscreen: true, opens: 'view' }, experiment: wire }).player).toEqual({ fullscreen: true, opens: 'view' })
+  })
+
+  it('experiment: a new test gets a new id — one the service takes and the analytics keep', () => {
+    const id = newExperimentId(new Date(Date.UTC(2026, 11, 10, 9)), () => 0.5)
+    expect(id).toBe('ab-20261210-iiiiii')
+    const ids = new Set(Array.from({ length: 200 }, () => newExperimentId()))
+    expect(ids.size).toBe(200)
+    for (const one of [id, ...ids, newExperimentId(new Date(), () => 0), newExperimentId(new Date(), () => 0.999999), newExperimentId(new Date(), () => 1)]) {
+      // The service: lowercase letters, digits and hyphens, 40 at most.
+      expect(one).toMatch(/^[a-z0-9][a-z0-9-]{0,39}$/)
+      // The collector: `[A-Za-z0-9._:-]`, 64 at most — anything else it stores empty, and the reader drops out of the test's numbers.
+      expect(one).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
+    }
+    // The halves' ids are `a` and `b`: they fit too.
+    for (const v of experimentFor('load', 'off', null).variants) expect(v.id).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
+  })
+
+  it('experiment: two halves, 50/50 — the saved test while they are its halves, another test (a new id) as soon as one is not', () => {
+    expect(EXPERIMENT_DEFAULT_MODES).toEqual(['load', 'off'])
+    expect((['load', 'view', 'off'] as const).map(playerOfMode)).toEqual([
+      { fullscreen: true, opens: 'load' },
+      { fullscreen: true, opens: 'view' },
+      { fullscreen: false, opens: 'load' },
+    ])
+    const fresh = experimentFor('load', 'off', null, () => 'ab-1')
+    expect(fresh).toEqual({
+      id: 'ab-1',
+      variants: [
+        { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' } },
+        { id: 'b', weight: 50, player: { fullscreen: false, opens: 'load' } },
+      ],
+    })
+    expect(experimentModes(fresh)).toEqual(['load', 'off'])
+    expect(experimentModes(null)).toBeNull()
+    expect(experimentModes({ id: 't', variants: [fresh.variants[0]!] })).toBeNull()
+
+    // A saved test whose «Standard» half kept another opening: it is that test as it is, not a rewritten one.
+    const saved = { id: 'ab-saved', variants: [fresh.variants[0]!, { id: 'b', weight: 50, player: { fullscreen: false, opens: 'view' as const } }] }
+    const again = experimentFor('load', 'off', saved, () => 'ab-2')
+    expect(again).toEqual(saved)
+    expect(again).not.toBe(saved)
+    // Another comparison is another test: its results never land under the saved one's id.
+    expect(experimentFor('load', 'view', saved, () => 'ab-2')).toMatchObject({ id: 'ab-2', variants: [{ player: { fullscreen: true, opens: 'load' } }, { player: { fullscreen: true, opens: 'view' } }] })
+    expect(experimentFor('off', 'load', saved, () => 'ab-3').id).toBe('ab-3')
   })
 
   it('player: full screen is on unless it is turned off, in what is read and in what is saved; a revision says the one it had (ADR-0054)', () => {

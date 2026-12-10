@@ -55,10 +55,17 @@ export const CATALOG: Raw[] = [
 const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
 /** As the service reads it: a draft that does not say has full screen on, opened when the page loads. */
-const playerOf = (draft: Raw): { fullscreen: boolean; opens: 'load' | 'view' } => ({
+const playerOf = (draft: Raw): { fullscreen: boolean; opens: 'load' | 'view'; hints?: false } => ({
   fullscreen: draft?.player?.fullscreen !== false,
   opens: draft?.player?.opens === 'view' ? 'view' : 'load',
+  // The first-time hints: only turned off is kept.
+  ...(draft?.player?.hints === false ? { hints: false as const } : {}),
 })
+/** As the service reads it: a draft that says no test has none; one that does keeps it, each half with a whole player. */
+const experimentOf = (draft: Raw): Raw | null =>
+  draft?.experiment && Array.isArray(draft.experiment.variants)
+    ? { id: draft.experiment.id, variants: draft.experiment.variants.map((v: Raw) => ({ id: v.id, weight: v.weight, player: playerOf(v) })) }
+    : null
 /** As the service reads them: a draft that does not say names nobody and keeps the player's texts. */
 const brandOf = (source: Raw): { name: string | null; logoUrl: string | null } => ({
   name: typeof source?.brand?.name === 'string' ? source.brand.name : null,
@@ -75,6 +82,7 @@ const stateOf = (exp: Raw): string =>
     draft: {
       ...exp.draft,
       player: playerOf(exp.draft),
+      experiment: experimentOf(exp.draft),
       brand: brandOf(exp.draft),
       labels: labelsOf(exp.draft),
       // A video that names no brand is the same with or without the key.
@@ -253,7 +261,7 @@ export class FakeBackend {
       const number = Math.max(0, ...exp.revisions.map((r: Raw) => r.number)) + 1
       exp.revisions = [
         // Each revision keeps the configuration it went out with, as the service's do.
-        { number, publishedBy: 'management', publishedAt: '2026-11-05T12:00:00.000Z', videos: exp.draft.videos.length, player: { ...playerOf(exp.draft) } },
+        { number, publishedBy: 'management', publishedAt: '2026-11-05T12:00:00.000Z', videos: exp.draft.videos.length, player: { ...playerOf(exp.draft) }, experiment: experimentOf(exp.draft) },
         ...exp.revisions,
       ]
       exp.publishedRevision = number
@@ -289,6 +297,7 @@ export class FakeBackend {
       binding: { slot: null },
       theme: exp.draft.theme,
       player: playerOf(exp.draft),
+      experiment: experimentOf(exp.draft),
       brand: brandOf(exp.draft),
       labels: labelsOf(exp.draft),
       videos: exp.draft.videos.map((v: Raw) => {

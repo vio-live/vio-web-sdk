@@ -363,6 +363,48 @@ describe('StudioClient — one method per operation', () => {
     expect(requests[2]!.body).toEqual({ slotId: null, sponsorId: 1338 })
   })
 
+  it('the A/B test of the player travels with the draft and comes back with the experience and its revisions', async () => {
+    const test = {
+      id: 'ab-20261210-k3f9x2',
+      variants: [
+        { id: 'a', weight: 50, player: { fullscreen: true, opens: 'load' as const } },
+        { id: 'b', weight: 50, player: { fullscreen: false, opens: 'load' as const } },
+      ],
+    }
+    const { client, requests } = fakeTransport(() => ({
+      ...experience,
+      draft: { ...experience.draft, experiment: test },
+      revisions: [
+        { number: 2, player: { fullscreen: true }, experiment: test },
+        { number: 1, player: { fullscreen: true }, experiment: null },
+      ],
+    }))
+    const saved = await client.updateDraft({ id: 5, version: 3 }, { draft: { schemaVersion: 1, theme: {}, experiment: test, videos: [] } })
+    expect((requests[0]!.body as { draft: Record<string, unknown> }).draft).toEqual({
+      schemaVersion: 1,
+      theme: {},
+      player: { fullscreen: true, opens: 'load' },
+      experiment: test,
+      brand: { name: null, logoUrl: null },
+      labels: { products: null, cue: null, sale: null, freeShipping: null },
+      videos: [],
+    })
+    expect(saved.draft.experiment).toEqual(test)
+    expect(saved.revisions!.map((r) => [r.number, r.experiment?.id ?? null])).toEqual([
+      [2, 'ab-20261210-k3f9x2'],
+      [1, null],
+    ])
+    // The first-time hints next to it: turned off they travel with the player; on, nothing is said.
+    await client.updateDraft({ id: 5, version: 4 }, { draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load', hints: false }, videos: [] } })
+    expect((requests[1]!.body as { draft: Record<string, unknown> }).draft.player).toEqual({ fullscreen: true, opens: 'load', hints: false })
+    await client.updateDraft({ id: 5, version: 4 }, { draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load', hints: true }, videos: [] } })
+    expect((requests[2]!.body as { draft: Record<string, unknown> }).draft.player).toEqual({ fullscreen: true, opens: 'load' })
+    requests.length = 1
+    // Ending the test: a draft that says none sends no `experiment` at all.
+    await client.updateDraft({ id: 5, version: 4 }, { draft: { schemaVersion: 1, theme: {}, experiment: null, videos: [] } })
+    expect('experiment' in (requests[1]!.body as { draft: Record<string, unknown> }).draft).toBe(false)
+  })
+
   it('publish and rollback carry the version that was read; delete and revisions', async () => {
     const { client, requests } = fakeTransport((req) => (req.path.endsWith('/revisions') ? [{ number: 1 }, { number: 2 }] : experience))
     expect(await client.publish({ id: 5, version: 3 })).toMatchObject({ publishedRevision: 2, version: 6 })

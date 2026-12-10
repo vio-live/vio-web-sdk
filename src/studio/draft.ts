@@ -24,6 +24,8 @@ import type {
   StudioLabels,
   StudioMedia,
   StudioMediaStatus,
+  StudioExperiment,
+  StudioExperimentVariant,
   StudioPlayer,
   StudioPlayerMode,
   StudioProductRef,
@@ -177,10 +179,13 @@ export function fromDraft(raw: unknown): StudioDraft {
   const d = isRecord(raw) ? raw : {}
   const theme: Record<string, string> = {}
   if (isRecord(d.theme)) for (const [k, v] of Object.entries(d.theme)) theme[k] = String(v ?? '')
+  const experiment = fromExperiment(d.experiment)
   return {
     schemaVersion: typeof d.schemaVersion === 'number' ? d.schemaVersion : 1,
     theme,
     player: fromPlayer(d.player),
+    // Only a draft that runs a test carries one.
+    ...(experiment ? { experiment } : {}),
     brand: fromBrand(d.brand),
     labels: fromLabels(d.labels),
     videos: list(d.videos).map(fromVideo),
@@ -194,20 +199,87 @@ export function fromDraft(raw: unknown): StudioDraft {
  */
 export function fromPlayer(raw: unknown): StudioPlayer {
   const given = isRecord(raw) ? raw : {}
-  return { fullscreen: given.fullscreen !== false, opens: given.opens === 'view' ? 'view' : 'load' }
+  return {
+    fullscreen: given.fullscreen !== false,
+    opens: given.opens === 'view' ? 'view' : 'load',
+    // The first-time hints are on unless they are turned off: only that is said.
+    ...(given.hints === false ? { hints: false } : {}),
+  }
 }
 
 /** The one choice the editor shows for a player, and back. */
 export const playerMode = (player: StudioPlayer): StudioPlayerMode => (player.fullscreen ? player.opens : 'off')
+export const playerOfMode = (mode: StudioPlayerMode): StudioPlayer =>
+  mode === 'off' ? { fullscreen: false, opens: 'load' } : { fullscreen: true, opens: mode }
+
+// ── The A/B test of the player ──────────────────────────────────────────────
+
+/** An `experiment` as the service sends it; null when there is none (or it is not one). */
+export function fromExperiment(raw: unknown): StudioExperiment | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || !Array.isArray(raw.variants)) return null
+  return {
+    id: raw.id,
+    variants: raw.variants.filter(isRecord).map(
+      (v): StudioExperimentVariant => ({ id: String(v.id ?? ''), weight: Number(v.weight) || 0, player: fromPlayer(v.player) }),
+    ),
+  }
+}
+
+/** What each half of a new test gets until the editor says otherwise: A the full screen opened on load, B the reel in the article. */
+export const EXPERIMENT_DEFAULT_MODES: readonly [StudioPlayerMode, StudioPlayerMode] = ['load', 'off']
+
+/**
+ * An id for a NEW test: `ab-<date>-<six random characters>` (`ab-20261210-k3f9x2`).
+ * Lowercase letters, digits and hyphens, well within the service's 40 — and
+ * within what the analytics keep (`[A-Za-z0-9._:-]`, 64).
+ */
+export function newExperimentId(now: Date = new Date(), random: () => number = Math.random): string {
+  const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`
+  let tail = ''
+  for (let i = 0; i < 6; i++) tail += '0123456789abcdefghijklmnopqrstuvwxyz'[Math.min(35, Math.max(0, Math.floor(random() * 36)))]
+  return `ab-${day}-${tail}`
+}
+
+/** What the two halves of a test get, as the editor shows them; `null` for a test that is not two halves. */
+export function experimentModes(experiment: StudioExperiment | null | undefined): [StudioPlayerMode, StudioPlayerMode] | null {
+  const [a, b] = experiment?.variants ?? []
+  return a && b && experiment!.variants.length === 2 ? [playerMode(a.player), playerMode(b.player)] : null
+}
+
+/**
+ * The test for those two halves, split 50/50. While they are what the SAVED
+ * test has, it is that test — same id: going back to it is no change. As soon
+ * as a half gets something else it is another test, with a new id: the
+ * results of two different comparisons never end up under one.
+ */
+export function experimentFor(
+  a: StudioPlayerMode,
+  b: StudioPlayerMode,
+  saved: StudioExperiment | null | undefined,
+  newId: () => string = newExperimentId,
+): StudioExperiment {
+  const savedModes = experimentModes(saved)
+  if (saved && savedModes && savedModes[0] === a && savedModes[1] === b) return JSON.parse(JSON.stringify(saved)) as StudioExperiment
+  return {
+    id: newId(),
+    variants: [
+      { id: 'a', weight: 50, player: playerOfMode(a) },
+      { id: 'b', weight: 50, player: playerOfMode(b) },
+    ],
+  }
+}
 
 export function fromRevision(raw: unknown): StudioRevision {
   const r = isRecord(raw) ? raw : {}
+  const experiment = fromExperiment(r.experiment)
   return {
     number: Number(r.number),
     publishedBy: textOrNull(r.publishedBy),
     publishedAt: textOrNull(r.publishedAt),
     videos: numOrNull(r.videos),
     player: isRecord(r.player) ? fromPlayer(r.player) : null,
+    // Only a revision that went out with a test says one.
+    ...(experiment ? { experiment } : {}),
     document: r.document ?? null,
   }
 }
@@ -335,10 +407,14 @@ export function normalizeDraft(draft: Partial<StudioDraftInput> | null | undefin
     const value = draft?.labels?.[key]
     labels[key] = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : null
   }
+  const test = fromExperiment(draft?.experiment)
+  const experiment = test && { id: test.id.trim(), variants: test.variants.map((v) => ({ ...v, id: v.id.trim() })) }
   return {
     schemaVersion: 1,
     theme,
     player: fromPlayer(draft?.player),
+    // A draft without a test says nothing of one: the service reads that as none.
+    ...(experiment ? { experiment } : {}),
     brand: brandOf(draft?.brand),
     labels,
     videos: (draft?.videos ?? []).map((v) => ({

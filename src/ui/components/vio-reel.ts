@@ -29,7 +29,9 @@
  *     the last comes the first and before the first the last, whatever moves
  *     them (the finger, the arrows, the keys, a video that ends). Only
  *     the video on screen and its neighbours exist, and only the next one is
- *     downloaded ahead. Vio can turn this off for an experience
+ *     made ready ahead — its start, once the one on screen has frames — so
+ *     going on to it is not a wait («The next video is ready», below). Vio
+ *     can turn this off for an experience
  *     (`player.fullscreen`, ADR-0054): then there is no button and the reel
  *     stays in the article, whatever the page sets — a configuration is tried
  *     from Vio, not by changing the page. Its videos are then drawn one below
@@ -94,8 +96,22 @@ import { LitElement, adoptStyles, css, html, nothing } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ifDefined } from 'lit/directives/if-defined.js'
 import { repeat } from 'lit/directives/repeat.js'
+import { keyed } from 'lit/directives/keyed.js'
+import { ref as elementRef } from 'lit/directives/ref.js'
 import { Vio } from '../../core/client.js'
 import { ReelTracker, type ReelEventFields, type ReelVideoEvent, type ReelVideoRef } from './reel-tracker.js'
+import { markReelHintSeen, reelHintSeen, reelHintsOn, type ReelHint } from './reel-hints.js'
+import { hideBroken, nextArrival, photoIn, productsAtHand, reelArriveStyles, warmPhotos, type ReelArrival } from './reel-arrive.js'
+import {
+  REEL_SKELETON_DELAY_MS,
+  REEL_SKELETON_HANDOVER_MS,
+  reelBarShapes,
+  reelCardShapes,
+  reelComing,
+  reelSkeleton,
+  reelSkeletonStyles,
+  type ReelSlideShape,
+} from './reel-skeleton.js'
 import type { AnalyticsCommerce } from '../../core/analytics/analytics-manager.js'
 import {
   activeProductAt,
@@ -116,6 +132,7 @@ import {
   type ExperienceVideo,
   removeCachedExperience,
 } from '../../core/experience.js'
+import { firstExposure, placeReader, type ExperimentAssignment } from '../../core/experiment.js'
 import { displayPrice, formatPrice, getGlobalCountryCode, primaryImageUrl, type Product } from '../../core/types.js'
 import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
@@ -125,7 +142,7 @@ import { DISCOUNT_TEXT } from '../discount-texts.js'
 import { emitCta, trackCtaClicks, type CtaContextFn } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
 import { msUntilAnyPromotionChange } from '../../core/promotions.js'
-import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, wantsHlsJs, type AttachedSource } from '../hls.js'
+import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, savesData, wantsHlsJs, type AttachedSource, type BufferMode } from '../hls.js'
 import { holdConnection, whenConnectionFree } from '../../core/connection.js'
 import { campaignFreeShippingAppliesIn } from '../../core/campaign-free-shipping.js'
 import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
@@ -135,7 +152,7 @@ import { preconnect } from '../../core/preload.js'
 import { ENVIRONMENT_URLS } from '../../core/environments.js'
 import { ensureCommerceShell, openCommerceCart } from '../commerce-shell.js'
 import { lockPageScroll, unlockPageScroll } from '../page-scroll-lock.js'
-import { REEL_AXIS_LOCK_PX, REEL_SETTLE_MS, reelDragOffset, reelSettle } from '../reel-swipe.js'
+import { REEL_AXIS_LOCK_PX, REEL_SETTLE_MS, REEL_SWIPE_CLICK_MS, REEL_TAP_SLOP_PX, reelDragOffset, reelSettle } from '../reel-swipe.js'
 
 /** A row of cards the reader moved is at rest when it has not scrolled for this long. */
 const RAIL_REST_MS = 160
@@ -160,6 +177,13 @@ const OPEN_FADE_MS = 240
 const STACK_SWITCH_MARGIN = 0.05
 /** How many times in a row a start the browser cut short is asked again for the same video. */
 const MAX_PLAY_RETRIES = 3
+/** How long the sound is offered in the middle of a reel that covers the screen; after it the corner button is the way. */
+export const REEL_SOUND_OFFER_MS = 6000
+/** How long a first-time hint (./reel-hints.ts) stays, and the pause before each one. */
+export const REEL_HINT_MS = 3500
+export const REEL_HINT_REST_MS = 800
+/** A row of cards has more to slide to when this much of it is out of sight: less is the edge of a card, not a product. */
+export const REEL_ROW_ROOM_PX = 40
 /** `play()` was interrupted (a pause, a new source) — not refused by the browser's autoplay policy (`NotAllowedError`). */
 const isAbortError = (err: unknown): boolean => (err as { name?: unknown } | null)?.name === 'AbortError'
 export const REEL_TEMPLATE_ID = 'reel'
@@ -195,6 +219,9 @@ interface Attachment {
   source: AttachedSource | Promise<AttachedSource>
 }
 
+/** What a video that was let go before its source went in holds: nothing. */
+const NO_SOURCE: AttachedSource = { player: 'browser', buffer() {}, detach() {} }
+
 interface Drag {
   id: number
   x: number
@@ -220,6 +247,10 @@ export function formatReelTime(seconds: number): string {
 const ICON = {
   soundOn: html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16.5 9a4 4 0 0 1 0 6" /><path d="M19 6.5a8 8 0 0 1 0 11" /></svg>`,
   soundOff: html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9.5l5 5" /><path d="M22 9.5l-5 5" /></svg>`,
+  /* The same speaker, for the offer in the middle of the video. */
+  soundOffer: html`<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9.5l5 5" /><path d="M22 9.5l-5 5" /></svg>`,
+  /* A hand, its first finger up: what the first-time hints move. */
+  finger: html`<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14V4.75a1.75 1.75 0 0 1 3.5 0V11" /><path d="M12.5 10.25a1.6 1.6 0 0 1 3.2 0V12" /><path d="M15.7 11.25a1.55 1.55 0 0 1 3.1 0V15a6 6 0 0 1-6 6h-1.3a5.2 5.2 0 0 1-4.1-2l-2.6-3.4a1.5 1.5 0 0 1 2.3-1.9L9 15.6" /></svg>`,
   bag: html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>`,
   expand: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5" /><path d="M20 9V4h-5" /><path d="M4 15v5h5" /><path d="M20 15v5h-5" /></svg>`,
   close: html`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>`,
@@ -293,6 +324,9 @@ const reelStyles = css`
   }
   /* The vertical gesture is the reel's; a sideways one still moves the cards. */
   :host([data-expanded]) .surface.many { touch-action: pan-x; }
+  /* On the cards too (Angelo, 2026-12-10): the row scrolls, so it answers for itself — without this the
+     browser kept the vertical gesture that started on a card and the video did not change. */
+  :host([data-expanded]) .surface.many .rail { touch-action: pan-x; }
   .surface:focus { outline: none; }
   /* Full screen off and several videos: one below the other, the page's scroll between them. */
   .stack { display: grid; gap: var(--vio-reel-stack-gap, 16px); }
@@ -323,6 +357,43 @@ const reelStyles = css`
     width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: rgba(20,20,20,.45); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
   }
+  /* The sound, offered in the middle while the reel covers the screen: a mark over the video, which is the button under it. */
+  .unmute {
+    position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; pointer-events: none; color: #fff;
+  }
+  .unmute span {
+    width: 88px; height: 88px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: rgba(20,20,20,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .unmute b, .hint b {
+    max-width: 80%; padding: 7px 14px; border-radius: 999px; background: rgba(20,20,20,.55);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    font-size: 13px; line-height: 1.2; font-weight: 600; letter-spacing: .02em; text-align: center;
+  }
+  /* What a first-time reader on a phone is shown once the sound mark is gone: a finger that moves to the next video,
+     one that slides along the row of products, then one on a product card. Drawings — they take no touch: what is
+     under them answers, and nothing moves but the drawing. */
+  .hint {
+    position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; pointer-events: none; color: #fff;
+  }
+  .hint i {
+    flex: 0 0 auto; width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: rgba(20,20,20,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .hint b { max-width: min(86%, 300px); }
+  /* The finger travels: its room above and below is kept, so it never runs over its text. */
+  .hint.swipe i { margin: 44px 0; }
+  /* In the card itself, so it moves with the row: the finger on the product's picture, its text under it. */
+  .hint.product { gap: 8px; align-items: flex-start; padding-left: 8px; }
+  .hint.product i { width: 50px; height: 50px; margin-left: 23px; }
+  .hint.product i, .hint.product b { background: rgba(20,20,20,.78); }
+  /* Over the row of cards (its 132px, above the carousel's padding), not in it: the row is not made longer, and it
+     does not carry the finger away. The finger travels sideways above its text. */
+  .hint.row { top: auto; bottom: 12px; height: 132px; gap: 8px; }
+  .hint.row i { width: 50px; height: 50px; }
+  .hint.row i, .hint.row b { background: rgba(20,20,20,.78); }
 
   /* Top: a soft shade and a blurred corner behind the brand and the title; the controls to the right. */
   .shade-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 144px; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,.2) 50%, transparent); }
@@ -425,12 +496,6 @@ const reelStyles = css`
   .card .free { margin-left: auto; background: var(--vio-discount-bg, #edf4ea); color: var(--vio-discount-color, #29462c); }
   .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; }
   .card .now i { width: 6px; height: 6px; border-radius: 50%; background: var(--_mark); }
-  /* The products are on their way: the card keeps its place. */
-  .card.loading { --_ph: var(--vio-color-surface-muted, #f2f2f2); }
-  .card.loading .n {
-    height: 34px;
-    background: linear-gradient(var(--_ph), var(--_ph)) 0 4px / 78% 10px no-repeat, linear-gradient(var(--_ph), var(--_ph)) 0 22px / 48% 10px no-repeat;
-  }
   .seek {
     display: flex; align-items: center; gap: 8px; padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom));
     font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.9);
@@ -468,16 +533,25 @@ const reelStyles = css`
   .seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .seek input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 2px; }
 
-  .skeleton { height: 100%; background: linear-gradient(90deg, #1a1a1a 25%, #262626 37%, #1a1a1a 63%); background-size: 400% 100%; }
-  @keyframes vio-reel-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
   @keyframes vio-reel-spin { to { transform: rotate(360deg); } }
   @keyframes vio-reel-mark { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  @keyframes vio-reel-unmute { 0% { opacity: 0; transform: scale(.9); } 5%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+  @keyframes vio-reel-unmute-ring { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.45); } 70%, 100% { box-shadow: 0 0 0 18px rgba(255,255,255,0); } }
+  @keyframes vio-reel-swipe { 0% { opacity: 0; transform: translateY(44px); } 18% { opacity: 1; } 68% { opacity: 1; transform: translateY(-44px); } 100% { opacity: 0; transform: translateY(-44px); } }
+  @keyframes vio-reel-row { 0% { opacity: 0; transform: translateX(56px); } 18% { opacity: 1; } 68% { opacity: 1; transform: translateX(-56px); } 100% { opacity: 0; transform: translateX(-56px); } }
+  @keyframes vio-reel-press { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,255,255,.55); } 35% { transform: scale(.84); box-shadow: 0 0 0 0 rgba(255,255,255,.55); } 75% { transform: scale(1); box-shadow: 0 0 0 16px rgba(255,255,255,0); } }
   @keyframes vio-reel-dot { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--_mark) 24%, transparent); } }
   @media (prefers-reduced-motion: no-preference) {
-    .skeleton { animation: vio-reel-shimmer 1.4s ease infinite; }
     .wait i { animation: vio-reel-spin 2s linear infinite; }
     .card.current::after { animation: vio-reel-mark 2.4s ease-in-out infinite; }
     .card .now i { animation: vio-reel-dot 2.4s ease-in-out infinite; }
+    .unmute, .hint { animation: vio-reel-unmute var(--_for, 6s) ease both; }
+    .hint.swipe i { animation: vio-reel-swipe 1.6s ease-in-out infinite; }
+    .hint.row i { animation: vio-reel-row 1.6s ease-in-out infinite; }
+    /* A row at its far end: what is out of sight is behind it, and the finger goes the other way. */
+    .hint.row.back i { animation-direction: reverse; }
+    .hint.product i { animation: vio-reel-press 1.3s ease-in-out infinite; }
+    .unmute span { animation: vio-reel-unmute-ring 1.8s ease-out infinite; }
   }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 `
@@ -521,6 +595,26 @@ export class VioReel extends LitElement {
    */
   @property({ type: String, attribute: 'free-shipping-label' }) freeShippingLabel = 'Fri frakt'
   /**
+   * Under the sound mark in the middle of a reel that covers the screen (see
+   * `soundOffer`). Empty: the mark alone. The button's name for a screen
+   * reader stays «Slå på lyd».
+   */
+  @property({ type: String, attribute: 'unmute-label' }) unmuteLabel = 'Trykk for lyd'
+  /**
+   * Under the finger a first-time reader on a phone sees move up, once, in a
+   * reel of several videos that covers the screen (see `syncHints`). Empty:
+   * the finger alone.
+   */
+  @property({ type: String, attribute: 'swipe-hint-label' }) swipeHintLabel = 'Sveip opp for neste video'
+  /**
+   * Under the finger that slides along the row of products, the hint after
+   * that one — only for a video with more cards than its row shows. Empty:
+   * the finger alone.
+   */
+  @property({ type: String, attribute: 'row-hint-label' }) rowHintLabel = 'Sveip for flere produkter'
+  /** Under the finger that presses a product card, the last hint. Empty: the finger alone. */
+  @property({ type: String, attribute: 'product-hint-label' }) productHintLabel = 'Trykk for å se produktet'
+  /**
    * The reel covers the screen, its videos a feed the finger moves through.
    * The reader's expand button sets it; a page can set it too (a reel that
    * opens that way) and hears `vio:reel-expanded` when it changes. It stays
@@ -547,6 +641,8 @@ export class VioReel extends LitElement {
   private readonly slotRegistration = new SlotRegistration(this, 'reel')
 
   @state() private doc: Experience | null = null
+  /** The A/B test this reader is in and their half of it (core/experiment.ts); `null` when the experience on screen runs none, and in a preview. */
+  private test: ExperimentAssignment | null = null
   @state() private products = new Map<number, Product>()
   /** The products' answer is in (whatever it brought); until then the cards are placeholders. */
   @state() private productsReady = false
@@ -555,6 +651,10 @@ export class VioReel extends LitElement {
   @state() private status: Status = 'idle'
   @state() private active = 0
   @state() private muted = true
+  /** The sound was offered in the middle for its seconds, or the reader went on to a product or the cart: the corner button is the way from here. */
+  @state() private soundOfferSpent = false
+  /** The first-time hint on screen (./reel-hints.ts). */
+  @state() private hint: ReelHint | null = null
   @state() private playing = false
   /** Where the video on screen is, and how long it is (seconds). */
   @state() private time = 0
@@ -576,6 +676,8 @@ export class VioReel extends LitElement {
   private attached = new Map<number, Attachment>()
   private observer: IntersectionObserver | null = null
   private unobserveImpression: (() => void) | null = null
+  /** The same impression, watched on the surface while the reel covers the screen (see `observeForAnalytics`). */
+  private unobserveCover: (() => void) | null = null
   private listTracked = new Set<string>()
   /** The video events of the experience on screen (null before it is ready). */
   private tracker: ReelTracker | null = null
@@ -587,8 +689,33 @@ export class VioReel extends LitElement {
   private userPlayed = false
   /** The browser refused to start the video by itself: the reel does not insist. */
   private autoplayBlocked = false
+  /** The reader turned the sound off: it is their choice, nothing offers it again. */
+  private soundOffByReader = false
+  private soundOfferTimer: ReturnType<typeof setTimeout> | undefined
+  /** The pause before the next hint, then the seconds of the one on screen. */
+  private hintTimer: ReturnType<typeof setTimeout> | undefined
+  /** The finger along the row goes the other way (see `rowAtEnd`); decided when that hint is shown. */
+  private hintBack = false
+  /** The card the finger of the product hint is on (see `cardInSight`). */
+  private hintCard: number | undefined
   /** How many times in a row the browser cut a video's start short (see `tryPlay`). */
   private cutShort = new WeakMap<HTMLVideoElement, number>()
+  /** The neighbours the reel has readied, or tried to: once per source (see `prime`). */
+  private primed = new WeakSet<HTMLVideoElement>()
+  /** The neighbours being readied now: started in silence, to rest on their first frame. */
+  private priming = new Set<HTMLVideoElement>()
+  /** A `play` event that comes from the reel readying a neighbour, still to arrive: nobody's play. */
+  private primeOwed = new WeakSet<HTMLVideoElement>()
+  /** Which way the reader last moved through the feed: the neighbour on that side is the one readied (`nextIndex`). */
+  private heading: 1 | -1 = 1
+  /** Which of the strip's players draws each video on it: position → player (see `playersFor`). */
+  private players = new Map<number, number>()
+  /** A player whose last source is still being taken out: the next one waits for it. */
+  private releasing = new WeakMap<HTMLVideoElement, Promise<void>>()
+  /** The players a tap of the reader's has allowed to be heard (see `allowSound`). */
+  private soundAllowed = new WeakSet<HTMLVideoElement>()
+  /** This browser stopped the video on screen when a neighbour was started: on this page the reel does not start another. */
+  private primingStops = false
   /** The reader is moving the bar: the video's own clock does not move it meanwhile. */
   private scrubbing = false
   private tabVisible = true
@@ -627,7 +754,7 @@ export class VioReel extends LitElement {
     return this.slotRegistration.campaignId
   }
 
-  static override styles = [promotionPriceStyles, reelStyles]
+  static override styles = [promotionPriceStyles, reelStyles, reelArriveStyles, reelSkeletonStyles]
 
   // ── The view and where it sits ────────────────────────────────────────────
 
@@ -743,6 +870,7 @@ export class VioReel extends LitElement {
     this.loadToken++
     this.teardownPlayback()
     this.freeConnection()
+    this.dropSkeletons()
     // The page took the element away while its view covered the screen: the view goes with it.
     this.syncStage()
     try {
@@ -756,6 +884,8 @@ export class VioReel extends LitElement {
     }
     this.unobserveImpression?.()
     this.unobserveImpression = null
+    this.unobserveCover?.()
+    this.unobserveCover = null
     this.slotRegistration.clear()
   }
 
@@ -785,6 +915,37 @@ export class VioReel extends LitElement {
     if (changed.has('expanded') && this.expanded) {
       this.openedOnce = true
       this.stopSelfOpen()
+      // Every time the reel takes the screen, a sound the reader has not decided about is offered anew.
+      this.renewSoundOffer()
+    }
+    // Another video, or another experience, takes the place: what is around it comes in anew (./reel-arrive.ts).
+    // One below the other nothing takes anything's place: every video keeps its own block.
+    if (changed.has('active') || changed.has('doc')) {
+      if (!this.stacked) this.arrival = nextArrival(this.arrival)
+      // A video that takes the place without a frame of its own yet has its poster drawn over it (`veil`).
+      const el = this.doc ? this.videoEl(this.active) : null
+      this.veil = !el || el.readyState < 2 ? { index: this.active, gone: false } : null
+    }
+    // The reel's first surface, drawn where its own shapes were showing (./reel-skeleton.ts): its row of cards
+    // does not come in again, and the bar's shape stays through the moment before its video is asked for.
+    // Another video, or the move to the whole screen, is an arrival like any other.
+    if (changed.has('doc') && !changed.get('doc') && this.doc) {
+      this.carried = this.skeletons && !this.expanded
+      if (this.skeletons) this.startHandover()
+    } else if (changed.has('doc') || changed.has('active') || changed.has('expanded')) this.carried = false
+    // Another video, another document: no card of it was drawn as a shape yet.
+    if (changed.has('doc') || changed.has('active')) this.shaped.clear()
+    // In the feed another video comes to rest where its slide showed its shapes (`renderComing`): the real parts
+    // take their place. Any other arrival — another document, the move to the whole screen — is not one.
+    if (changed.has('doc') || changed.has('active') || changed.has('expanded')) {
+      this.landed = changed.has('active') && !changed.has('doc') && !changed.has('expanded') && this.slides
+    }
+    // Nothing is on its way any more: the shapes that stood for it go.
+    if (!this.pending) this.dropSkeletons()
+    // It plays, or the reader moved it along its bar: the poster over it goes, once — a pause does not bring it back
+    // (what a video's own poster does).
+    if (this.veil && !this.veil.gone && this.veil.index === this.active && this.media === 'ready' && (this.playing || this.time > 0)) {
+      this.veil = { index: this.active, gone: true }
     }
   }
 
@@ -804,7 +965,16 @@ export class VioReel extends LitElement {
       })
     }
     if (changed.has('expanded') || changed.has('status')) this.syncStage()
+    // The reel took the screen after its products were in: it is watched there from now (see `observeForAnalytics`).
+    if (changed.has('expanded') && this.expanded && this.productsReady) this.observeForAnalytics()
     if (changed.has('freeShippingLabel')) this.askShipping()
+    if (changed.has('media') || changed.has('active') || changed.has('products') || changed.has('expanded')) this.warmAround()
+    if (this.pending) this.armSkeletons()
+    // The offer's seconds count from the first time it is drawn.
+    if (this.soundOfferTimer === undefined && this.soundOffer) {
+      this.soundOfferTimer = setTimeout(() => this.endSoundOffer(), REEL_SOUND_OFFER_MS)
+    }
+    this.syncHints()
   }
 
   /** What the last `load()` was for: the object itself, or the id. */
@@ -834,6 +1004,8 @@ export class VioReel extends LitElement {
     // The impression not sent yet is of what is on screen when it is sent, not of what this load replaces.
     this.unobserveImpression?.()
     this.unobserveImpression = null
+    this.unobserveCover?.()
+    this.unobserveCover = null
     this.teardownPlayback()
     this.tracker = null
     this.doc = null
@@ -935,6 +1107,8 @@ export class VioReel extends LitElement {
       return
     }
 
+    // An experience that runs an A/B test: this reader's half, before anything is drawn or takes the screen.
+    experience = this.placeInTest(experience)
     this.doc = experience
     this.applyTheme(experience)
     if (!experience.videos.length) {
@@ -948,6 +1122,8 @@ export class VioReel extends LitElement {
       visit: () => this.visitId(),
     })
     this.warmVideoHost(experience)
+    // The cards start from the products the page already has; the reel's own answer takes their place below.
+    this.products = this.productsOfPage(experience)
     this.status = 'ready'
     const products = await this.fetchProducts(experience)
     if (token !== this.loadToken) return
@@ -957,7 +1133,49 @@ export class VioReel extends LitElement {
     this.askShipping()
     this.observeForAnalytics()
     // The list of the video on screen waited for its products' names and prices.
-    if (this.visible && this.activatedOnce) this.trackVideoList(this.active)
+    // `shown`, as on arrival at a video: a reel that covers the screen is seen
+    // even while its place in the article is out of sight (it was never counted there).
+    if (this.shown && this.activatedOnce) this.trackVideoList(this.active)
+  }
+
+  /**
+   * The experience as this reader gets it. One that runs an A/B test
+   * (`experiment`) splits its readers: each gets their half's `player` in the
+   * place of the document's — the half is chosen once per browser and test
+   * and kept (core/experiment.ts) — and every event of the reel says which
+   * test and which half. The document itself (the one this browser keeps) is
+   * not touched. An editor's preview is no reader: it shows the document's own.
+   *
+   * `experiment_exposure` goes out here, once per page view: the reader is in
+   * the half whether or not they ever get to the reel, and a half that keeps
+   * the reel down in the article must count the ones who never scroll to it.
+   */
+  private placeInTest(experience: Experience): Experience {
+    this.test = null
+    if (!experience.experiment || this.preview || experience.preview === true) return experience
+    let mayPersist = true
+    try {
+      mayPersist = Vio.analytics.mayPersist !== false
+    } catch {
+      /* as a host that asked for nothing */
+    }
+    const placed = placeReader(experience.experiment, experience.player, { persist: mayPersist })
+    if (!placed.assignment) return experience
+    this.test = placed.assignment
+    const mine = { ...experience, player: placed.player }
+    if (firstExposure(experience.id, placed.assignment.experimentId)) {
+      try {
+        const credit = this.attribution(mine)
+        const campaignId = (credit as { campaignId?: unknown }).campaignId
+        this.trackSafe('experiment_exposure', {
+          // Sent before the page's bootstrap may be in: the experience's own campaign then, as for a tap.
+          context: { ...credit, campaignId: typeof campaignId === 'number' ? campaignId : mine.campaignId, ...this.experienceContext(mine) },
+        })
+      } catch {
+        /* analytics never breaks a load */
+      }
+    }
+    return mine
   }
 
   /** A state the reel does not leave by itself: none of it needs the connection first any more. */
@@ -1283,6 +1501,43 @@ export class VioReel extends LitElement {
   }
 
   /**
+   * The strip is drawn by a few players that stay (Angelo, 2026-12-10: «al
+   * deslizar al siguiente vídeo se pone en mute de nuevo»). A browser that
+   * lets a video be heard only after a tap — every iPhone — keeps that word
+   * per `<video>` element, and a swipe is not a tap: with a new element for
+   * every video that enters, each one started silent again. So in the feed the
+   * video that enters gets the element of the one that left, with a new
+   * source, and what the reader's tap allowed stays (`allowSound`).
+   *
+   * A video on the strip keeps its player for as long as it is drawn. A
+   * newcomer takes a free one: in the feed the one a departing video frees;
+   * where a single video is drawn (the article) one that was not in use, as
+   * before — the element is new for every video there. Listed in the order of
+   * the players, which never changes: an element that stays is never moved in
+   * the document (a moved video element can lose its playback).
+   */
+  private playersFor(mounted: number[]): Array<{ index: number; player: number }> {
+    const before = this.players
+    const now = new Map<number, number>()
+    for (const i of mounted) {
+      const had = before.get(i)
+      if (had !== undefined) now.set(i, had)
+    }
+    const used = new Set(before.values())
+    for (const i of mounted) {
+      if (now.has(i)) continue
+      const taken = new Set(now.values())
+      let player = 0
+      // Alone on the strip: past the ones in use until now, so it is a new element.
+      if (mounted.length === 1) while (used.has(player)) player++
+      while (taken.has(player)) player++
+      now.set(i, player)
+    }
+    this.players = now
+    return Array.from(now, ([index, player]) => ({ index, player })).sort((a, b) => a.player - b.player)
+  }
+
+  /**
    * With two videos the other one is the next and the previous: before the
    * strip moves it is put on the side the gesture goes to. By hand, like the
    * strip itself — a render in the middle of a gesture would touch the video
@@ -1529,6 +1784,8 @@ export class VioReel extends LitElement {
 
   private teardownPlayback(): void {
     this.stopPromotions()
+    this.stopSoundOfferTimer()
+    this.endHint()
     this.releaseHeldStart()
     this.tracker?.flush()
     this.observer?.disconnect()
@@ -1552,11 +1809,21 @@ export class VioReel extends LitElement {
     this.settleTimer = null
     this.stopRail()
     this.settling = false
-    for (const [, a] of this.attached) void Promise.resolve(a.source).then((s) => s.detach()).catch(() => undefined)
+    // Each source is out of its element before another document's goes in: the elements may stay (`playersFor`).
+    for (const i of Array.from(this.attached.keys())) this.detach(i)
     this.attached.clear()
+    this.priming.clear()
+    this.primed = new WeakSet()
+    this.primeOwed = new WeakSet()
+    this.heading = 1
   }
 
   private pauseAll(): void {
+    // One the reel was readying stops with the rest, and may be readied again when the reader is back.
+    for (const v of Array.from(this.priming)) {
+      this.primed.delete(v)
+      this.restPrimed(v)
+    }
     // Unconditional: pausing a paused video is free, and `paused` lies in some environments.
     for (const v of this.videoEls().values()) v.pause?.()
     this.playing = false
@@ -1579,6 +1846,12 @@ export class VioReel extends LitElement {
       if (previous) this.tracker?.pause(previous)
       // A row the reader had just moved belonged to the video that leaves: it asks nothing of the next one.
       this.forgetRail()
+      // It was being readied: it rests at its start, and starts as any video the reader gets to.
+      this.restPrimed(this.videoEl(index))
+      // A step back: the reader is heading that way, and the one before is the one readied from here on.
+      // Any other arrival — a step on, a video that ended, a jump, the other one of two — heads on.
+      const count = doc.videos.length
+      this.heading = count > 2 && index === this.ringIndex(this.active - 1, count) ? -1 : 1
       this.active = index
       this.time = 0
       this.duration = 0
@@ -1605,7 +1878,8 @@ export class VioReel extends LitElement {
     for (const [i, v] of this.videoEls()) {
       if (i === index) continue
       v.muted = true
-      if (!v.paused) v.pause()
+      // One being readied goes on in silence until its first frame (`prime`).
+      if (!v.paused && !this.priming.has(v)) v.pause()
     }
     // A neighbour that was already buffered takes over without a wait.
     if (changed && video.readyState >= 2) this.markReady(index, video)
@@ -1616,10 +1890,10 @@ export class VioReel extends LitElement {
       return
     }
     if (this.active !== index) return
-    // Only the next neighbour is downloaded ahead (ADR-0042 point 3), and only where the reader
-    // goes on to it: in the feed, and one below the other, where it is the next block down.
-    if (this.stacked) void this.ensureAttached(index + 1)?.catch(() => undefined)
-    else if (this.expanded && doc.videos.length > 1) void this.ensureAttached(this.ringIndex(index + 1, doc.videos.length))?.catch(() => undefined)
+    // Only the video on screen downloads on; the others keep what they have.
+    this.syncBuffers()
+    // The view changed around a video that already has frames (the reel opened over the page): its next one is readied now.
+    if (this.media === 'ready') this.readyNext()
     if (changed) this.scrollCardIntoView(this.cueProductId, false)
     this.syncPlayback()
     if (this.shown) this.trackVideoList(index)
@@ -1632,12 +1906,22 @@ export class VioReel extends LitElement {
     if (existing) this.detach(index)
     const src = this.doc?.videos[index]?.media.playbackUrl
     if (!video || !src) return undefined
-    const pending = attachSource(video, src)
-    const entry: Attachment = { el: video, source: pending }
+    // The element drew another video a moment ago (`playersFor`) and still holds it: that one goes first.
+    for (const [i, a] of Array.from(this.attached)) if (i !== index && a.el === video) this.detach(i)
+    // A video that is not the one on screen holds its start and no more (`syncBuffers`).
+    const attach = () => attachSource(video, src, { buffer: index === this.active ? 'all' : 'start' })
+    // The element may have drawn another video until now: its last source is out before this one goes in.
+    const out = this.releasing.get(video)
+    const entry: Attachment = { el: video, source: undefined as unknown as Promise<AttachedSource> }
+    const pending = out ? out.then(() => (this.attached.get(index) === entry ? attach() : NO_SOURCE)) : attach()
+    entry.source = pending
     this.attached.set(index, entry)
     pending
       .then((s) => {
-        if (this.attached.get(index) === entry) entry.source = s
+        if (this.attached.get(index) !== entry) return
+        entry.source = s
+        // It may have become the one on screen (or stopped being it) while its player was on its way.
+        s.buffer(this.bufferFor(index))
       })
       .catch(() => {
         if (this.attached.get(index) === entry) this.attached.delete(index)
@@ -1649,7 +1933,173 @@ export class VioReel extends LitElement {
     const a = this.attached.get(index)
     if (!a) return
     this.attached.delete(index)
-    void Promise.resolve(a.source).then((s) => s.detach()).catch(() => undefined)
+    // Its source goes: whatever the reel had started in it stops, and a new source is readied anew.
+    if (this.priming.delete(a.el)) a.el.pause?.()
+    this.primed.delete(a.el)
+    // The element may draw another video next: nothing of this one's stays with it. (Taking a source out
+    // drops the events it still had to send, so a silent start that never said `play` is owed no more.)
+    this.cutShort.delete(a.el)
+    this.primeOwed.delete(a.el)
+    const source = a.source
+    if (typeof (source as Promise<AttachedSource>).then !== 'function') {
+      // At once: the element is free for its next source before anyone gives it one.
+      try {
+        ;(source as AttachedSource).detach()
+      } catch {
+        /* already gone */
+      }
+      return
+    }
+    // Its player was still on its way: a source given to this element meanwhile waits for it to be out (`ensureAttached`).
+    const el = a.el
+    const out: Promise<void> = (source as Promise<AttachedSource>)
+      .then((s) => s.detach())
+      .catch(() => undefined)
+      .then(() => {
+        if (this.releasing.get(el) === out) this.releasing.delete(el)
+      })
+    this.releasing.set(el, out)
+  }
+
+  /**
+   * How far a video downloads (where the player is ours): the one on screen as
+   * far as its player wants; the one after it its start, once the one on
+   * screen has frames; any other — one the reader left — nothing more.
+   */
+  private bufferFor(index: number): BufferMode {
+    if (index === this.active) return 'all'
+    return this.media === 'ready' && index === this.nextIndex() ? 'start' : 'none'
+  }
+
+  /**
+   * The connection is for the video on screen, then for the one after it. A
+   * video the reader left stops downloading and keeps what it has; one they
+   * left before it had anything is let go altogether (it is asked for anew if
+   * they come back).
+   */
+  private syncBuffers(): void {
+    for (const [i, a] of Array.from(this.attached)) {
+      const mode = this.bufferFor(i)
+      if (mode === 'none' && a.el.readyState < 1) {
+        this.detach(i)
+        continue
+      }
+      void Promise.resolve(a.source)
+        .then((s) => {
+          if (this.attached.get(i) === a) s.buffer(this.bufferFor(i))
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  // ── The next video is ready ───────────────────────────────────────────────
+  //
+  // (Angelo, 2026-12-10: «¿se puede precargar algo del vídeo siguiente para
+  // que no haya tiempo de carga cuando se va al siguiente?») Once the video on
+  // screen has frames — never before: nothing takes from its start — the one
+  // the reader goes on to is given its source and its start is downloaded:
+  // in the feed the next of the ring, one below the other the next block down.
+  //   · Where the player is ours (`hls.js`) it downloads its first piece —
+  //     about four seconds — and stops there until it is the one on screen.
+  //   · The browser's own player (every iPhone) downloads nothing for a video
+  //     that is not playing, so the reel starts it in silence and rests it on
+  //     its first frame (`prime`): never heard, never counted, never seen
+  //     moving. A browser that refuses is left alone.
+  //   · The video after it gets a head start in the browser's cache, for the
+  //     reader who goes through quickly (`hls.js` only: the browser's own
+  //     player does not read that cache).
+  // A reader who asked for less data, or for less motion, a page with
+  // `no-autoplay` and an editor's preview get the source and no more.
+
+  /** No download nobody asked for: the reader saves data or wants less motion, the page said `no-autoplay`, or this is an editor's preview. */
+  private get lean(): boolean {
+    return this.noAutoplay || this.quiet || this.reducedMotion() || savesData()
+  }
+
+  /**
+   * The position the reader goes on to from the video on screen, or -1 where
+   * there is none: in the feed the neighbour on the side they last moved to
+   * (`heading`) — the one after, or after a step back the one before, the turn
+   * of the ring included. One, never both: the video they came from is still
+   * there with its frames.
+   */
+  private nextIndex(): number {
+    const count = this.doc?.videos.length ?? 0
+    if (count < 2) return -1
+    if (this.stacked) return this.active + 1 < count ? this.active + 1 : -1
+    return this.expanded ? this.ringIndex(this.active + this.heading, count) : -1
+  }
+
+  /** The video on screen has frames: the one after it is made ready. Asked again and again, it does each thing once. */
+  private readyNext(): void {
+    const next = this.nextIndex()
+    if (next < 0 || next === this.active) return
+    const pending = this.ensureAttached(next)
+    if (!pending) return
+    // One the reader had left is the next again: it goes on to its start.
+    this.syncBuffers()
+    void pending
+      .then((source) => {
+        if (next !== this.nextIndex()) return
+        if (source.player === 'browser') this.prime(next)
+        // A video that already holds its start says nothing more: the one after it is asked for from here.
+        const video = this.videoEl(next)
+        if (video && video.readyState >= 3) this.headStart()
+      })
+      .catch(() => undefined)
+  }
+
+  /**
+   * The browser's own player holds nothing of a video that is not playing (an
+   * iPhone, whatever `preload` says): the neighbour is started in silence and
+   * rests the moment it can play (`restPrimed`). Once per source. Nothing here is a
+   * play of the reel's: no event of it reaches the reader or the numbers.
+   */
+  private prime(index: number): void {
+    const video = this.videoEl(index)
+    if (!video || index === this.active || this.lean || this.autoplayBlocked || this.primingStops || !this.shown || !this.tabVisible) return
+    if (this.primed.has(video) || !video.paused || video.readyState >= 3) return
+    this.primed.add(video)
+    this.priming.add(video)
+    this.primeOwed.add(video)
+    video.muted = true
+    // The browser said no (a phone saving battery), or its play was cut short: it is left as it was.
+    const refused = (err: unknown) => {
+      this.priming.delete(video)
+      // A refusal fires no `play`; a play cut short already has.
+      if (!isAbortError(err)) this.primeOwed.delete(video)
+    }
+    try {
+      const p = video.play?.()
+      if (p && typeof (p as Promise<void>).then === 'function') (p as Promise<void>).catch(refused)
+    } catch (err) {
+      refused(err)
+    }
+  }
+
+  /** A video the reel started only to ready it has what it needs, or is wanted on screen: it stops, back at its start. */
+  private restPrimed(video: HTMLVideoElement | null | undefined): void {
+    if (!video || !this.priming.delete(video)) return
+    video.pause?.()
+    try {
+      if (video.currentTime > 0) video.currentTime = 0
+    } catch {
+      /* not seekable: the reader's play starts it from where it is */
+    }
+  }
+
+  /** The start of the video after the next one, into the browser's cache: there when the reader gets to it quickly. */
+  private headStart(): void {
+    const doc = this.doc
+    const next = this.nextIndex()
+    if (!doc || next < 0 || this.stacked || this.lean) return
+    // One further the same way.
+    const after = this.ringIndex(next + this.heading, doc.videos.length)
+    if (after === this.active || after === next) return
+    const src = doc.videos[after]?.media.playbackUrl
+    // Only where `hls.js` asks for the same pieces: the browser's own player keeps its own.
+    if (!src || !isHlsUrl(src) || !wantsHlsJs()) return
+    void prefetchHlsStart(src)
   }
 
   /** A video that is no longer drawn holds no stream open. */
@@ -1727,6 +2177,10 @@ export class VioReel extends LitElement {
           if (!video.muted) {
             video.muted = true
             this.muted = true
+            // The reader had asked for the sound and the browser took it away: one tap brings it back.
+            this.renewSoundOffer()
+            // And that tap allows every player again: what the reel took for allowed was not (`allowSound`).
+            this.soundAllowed = new WeakSet()
             const again = video.play?.()
             if (again && typeof (again as Promise<void>).then === 'function') (again as Promise<void>).then(started).catch(failed)
             else started()
@@ -1751,6 +2205,8 @@ export class VioReel extends LitElement {
     const d = video?.duration
     if (typeof d === 'number' && Number.isFinite(d) && d > 0) this.duration = d
     else if (!this.duration) this.duration = Number(this.doc?.videos[index]?.media.durationSeconds) || 0
+    // From here on nothing takes from this video's start: the one the reader goes on to is readied.
+    this.readyNext()
   }
 
   /** The video on screen could not be loaded: it says so, with a way to try again. */
@@ -1806,9 +2262,18 @@ export class VioReel extends LitElement {
     }
   }
 
-  /** A tap on a video: the one on screen pauses or plays; another one of the stack becomes THE video — the reader chose it. */
-  private tapVideo(index: number): void {
+  /**
+   * A tap on a video: the one on screen pauses or plays; another one of the
+   * stack becomes THE video — the reader chose it. `forSound`: the sound was
+   * offered over it when the reader tapped, and the tap is the answer (the
+   * tap that ends a swipe is neither).
+   */
+  private tapVideo(index: number, forSound = false): void {
     if (index === this.active) {
+      if (forSound && this.muted && !this.suppressClick) {
+        this.toggleMute()
+        return
+      }
       this.togglePlay()
       return
     }
@@ -1850,15 +2315,242 @@ export class VioReel extends LitElement {
     }
     // Between two videos nothing says «paused». After the last one the first comes in like any other.
     this.playing = true
-    this.go(1)
+    this.go(1, true)
   }
 
+  /** The reader's own word about the sound — inside the tap itself: a phone only lets a tap give a video its sound. */
   private toggleMute(): void {
     this.muted = !this.muted
+    this.soundOffByReader = this.muted
     const video = this.videoEl(this.active)
     if (video) video.muted = this.muted
     const current = this.videoRef(this.active)
     if (!this.muted && current) this.tracker?.unmute(current)
+    // Still inside the tap: the players of the videos to come are allowed their sound with this one.
+    this.allowSound()
+  }
+
+  /**
+   * The reader has the sound on, and this runs inside a tap of theirs: every
+   * player of the strip is allowed to be heard, not only the one the tap
+   * turned the sound on in. Where the browser's own player plays (Safari,
+   * every iPhone) a video starts with sound only if a tap allowed THAT element
+   * — it keeps the word for as long as the element lives, whatever source it
+   * is given next —, and a swipe is not a tap: without this the next video
+   * would start silent and offer the sound again.
+   *
+   * What counts, in WebKit, is the element's `muted` changing, or the element
+   * being asked to play, while a tap is being handled
+   * (`HTMLMediaElement::setMutedInternal` and `::play`). A neighbour at rest:
+   * its `muted` goes off and on again — it is paused, nothing is heard. One
+   * being readied is playing in silence: it is asked to play again, which
+   * changes nothing. Once per element; a set that was drawn anew (the reel
+   * left the screen and took it again) is allowed at the reader's next tap.
+   */
+  private allowSound(): void {
+    if (this.muted || !this.expanded || this.stacked || this.quiet || wantsHlsJs()) return
+    for (const [i, video] of this.videoEls()) {
+      if (this.soundAllowed.has(video)) continue
+      this.soundAllowed.add(video)
+      // The one on screen has its sound from the reader's own tap.
+      if (i === this.active) continue
+      try {
+        if (video.paused) {
+          video.muted = false
+          video.muted = true
+        } else {
+          const again = video.play?.()
+          if (again && typeof (again as Promise<void>).catch === 'function') (again as Promise<void>).catch(() => undefined)
+        }
+      } catch {
+        /* this one asks for a tap when its turn comes: the reel falls back to silent and offers the sound */
+      }
+    }
+  }
+
+  /** Any tap in the reel, after what it was for. */
+  private readonly onSurfaceTap = (): void => this.allowSound()
+
+  /**
+   * The sound is offered in the middle of the video (Angelo, 2026-12-10): the
+   * reel covers the screen and plays by itself, silent because a browser
+   * starts a video by itself only that way — not because the reader said so.
+   * A mark over the video, and the video under it is the button: one tap
+   * gives the sound, for this video and the ones after it. For some seconds
+   * (`REEL_SOUND_OFFER_MS`) from the first time it is drawn, each time the
+   * reel takes the screen and when a browser takes back a sound the reader
+   * had. The reader's answer ends it: this tap or the corner button (a sound
+   * they turned off is never offered again), a product or the cart opened.
+   * Never in the article, in an editor's preview, over the play mark (a reel
+   * that does not start by itself, a pause, a start that failed) or under a
+   * product, the cart or the checkout.
+   */
+  private get soundOffer(): boolean {
+    return (
+      this.expanded &&
+      this.muted &&
+      !this.soundOfferSpent &&
+      !this.soundOffByReader &&
+      // Playing: not over the play mark of a pause or of a start that failed — nor over the wait for the first frame.
+      this.playing &&
+      !(this.media === 'loading' && this.waiting) &&
+      !this.noAutoplay &&
+      !this.autoplayBlocked &&
+      !this.quiet &&
+      !this.reducedMotion() &&
+      !this.commerceOpen()
+    )
+  }
+
+  private stopSoundOfferTimer(): void {
+    if (this.soundOfferTimer !== undefined) clearTimeout(this.soundOfferTimer)
+    this.soundOfferTimer = undefined
+  }
+
+  private endSoundOffer(): void {
+    this.stopSoundOfferTimer()
+    this.soundOfferSpent = true
+  }
+
+  private renewSoundOffer(): void {
+    this.stopSoundOfferTimer()
+    this.soundOfferSpent = false
+  }
+
+  // ── What a first-time reader is shown (Angelo, 2026-12-10; ./reel-hints.ts) ─
+
+  /** A phone or a tablet: a finger is what moves the reel. With a mouse the arrows are in sight. */
+  private coarsePointer(): boolean {
+    try {
+      return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * A hint may stand over the video: the reel covers the screen and plays,
+   * under a finger, and nothing else is in the middle — the sound is offered
+   * first, and a hint waits until that mark is gone. Never in an editor's
+   * preview, nor under a product, the cart or the checkout — and not at all
+   * in a reel Vio published with its hints off (`player.hints`).
+   */
+  private get hintsAllowed(): boolean {
+    return (
+      this.expanded &&
+      reelHintsOn(this.doc) &&
+      !this.quiet &&
+      this.playing &&
+      !(this.media === 'loading' && this.waiting) &&
+      !this.soundOffer &&
+      this.coarsePointer() &&
+      !this.commerceOpen()
+    )
+  }
+
+  /**
+   * The hint this browser has not seen and the video on screen can show: the
+   * finger between videos first, then the one along the row of products —
+   * where the row has more cards than it shows —, then the one on a card.
+   * Cards that have their products, not ones still waiting for the catalogue.
+   */
+  private nextHint(): ReelHint | null {
+    const doc = this.doc
+    if (!doc) return null
+    if (doc.videos.length > 1 && !reelHintSeen('swipe')) return 'swipe'
+    const video = doc.videos[this.active]
+    if (!video || !this.productsReady) return null
+    const cards = this.cardsOf(video).length
+    if (cards > 1 && !reelHintSeen('row') && this.rowHasMore()) return 'row'
+    if (cards > 0 && !reelHintSeen('product')) return 'product'
+    return null
+  }
+
+  /** The row of the video on screen can really move: part of it is out of sight. */
+  private rowHasMore(): boolean {
+    const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
+    return !!rail && rail.scrollWidth - rail.clientWidth >= REEL_ROW_ROOM_PX
+  }
+
+  /**
+   * The video has taken the row to its last cards (`followCue`): what is out
+   * of sight is behind it, and a finger that showed the way forward would
+   * point at nothing.
+   */
+  private rowAtEnd(): boolean {
+    const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
+    return !!rail && rail.scrollLeft >= rail.scrollWidth - rail.clientWidth - 2
+  }
+
+  /**
+   * One hint after the other, each for its seconds (`REEL_HINT_MS`) after a
+   * pause (`REEL_HINT_REST_MS`), each once per browser — remembered when it
+   * is shown. What made it possible goes (a pause, a product opened, the reel
+   * back in the article, the video handing over to the next — which is not
+   * playing yet): the hint goes with it.
+   */
+  private syncHints(): void {
+    if (this.hint) {
+      if (!this.hintsAllowed) this.endHint()
+      return
+    }
+    if (this.hintTimer !== undefined || !this.hintsAllowed) return
+    const next = this.nextHint()
+    if (!next) return
+    this.hintTimer = setTimeout(() => {
+      this.hintTimer = undefined
+      // Asked again: the pause is long enough for the reader to have paused, moved on or opened something.
+      if (!this.hintsAllowed || this.nextHint() !== next) return
+      markReelHintSeen(next)
+      this.hintBack = next === 'row' && this.rowAtEnd()
+      this.hintCard = next === 'product' ? this.cardInSight() : undefined
+      this.hint = next
+      this.hintTimer = setTimeout(() => this.endHint(), REEL_HINT_MS)
+    }, REEL_HINT_REST_MS)
+  }
+
+  private endHint(): void {
+    if (this.hintTimer !== undefined) clearTimeout(this.hintTimer)
+    this.hintTimer = undefined
+    if (this.hint) this.hint = null
+  }
+
+  /**
+   * The reader did it themselves — moved to another video, slid the row of
+   * products, opened a product: there is nothing to show them. Not an editor
+   * in a preview, and not with a mouse, where no hint is ever shown and
+   * nothing needs remembering.
+   */
+  private learnt(hint: ReelHint): void {
+    if (this.quiet || !this.coarsePointer()) return
+    markReelHintSeen(hint)
+    if (this.hint === hint) this.endHint()
+  }
+
+  /**
+   * The card the finger of the product hint goes on: the one the row is at —
+   * where the reader left it, or where the video took it (the product of the
+   * current second) — else the first. Asked when the hint is shown; from
+   * there it goes where the video takes the row (`followCue`).
+   */
+  private cardInSight(): number | undefined {
+    const video = this.doc?.videos[this.active]
+    if (!video) return undefined
+    const cards = this.cardsOf(video)
+    const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
+    // A row that moves is asked where it is; one that shows all its cards has them all in sight.
+    if (rail && rail.scrollWidth - rail.clientWidth > 2) {
+      const at = Number(this.cardAtRest(rail)?.dataset.product)
+      if (cards.some((c) => c.productId === at)) return at
+    }
+    return (cards.find((c) => c.productId === this.cueProductId) ?? cards[0])?.productId
+  }
+
+  private renderHint(hint: ReelHint) {
+    const label = hint === 'swipe' ? this.swipeHintLabel : hint === 'row' ? this.rowHintLabel : this.productHintLabel
+    return html`<span class="hint ${hint} ${this.hintBack ? 'back' : ''}" aria-hidden="true" style=${`--_for:${REEL_HINT_MS}ms`}
+      ><i>${ICON.finger}</i>${label ? html`<b>${label}</b>` : nothing}</span
+    >`
   }
 
   /** The id and position of the video at `index`, or null. */
@@ -1868,9 +2560,15 @@ export class VioReel extends LitElement {
   }
 
   private onPlay(index: number, ev: Event): void {
+    const video = ev.currentTarget as HTMLVideoElement | null
+    // The reel's own silent start of a neighbour (`prime`): nobody's play, whenever it arrives.
+    if (video && this.primeOwed.delete(video)) {
+      if (index !== this.active && !this.priming.has(video)) video.pause?.()
+      return
+    }
     // A neighbour never plays: one video, one sound.
     if (index !== this.active) {
-      ;(ev.currentTarget as HTMLVideoElement | null)?.pause?.()
+      video?.pause?.()
       return
     }
     this.playing = true
@@ -1880,15 +2578,42 @@ export class VioReel extends LitElement {
   }
 
   private onPause(index: number): void {
+    // Playing for the reader until now — not a video the reel itself had just rested (`restPrimed`).
+    const wasPlaying = this.playing
     if (index === this.active) this.playing = false
     const ref = this.videoRef(index)
     if (ref) this.tracker?.pause(ref)
+    if (index === this.active && wasPlaying) this.keepPlayingOverPriming()
+  }
+
+  /**
+   * The video on screen was playing and stopped while the reel was starting a
+   * neighbour, and neither the reader nor the reel asked for it: a browser
+   * that plays one video at a time. What the reader watches comes first — the
+   * neighbour is let go, the video goes on, and the reel starts no other
+   * neighbour on this page (the reader waits for the next one as before).
+   */
+  private keepPlayingOverPriming(): void {
+    if (!this.priming.size || this.userPaused || !this.shown || !this.tabVisible || this.media === 'error') return
+    // A video that got to its end pauses by itself: that is the reel moving on, not the browser stopping it.
+    if (this.videoEl(this.active)?.ended) return
+    this.primingStops = true
+    for (const v of Array.from(this.priming)) this.restPrimed(v)
+    setTimeout(() => {
+      if (this.isConnected && !this.settling) this.syncPlayback()
+    }, 0)
   }
 
   /** Frames on screen: the reader's wait for this video is over. */
   private onPlaying(index: number, ev: Event): void {
-    this.freeConnection()
     const video = ev.currentTarget as HTMLVideoElement | null
+    // A neighbour being readied got to its first frame: it rests there. The reader has seen nothing of it.
+    if (index !== this.active) {
+      this.restPrimed(video)
+      if (index === this.nextIndex()) this.headStart()
+      return
+    }
+    this.freeConnection()
     this.markReady(index, video)
     if (this.framesShown.has(index)) return
     this.framesShown.add(index)
@@ -1903,8 +2628,17 @@ export class VioReel extends LitElement {
   }
 
   private onLoaded(index: number, ev: Event): void {
+    const video = ev.currentTarget as HTMLVideoElement | null
+    if (index !== this.active) {
+      // A neighbour holds its start. One the reel started for that rests as soon as it could go on by itself.
+      if (ev.type === 'canplay' || (video?.readyState ?? 0) >= 3) {
+        this.restPrimed(video)
+        if (index === this.nextIndex()) this.headStart()
+      }
+      return
+    }
     this.freeConnection()
-    this.markReady(index, ev.currentTarget as HTMLVideoElement | null)
+    this.markReady(index, video)
   }
 
   private onMeta(index: number, ev: Event): void {
@@ -1920,8 +2654,13 @@ export class VioReel extends LitElement {
   }
 
   private onTimeUpdate(index: number, ev: Event): void {
-    if (index !== this.active || !this.doc) return
     const video = ev.currentTarget as HTMLVideoElement
+    // A neighbour being readied moved: it has its first frame, and goes back to rest on it.
+    if (index !== this.active) {
+      if (video.currentTime > 0) this.restPrimed(video)
+      return
+    }
+    if (!this.doc) return
     const d = video.duration
     if (Number.isFinite(d) && d > 0 && d !== this.duration) this.duration = d
     if (!this.scrubbing) this.time = video.currentTime
@@ -1963,6 +2702,8 @@ export class VioReel extends LitElement {
     if (cue === this.cueProductId) return
     this.cueProductId = cue
     this.scrollCardIntoView(cue)
+    // The finger on a card goes with the row to the product the video is at.
+    if (this.hint === 'product' && this.cardsOf(video).some((c) => c.productId === cue)) this.hintCard = cue ?? undefined
   }
 
   /**
@@ -1979,6 +2720,7 @@ export class VioReel extends LitElement {
     const gliding = smooth && !this.reducedMotion()
     // What the row does now is the reel's doing, not the reader's (see `onRailScroll`).
     this.railOursUntil = nowMs() + (gliding ? RAIL_GLIDE_MS : RAIL_REST_MS)
+    this.railByReader = false
     rail.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: gliding ? 'smooth' : 'auto' })
   }
 
@@ -1989,6 +2731,7 @@ export class VioReel extends LitElement {
     if (!rail || !card || typeof rail.scrollBy !== 'function') return
     // An arrow is the reader moving the row.
     this.railOursUntil = 0
+    this.learnt('row')
     rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + 10), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
   }
 
@@ -2008,11 +2751,19 @@ export class VioReel extends LitElement {
   private railTimer: ReturnType<typeof setTimeout> | null = null
   /** Until then a row that scrolls is being moved by the reel itself. */
   private railOursUntil = 0
+  /**
+   * The reader has had a hand on a row — a finger, the wheel — since the reel
+   * last moved one. What tells the first-time hint (`learnt('row')`) that a
+   * row which scrolls is the reader's doing: a glide of the reel's that
+   * outlasts `railOursUntil`, or a row the browser puts back in place, is not.
+   */
+  private railByReader = false
 
   private readonly onRailTouch = {
     handleEvent: (): void => {
       this.railHeld = true
       this.railOursUntil = 0
+      this.railByReader = true
     },
     passive: true,
   }
@@ -2029,6 +2780,7 @@ export class VioReel extends LitElement {
   private readonly onRailWheel = {
     handleEvent: (): void => {
       this.railOursUntil = 0
+      this.railByReader = true
     },
     passive: true,
   }
@@ -2037,6 +2789,8 @@ export class VioReel extends LitElement {
     handleEvent: (ev: Event): void => {
       const rail = ev.currentTarget as HTMLElement | null
       if (!rail || nowMs() < this.railOursUntil) return
+      // The reader slid the row themselves: no finger has to show them how.
+      if (this.railByReader) this.learnt('row')
       this.waitForRail(rail)
     },
     passive: true,
@@ -2097,6 +2851,8 @@ export class VioReel extends LitElement {
   /** The strip is on its way to the next video: nothing else moves it meanwhile. */
   private settling = false
   private suppressClick = false
+  /** When a finger (or the mouse) last let go after moving the videos (see `onCardTap`). */
+  private draggedAt = -Infinity
   private settleTimer: ReturnType<typeof setTimeout> | null = null
 
   /** The finger moves the videos only in the feed: in the article a vertical gesture is the page's scroll. */
@@ -2119,6 +2875,8 @@ export class VioReel extends LitElement {
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     this.suppressClick = false
+    // The reader's first touch anywhere: a hint has said its piece (it takes no touch itself).
+    if (this.hint) this.endHint()
     const target = e.target as HTMLElement | null
     if (!this.canSwipe() || this.settling || e.button > 0 || e.isPrimary === false || target?.closest?.('[data-no-swipe],input,textarea')) {
       this.drag = null
@@ -2138,6 +2896,8 @@ export class VioReel extends LitElement {
       d.axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x'
       if (d.axis === 'x') return
       this.suppressClick = true
+      // The finger went up or down: if it was on the row of cards, it has not slid the row.
+      this.railByReader = false
       try {
         ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
       } catch {
@@ -2169,12 +2929,14 @@ export class VioReel extends LitElement {
     // A finger that stopped before letting go is not a flick, however fast it came.
     const speed = nowMs() - d.lastT > 80 ? 0 : d.v
     const result = cancelled ? 'cancel' : reelSettle(d.dy, speed, d.h, count > 1, count > 1)
+    if (Math.abs(d.dy) > REEL_TAP_SLOP_PX) this.draggedAt = nowMs()
     if (result === 'cancel') {
       this.setTrack(0, reduced ? 0 : REEL_SETTLE_MS * 0.8)
       return
     }
     const target = this.ringIndex(this.active + (result === 'next' ? 1 : -1), count)
     this.reportTap(result === 'next' ? 'reel_swipe_next' : 'reel_swipe_prev')
+    this.learnt('swipe')
     if (reduced) {
       void this.activate(target)
       return
@@ -2196,9 +2958,10 @@ export class VioReel extends LitElement {
   }
 
   /** The ↑ ↓ buttons and the keyboard: in the feed the strip slides as under a finger; in the article the video just changes. */
-  private go(delta: 1 | -1): void {
+  private go(delta: 1 | -1, byItself = false): void {
     const count = this.doc?.videos.length ?? 0
     if (this.settling || count < 2) return
+    if (!byItself) this.learnt('swipe')
     const target = this.ringIndex(this.active + delta, count)
     if (!this.expanded || this.reducedMotion()) {
       void this.activate(target)
@@ -2264,6 +3027,7 @@ export class VioReel extends LitElement {
       experienceRevision: doc.revision,
       videoId: doc.videos[index]?.id,
       videoIndex: index,
+      ...this.testFields(),
       ...(productId > 0 ? { productId } : {}),
     }
   }
@@ -2282,6 +3046,7 @@ export class VioReel extends LitElement {
 
   /** The cart opens over the reel; the video waits for the reader behind it. */
   private openCart(): void {
+    this.endSoundOffer()
     const video = this.videoEl(this.active)
     if (video && !video.paused) {
       this.userPaused = true
@@ -2292,10 +3057,22 @@ export class VioReel extends LitElement {
   }
 
   /** Same event a `<vio-product>` emits: `<vio-product-detail>` opens — over the reel, also when it covers the screen — and the analytics listener records `select_item`. The video keeps playing. */
+  /**
+   * A tap on a card opens its product; the click some browsers send when a
+   * swipe that started on the card lets go does not — the reader was changing
+   * video. A finger that barely moved is still a tap, as the browser says.
+   */
+  private onCardTap(video: ExperienceVideo, ref: ExperienceProduct): void {
+    if (nowMs() - this.draggedAt < REEL_SWIPE_CLICK_MS) return
+    this.openProduct(video, ref)
+  }
+
   private openProduct(video: ExperienceVideo, ref: ExperienceProduct): void {
     const doc = this.doc
     const product = this.products.get(ref.productId)
     if (!doc) return
+    this.endSoundOffer()
+    this.learnt('product')
     // A page without its own product page, cart and checkout gets them now, before the event that opens the first.
     if (!this.noShell) ensureCommerceShell(this.themeTokens())
     this.dispatchEvent(
@@ -2318,6 +3095,7 @@ export class VioReel extends LitElement {
           videoId: video.id,
           videoIndex: doc.videos.indexOf(video),
           revision: doc.revision,
+          ...this.testFields(),
         },
       }),
     )
@@ -2350,6 +3128,135 @@ export class VioReel extends LitElement {
     if (photo && typeof Image === 'function') new Image().src = photo
     const sponsorId = this.doc?.sponsorId
     if (sponsorId) void Vio.checkout.getAvailablePaymentMethods(sponsorId).catch(() => undefined)
+  }
+
+  // ── What is around the video arrives with it (./reel-arrive.ts) ───────────
+
+  /** Which of the two names the parts' fade runs under now: it changes when another video takes the place, and the fade starts again. */
+  private arrival: ReelArrival = 'a'
+
+  /**
+   * The video on screen came without a frame of its own (the first one of a
+   * reel, one the reader got to before it was readied): its poster is drawn
+   * over it, and goes — once — when it plays or is moved along its bar, so the
+   * video comes in through its poster instead of cutting to it. One that
+   * already has its frame (the neighbour readied ahead) gets none.
+   */
+  private veil: { index: number; gone: boolean } | null = null
+
+  // ── The shape of what is on its way (./reel-skeleton.ts) ──────────────────
+
+  /** The shapes show: something has been on its way for long enough (`REEL_SKELETON_DELAY_MS`). On the surface as `data-sk`. */
+  private skeletons = false
+  private skeletonTimer: ReturnType<typeof setTimeout> | undefined
+  /** The surface on screen was drawn where the reel's own shapes were showing: its row of cards was already there. */
+  private carried = false
+  /** The products whose card was drawn as a shape (for this video): the shape stays under the text that takes its place. */
+  private shaped = new Set<number>()
+  /** The video on screen came to rest where its slide showed its shapes (the feed): on the surface as `data-landed`. */
+  private landed = false
+  /**
+   * The first surface has just taken the shapes' place. Its video is asked for
+   * a moment after it is drawn (when it is on screen and wired): until then
+   * the wait goes on, so the bar's shape does not blink between the two.
+   */
+  private handover = false
+  private handoverTimer: ReturnType<typeof setTimeout> | undefined
+
+  /**
+   * Something the reader is shown a shape for is on its way: the reel's
+   * document, the products of the cards drawn, the first frame of the video
+   * they wait for (when the wait's own mark turns). A photo is not counted:
+   * its place is a block of its own until it lands.
+   */
+  private get pending(): boolean {
+    if (this.status === 'loading') return true
+    const doc = this.doc
+    if (this.status !== 'ready' || !doc) return false
+    if (this.media === 'loading' && (this.waiting || this.handover)) return true
+    if (this.productsReady) return false
+    const stacked = this.stacked
+    return doc.videos.some((video, i) => (stacked || i === this.active) && video.products.some((ref) => !this.products.has(ref.productId)))
+  }
+
+  /** The wait is timed from its start: the shapes show if it lasts, and what arrives at once never flashes one. */
+  private armSkeletons(): void {
+    if (this.skeletons || this.skeletonTimer !== undefined) return
+    this.skeletonTimer = setTimeout(() => {
+      this.skeletonTimer = undefined
+      if (!this.isConnected || !this.pending) return
+      this.skeletons = true
+      this.requestUpdate()
+    }, REEL_SKELETON_DELAY_MS)
+  }
+
+  private dropSkeletons(): void {
+    if (this.skeletonTimer !== undefined) clearTimeout(this.skeletonTimer)
+    this.skeletonTimer = undefined
+    this.skeletons = false
+    this.endHandover()
+  }
+
+  private startHandover(): void {
+    this.endHandover()
+    this.handover = true
+    this.handoverTimer = setTimeout(() => {
+      this.handoverTimer = undefined
+      this.handover = false
+      if (this.isConnected) this.requestUpdate()
+    }, REEL_SKELETON_HANDOVER_MS)
+  }
+
+  private endHandover(): void {
+    if (this.handoverTimer !== undefined) clearTimeout(this.handoverTimer)
+    this.handoverTimer = undefined
+    this.handover = false
+  }
+
+  /** The experience's products among those the page already has for the brand's channel — nothing is asked for. */
+  private productsOfPage(experience: Experience): Map<number, Product> {
+    try {
+      const facade = Vio as unknown as { channelProducts?: typeof Vio.channelProducts }
+      if (typeof facade.channelProducts !== 'function') return new Map()
+      const known = facade.channelProducts.call(Vio, experience.sponsorId, { campaignId: experience.campaignId })
+      return productsAtHand(
+        known,
+        experienceProductRefs(experience).map((r) => r.productId),
+        this.currency,
+      )
+    } catch {
+      return new Map()
+    }
+  }
+
+  /**
+   * The photos the reader is about to see, in the browser before they are
+   * drawn: the cards of the video on screen (those past the row's edge are not
+   * asked for by their `<img>` until the row moves) and, where the reader goes
+   * on from here — the feed's next and previous video, the next block down —
+   * its cards and its avatar. Once the video on screen has frames, never
+   * before: nothing takes from its start. Not for a reader who saves data, nor
+   * where the reel downloads nothing by itself (`lean`).
+   */
+  private warmAround(): void {
+    const doc = this.doc
+    if (!doc || this.status !== 'ready' || this.media !== 'ready' || !this.products.size || this.lean) return
+    const count = doc.videos.length
+    const around = [this.active]
+    if (this.stacked) around.push(this.active + 1)
+    else if (this.expanded && count > 1) around.push(this.ringIndex(this.active + 1, count), this.ringIndex(this.active - 1, count))
+    const urls: string[] = []
+    for (const i of new Set(around)) {
+      const video = doc.videos[i]
+      if (!video) continue
+      for (const card of this.cardsOf(video)) {
+        const p = this.products.get(card.productId)
+        if (this.imageOf(card, p)) urls.push(this.cardImageSrc(card, p))
+      }
+      const logo = this.brandOf(doc, video).logoUrl
+      if (logo && !this.failedLogos.has(logo)) urls.push(logo)
+    }
+    warmPhotos(urls)
   }
 
   // ── Analytics ─────────────────────────────────────────────────────────────
@@ -2391,11 +3298,10 @@ export class VioReel extends LitElement {
 
   private observeForAnalytics(): void {
     const doc = this.doc
-    if (!doc || this.unobserveImpression || !this.isConnected || this.quiet) return
+    if (!doc || !this.isConnected || this.quiet) return
     try {
-      // One below the other, the reel is taller than the screen: it has been seen when its first video has.
-      const seen = this.stacked ? (this.renderRoot.querySelector<HTMLElement>('.surface') ?? this) : this
-      this.unobserveImpression = Vio.analytics.observeImpression(seen, { ...this.attribution(doc), ...this.experienceContext(doc) }, {
+      const context = { ...this.attribution(doc), ...this.experienceContext(doc) }
+      const what = {
         key: `reel:${this.effectiveSlot || doc.id}`,
         commerce: () => this.commerceOf(doc.videos),
         // `fullscreen`: the configuration the reader got, next to the revision that carries it (ADR-0054).
@@ -2406,7 +3312,19 @@ export class VioReel extends LitElement {
           fullscreen: doc.player.fullscreen,
           ...(doc.player.fullscreen ? { fullscreen_opens: doc.player.opens } : {}),
         },
-      })
+      }
+      const surface = this.renderRoot.querySelector<HTMLElement>('.surface')
+      if (!this.unobserveImpression) {
+        // One below the other, the reel is taller than the screen: it has been seen when its first video has.
+        this.unobserveImpression = Vio.analytics.observeImpression(this.stacked ? (surface ?? this) : this, context, what)
+      }
+      // Covering the screen, the reel is seen wherever its place in the article is — a reel that
+      // opens on load sits below what the page shows, and its place alone never said «seen».
+      // What is on screen then is its surface. The same impression (one key): whichever is seen
+      // first counts, once.
+      if (this.expanded && surface && !this.unobserveCover) {
+        this.unobserveCover = Vio.analytics.observeImpression(surface, context, what)
+      }
     } catch {
       /* analytics never breaks rendering */
     }
@@ -2426,9 +3344,21 @@ export class VioReel extends LitElement {
     })
   }
 
-  /** The experience and the revision the reader got (ADR-0043). */
-  private experienceContext(doc: Experience): { experienceId: number; experienceRevision?: number } {
-    return { experienceId: doc.id, ...(doc.revision !== null ? { experienceRevision: doc.revision } : {}) }
+  /** The experience and the revision the reader got (ADR-0043) — and, in an A/B test, the test and their half. */
+  private experienceContext(doc: Experience): { experienceId: number; experienceRevision?: number; experimentId?: string; variantId?: string } {
+    return {
+      experienceId: doc.id,
+      ...(doc.revision !== null ? { experienceRevision: doc.revision } : {}),
+      ...(this.test ? { experimentId: this.test.experimentId, variantId: this.test.variantId } : {}),
+    }
+  }
+
+  /**
+   * The same two for what leaves as a DOM event (`vio:cta-click`, `vio:product-click`): there
+   * `variantId` is the PRODUCT's variant, so the half is `experimentVariantId`.
+   */
+  private testFields(): { experimentId?: string; experimentVariantId?: string } {
+    return this.test ? { experimentId: this.test.experimentId, experimentVariantId: this.test.variantId } : {}
   }
 
   /**
@@ -2503,7 +3433,7 @@ export class VioReel extends LitElement {
 
   override render() {
     if (this.status === 'idle' || this.status === 'incompatible' || this.status === 'error' || this.status === 'empty') return nothing
-    if (this.status === 'loading' || !this.doc) return html`<div class="surface" aria-busy="true"><div class="skeleton"></div></div>`
+    if (this.status === 'loading' || !this.doc) return reelSkeleton(this.skeletons)
     const doc = this.doc
     // Full screen off and several videos: one below the other, each with everything around it.
     if (this.stacked) {
@@ -2535,7 +3465,9 @@ export class VioReel extends LitElement {
     const playing = on && this.playing
     const failed = on && this.media === 'error'
     const waiting = on && this.media === 'loading' && this.waiting
+    const sound = on && this.soundOffer
     const cards = this.cardsOf(video)
+    const veil = on && !failed && this.veil?.index === index ? (video.media.posterUrl ?? '') : ''
     return html`
       <div
         class="surface ${many ? 'many' : ''}"
@@ -2544,6 +3476,10 @@ export class VioReel extends LitElement {
         tabindex="-1"
         aria-label=${stacked ? label : doc.title || label}
         data-index=${index}
+        data-arrive=${this.arrival}
+        ?data-sk=${this.skeletons}
+        ?data-carried=${this.carried}
+        ?data-landed=${this.landed}
         data-status=${on ? this.media : 'idle'}
         data-playing=${playing ? 'true' : 'false'}
         @pointerdown=${this.onPointerDown}
@@ -2551,22 +3487,25 @@ export class VioReel extends LitElement {
         @pointerup=${this.onPointerUp}
         @pointercancel=${this.onPointerCancel}
         @keydown=${this.onKeyDown}
+        @click=${this.onSurfaceTap}
       >
         <div class="track">
           ${stacked
             ? this.renderMedia(video, index, label, true)
             : repeat(
-                this.mountedIndexes(doc),
-                (i) => doc.videos[i]!.id,
-                (i) => this.renderMedia(doc.videos[i]!, i, label),
+                this.playersFor(this.mountedIndexes(doc)),
+                (p) => p.player,
+                (p) => this.renderMedia(doc.videos[p.index]!, p.index, label),
               )}
+          ${veil ? keyed(veil, html`<img class="veil ${this.veil?.gone ? 'gone' : ''}" src=${veil} alt="" aria-hidden="true" @error=${hideBroken} />`) : nothing}
+          ${this.slides ? this.renderComing(doc) : nothing}
           ${!failed
             ? html`<button
                 class="tap"
                 type="button"
-                data-vio-cta=${playing ? 'reel_pause' : 'reel_play'}
-                aria-label=${playing ? 'Pause video' : 'Spill av video'}
-                @click=${() => this.tapVideo(index)}
+                data-vio-cta=${sound ? 'reel_unmute' : playing ? 'reel_pause' : 'reel_play'}
+                aria-label=${sound ? 'Slå på lyd' : playing ? 'Pause video' : 'Spill av video'}
+                @click=${() => this.tapVideo(index, sound)}
               ></button>`
             : html`<div class="failed" role="alert" data-no-swipe>
                 ${video.media.posterUrl ? html`<img src=${video.media.posterUrl} alt="" />` : nothing}
@@ -2576,6 +3515,12 @@ export class VioReel extends LitElement {
               </div>`}
           ${waiting ? html`<div class="wait" role="status" aria-label="Laster video"><i></i></div>` : nothing}
           ${!failed && !playing && !waiting ? html`<div class="play-hint" aria-hidden="true"><span>${ICON.play}</span></div>` : nothing}
+          ${sound
+            ? html`<div class="unmute" aria-hidden="true" style=${`--_for:${REEL_SOUND_OFFER_MS}ms`}>
+                <span>${ICON.soundOffer}</span>${this.unmuteLabel ? html`<b>${this.unmuteLabel}</b>` : nothing}
+              </div>`
+            : nothing}
+          ${on && this.hint === 'swipe' ? this.renderHint('swipe') : nothing}
           <div class="shade-top" aria-hidden="true"></div>
           <div class="blur-top" aria-hidden="true"></div>
           <div class="top">
@@ -2628,6 +3573,9 @@ export class VioReel extends LitElement {
             : nothing}
           <div class="bottom ${cards.length ? '' : 'bare'}">
             ${cards.length ? html`<div class="blur-bottom" aria-hidden="true"></div>${this.renderCarousel(video, cards, on)}` : nothing}
+            ${on && this.landed && this.media === 'ready' && this.duration > 0
+              ? html`<div class="coming-bar seek-under" aria-hidden="true">${reelBarShapes}</div>`
+              : nothing}
             ${on && this.media === 'ready' && this.duration > 0
               ? html`<div class="seek" data-no-swipe>
                   <span aria-hidden="true">${formatReelTime(this.time)}</span>
@@ -2654,11 +3602,59 @@ export class VioReel extends LitElement {
                   </div>
                   <span aria-hidden="true">${formatReelTime(this.duration)}</span>
                 </div>`
-              : nothing}
+              : html`<div class="seek-space" aria-hidden="true">
+                  ${waiting || (on && this.media === 'loading' && (this.handover || this.landed)) ? reelBarShapes : nothing}
+                </div>`}
           </div>
         </div>
       </div>
     `
+  }
+
+  /**
+   * The videos slide past one another: the feed. Only there is a change of
+   * video something to see — in the article the video just changes, and one
+   * below the other nothing takes anything's place.
+   */
+  private get slides(): boolean {
+    return this.advances && !this.stacked
+  }
+
+  /** What video `index` has around it, as far as its shape goes: the same conditions `renderHead` and `renderCarousel` draw by. */
+  private shapeOf(doc: Experience, index: number): ReelSlideShape {
+    const video = doc.videos[index]!
+    const shown = this.brandOf(doc, video)
+    const whose = !!shown.name
+    const cards = this.cardsOf(video)
+    // What `activate` marks when the reader gets there: the product the video shows at its start.
+    const first = activeProductAt(video, 0)
+    return {
+      logo: whose || (!!shown.logoUrl && !this.failedLogos.has(shown.logoUrl)),
+      whose,
+      title: (video.title || doc.title || '').trim(),
+      // The sound and the close, and the bag where the reel has its own.
+      controls: this.noShell ? 2 : 3,
+      label: !!this.labelOf('products'),
+      cards: cards.length,
+      current: first === null ? -1 : cards.findIndex((ref) => ref.productId === first),
+    }
+  }
+
+  /**
+   * The shape of what is around the video a screen above and the one a screen
+   * below (./reel-skeleton.ts, «From one video to the next»): the reader who
+   * slides to either sees it come with them. By place, not by video: with two
+   * videos the other one is both. They are drawn with the surface and stay as
+   * they are while the strip moves — the strip is moved by hand, and no render
+   * of a gesture touches them. After a landing, the shapes of the video that
+   * has just come to rest go out over it; drawn anew for each landing.
+   */
+  private renderComing(doc: Experience) {
+    const count = doc.videos.length
+    return html`${reelComing(-1, this.shapeOf(doc, this.ringIndex(this.active - 1, count)))}${reelComing(
+      1,
+      this.shapeOf(doc, this.ringIndex(this.active + 1, count)),
+    )}${this.landed ? keyed(this.arrival, reelComing(0, this.shapeOf(doc, this.active))) : nothing}`
   }
 
   /**
@@ -2779,7 +3775,9 @@ export class VioReel extends LitElement {
     return html`
       <div class="head">
         ${logo
-          ? html`<span class="logo ${shown.logoKind === 'avatar' ? 'avatar' : ''}"><img src=${logo} alt=${brand || 'Merke'} @error=${failed} /></span>`
+          ? html`<span class="logo ${shown.logoKind === 'avatar' ? 'avatar' : ''}"
+              >${keyed(logo, html`<img src=${logo} alt=${brand || 'Merke'} @error=${failed} ${elementRef(photoIn)} />`)}</span
+            >`
           : brand
             ? html`<span class="logo initials" aria-hidden="true">${brandInitials(brand)}</span>`
             : nothing}
@@ -2812,7 +3810,7 @@ export class VioReel extends LitElement {
     const count = cards.length
     const heading = this.labelOf('products')
     return html`
-      <div class="carousel" data-no-swipe>
+      <div class="carousel">
         ${heading || count > 1
           ? html`<div class="carousel-head">
               <span class="label">${heading}</span>
@@ -2833,6 +3831,7 @@ export class VioReel extends LitElement {
           class="rail"
           role="group"
           aria-label="Produkter i videoen"
+          aria-busy=${ifDefined(!this.productsReady && cards.some((ref) => !this.products.has(ref.productId)) ? 'true' : undefined)}
           @scroll=${this.onRailScroll}
           @touchstart=${this.onRailTouch}
           @touchend=${this.onRailRelease}
@@ -2841,6 +3840,7 @@ export class VioReel extends LitElement {
         >
           ${cards.map((ref) => this.renderCard(video, ref, on))}
         </div>
+        ${on && this.hint === 'row' ? this.renderHint('row') : nothing}
       </div>
     `
   }
@@ -2849,7 +3849,10 @@ export class VioReel extends LitElement {
   private renderCard(video: ExperienceVideo, ref: ExperienceProduct, on = true) {
     const p = this.products.get(ref.productId)
     const img = this.imageOf(ref, p)
+    // One `<img>` per photo: a card never shows the product that was there before while its own downloads.
+    const photo = img ? this.cardImageSrc(ref, p) : ''
     const current = on && this.cueProductId === ref.productId
+    const hinted = on && this.hint === 'product' && this.hintCard === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
     const doc = this.doc
     const brand = p?.brand?.trim() || (p && doc ? (this.brandOf(doc, video).name ?? '') : '')
@@ -2863,23 +3866,33 @@ export class VioReel extends LitElement {
     const label = this.labelOf('freeShipping')
     const free = !!p && !!label && this.shipsFree.has(ref.productId)
     const cue = this.labelOf('cue')
+    // The catalogue has not answered for it yet: the card is its shape (./reel-skeleton.ts) — nothing to tap or to read.
+    const loading = !p && !this.productsReady
+    // A card drawn as its shape keeps the shape under its text when the product arrives: one goes as the other comes.
+    if (loading) this.shaped.add(ref.productId)
+    // So does one that stands where its slide's shape stood (`landed`).
+    const shapes = loading || this.landed || this.shaped.has(ref.productId)
     return html`
       <button
-        class="card ${current ? 'current' : ''} ${!p && !this.productsReady ? 'loading' : ''}"
+        class="card ${current ? 'current' : ''} ${loading ? 'loading' : ''}"
         type="button"
+        ?disabled=${loading}
         data-product=${ref.productId}
         data-vio-cta="reel_product"
         data-vio-cta-label=""
         aria-current=${ifDefined(current ? 'true' : undefined)}
-        aria-label=${p ? `${brand} ${p.title ?? ''}`.trim() : `Produkt ${ref.productId}`}
+        aria-hidden=${ifDefined(loading ? 'true' : undefined)}
+        aria-label=${ifDefined(loading ? undefined : p ? `${brand} ${p.title ?? ''}`.trim() : `Produkt ${ref.productId}`)}
         @pointerenter=${() => this.readyProductPage(ref)}
         @pointerdown=${() => this.readyProductPage(ref)}
-        @click=${() => this.openProduct(video, ref)}
+        @click=${() => this.onCardTap(video, ref)}
       >
-        <span class="img ${img ? '' : 'none'}">${img ? html`<img loading="lazy" src=${this.cardImageSrc(ref, p)} alt="" style=${focal} />` : nothing}</span>
+        <span class="img ${img || loading ? '' : 'none'}">${img ? keyed(photo, html`<img loading="lazy" src=${photo} alt="" style=${focal} ${elementRef(photoIn)} />`) : nothing}</span>
+        ${hinted ? this.renderHint('product') : nothing}
         <span class="txt">
+          ${shapes ? reelCardShapes : nothing}
           ${brand ? html`<span class="b">${brand}</span>` : nothing}
-          <span class="n">${p?.title ?? ''}</span>
+          ${loading ? nothing : html`<span class="n">${p?.title ?? ''}</span>`}
           ${!p
             ? nothing
             : promo
@@ -2903,7 +3916,7 @@ export class VioReel extends LitElement {
                 ${free ? html`<span class="free">${label}</span>` : nothing}
               </span>`
             : nothing}
-          ${current && cue ? html`<span class="now"><i aria-hidden="true"></i>${cue}</span>` : nothing}
+          ${current && cue && !loading ? html`<span class="now"><i aria-hidden="true"></i>${cue}</span>` : nothing}
         </span>
       </button>
     `

@@ -50,6 +50,7 @@ import {
   type Landing,
 } from './client-context.js'
 import { readInternal, resolveInternal, writeInternal } from './internal-traffic.js'
+import { forgetStoredVariants } from '../experiment.js'
 import { ctaContextOf, type CtaClickDetail, type CtaInput } from './cta.js'
 import type { CartManager, CartChangeDetail } from '../cart/cart-manager.js'
 import { cartSlicesFrom, hasExplicitCampaign, itemLayoutOf, lineItemsByLayout, type CartSlice } from '../cart/slices.js'
@@ -89,6 +90,8 @@ export const ANALYTICS_EVENT_NAMES = [
   'video_complete',
   'video_watch',
   'video_unmute',
+  // a reader was put in one half of a reel's A/B test (../experiment.ts): once per page view, whether or not they get to see the reel
+  'experiment_exposure',
   // session
   'session_start',
   'session_end',
@@ -106,6 +109,10 @@ export interface AnalyticsContext {
    * for a non-default layout: `layout_id`, `layout_revision`, `experiment_id`,
    * `variant_id` in the event's `context` (next to `campaign_id` /
    * `location_id`). `variantId` is the experiment variant.
+   *
+   * The same two fields, without a layout, on the events of a `<vio-reel>`
+   * whose experience runs an A/B test of its player: the test and the
+   * reader's half (../experiment.ts).
    */
   layoutId?: string
   layoutRevision?: string
@@ -417,11 +424,22 @@ export class AnalyticsManager extends EventTarget {
     safeStorageRemove(ANON_KEY)
     safeStorageRemove(SESSION_KEY)
     removeLanding()
+    // The half of each A/B test this browser stored goes too (../experiment.ts).
+    forgetStoredVariants()
   }
 
   /** ¿Podemos escribir en el dispositivo? */
   private get canPersist(): boolean {
     return !this.requireConsent || this.consentGranted
+  }
+
+  /**
+   * Whether the SDK may keep things on this device: false while a host that
+   * started with `requireConsent` has not given consent. For the SDK's own
+   * elements that remember something for a reader (a reel's A/B half).
+   */
+  get mayPersist(): boolean {
+    return this.canPersist
   }
 
   start(options: AnalyticsStartOptions = {}): void {
@@ -1057,6 +1075,8 @@ export class AnalyticsManager extends EventTarget {
         revision?: number | null
         videoId?: string
         videoIndex?: number
+        experimentId?: string
+        experimentVariantId?: string
       }>).detail ?? {}
       if (d.productId === undefined) return
       const price = Number(d.price)
@@ -1067,7 +1087,7 @@ export class AnalyticsManager extends EventTarget {
           slot: slotOf(d),
           componentTemplateId: templateOf(d),
           ...contentOf(d),
-          // A product card of a reel's video (ADR-0043): which experience and video.
+          // A product card of a reel's video (ADR-0043): which experience and video — and the reader's half of the reel's A/B test, if it runs one.
           ...reelOf(d),
         },
         commerce: {
@@ -1744,13 +1764,22 @@ function reelOf(detail: {
   revision?: unknown
   videoId?: unknown
   videoIndex?: unknown
-}): Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex'> {
-  const out: Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex'> = {}
+  experimentId?: unknown
+  experimentVariantId?: unknown
+}): Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex' | 'experimentId' | 'variantId'> {
+  const out: Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex' | 'experimentId' | 'variantId'> = {}
   const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : Number.NaN)
   if (int(detail.experienceId) > 0) out.experienceId = detail.experienceId as number
   if (int(detail.revision) >= 0) out.experienceRevision = detail.revision as number
   if (typeof detail.videoId === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(detail.videoId)) out.videoId = detail.videoId
   if (int(detail.videoIndex) >= 0 && (detail.videoIndex as number) <= 255) out.videoIndex = detail.videoIndex as number
+  // The reel's A/B test (`experimentVariantId`: in these details `variantId` is the PRODUCT's variant): both, of a reel, or neither.
+  const experimentId = layoutToken(detail.experimentId)
+  const variantId = layoutToken(detail.experimentVariantId)
+  if (out.experienceId !== undefined && experimentId && variantId) {
+    out.experimentId = experimentId
+    out.variantId = variantId
+  }
   return out
 }
 

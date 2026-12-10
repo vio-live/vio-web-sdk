@@ -21,6 +21,12 @@ export interface HlsLike {
   loadSource(url: string): void
   attachMedia(video: HTMLVideoElement): void
   destroy(): void
+  /** The live configuration: `hls.js` reads it on every tick, so a change takes effect at once. */
+  config?: Record<string, unknown>
+  /** Stops asking for the stream, what is on its way included; what it has stays. */
+  stopLoad?(): void
+  /** Goes on asking, from where the video is (`-1`). */
+  startLoad?(startPosition?: number): void
 }
 
 export interface HlsConstructor {
@@ -68,6 +74,15 @@ export function startBandwidthEstimate(): number {
     /* no Network Information here */
   }
   return 400_000
+}
+
+/** The reader asked their browser to use less data (Save-Data). False where the browser does not say. */
+export function savesData(): boolean {
+  try {
+    return (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true
+  } catch {
+    return false
+  }
 }
 
 /** How `<vio-reel>` runs `hls.js`. */
@@ -251,8 +266,32 @@ export function resetHlsPrefetch(): void {
   started.clear()
 }
 
+/**
+ * How much of a video is downloaded ahead of where it is: `all` — as far as
+ * the player wants (the video on screen); `start` — its first piece only (the
+ * one after it: ready to take over, not downloaded whole); `none` — nothing
+ * more, and what was on its way is dropped (a video the reader left: the
+ * connection is the next one's).
+ */
+export type BufferMode = 'all' | 'start' | 'none'
+
+/**
+ * What `hls.js` keeps ahead for a video that only holds its start: less than
+ * one piece of the stream, so exactly the first one is downloaded (about four
+ * seconds) and nothing after it.
+ */
+export const START_ONLY_SECONDS = 2
+
 export interface AttachedSource {
   detach(): void
+  /** Who plays it: the browser's own player, or `hls.js`. */
+  readonly player: 'browser' | 'hls.js'
+  /**
+   * Says how much is downloaded ahead from now on. Only `hls.js` obeys: the
+   * browser's own player decides by itself (the reel readies it another way,
+   * see `<vio-reel>`'s `prime`).
+   */
+  buffer(mode: BufferMode): void
 }
 
 /**
@@ -264,11 +303,15 @@ export interface AttachedSource {
 export async function attachSource(
   video: HTMLVideoElement,
   src: string,
-  opts: { hlsUrl?: string; load?: typeof loadHls } = {},
+  opts: { hlsUrl?: string; load?: typeof loadHls; buffer?: BufferMode } = {},
 ): Promise<AttachedSource> {
   const plain = (): AttachedSource => {
     video.src = src
     return {
+      player: 'browser',
+      buffer() {
+        /* the browser's own player decides */
+      },
       detach() {
         video.removeAttribute('src')
         try {
@@ -284,9 +327,40 @@ export async function attachSource(
   // Without hls.js: the browser's own player when it has one, else the manifest as a plain source.
   if (!Hls || !Hls.isSupported()) return plain()
   const hls = new Hls(hlsConfig())
+  // What this player keeps ahead when nobody holds it back (its own defaults fill what `hlsConfig` leaves out).
+  const full = { maxBufferLength: hls.config?.maxBufferLength, maxMaxBufferLength: hls.config?.maxMaxBufferLength }
+  let asking = true
+  const buffer = (mode: BufferMode): void => {
+    const config = hls.config
+    if (!config) return
+    if (mode === 'all') {
+      for (const key of ['maxBufferLength', 'maxMaxBufferLength'] as const) {
+        if (full[key] !== undefined) config[key] = full[key]
+        else delete config[key]
+      }
+    } else {
+      config.maxBufferLength = START_ONLY_SECONDS
+      config.maxMaxBufferLength = START_ONLY_SECONDS
+    }
+    // A stream stopped before the player knows it would not come back when asked again:
+    // only a video that already has its description is stopped (till then it holds to its start).
+    const stop = mode === 'none' && video.readyState >= 1
+    if (stop === !asking) return
+    try {
+      if (stop) hls.stopLoad?.()
+      else hls.startLoad?.(-1)
+      asking = !stop
+    } catch {
+      /* it goes on as it was */
+    }
+  }
+  // Before the first piece is asked for: a neighbour never downloads past its start.
+  if (opts.buffer === 'start') buffer('start')
   hls.loadSource(src)
   hls.attachMedia(video)
   return {
+    player: 'hls.js',
+    buffer,
     detach() {
       try {
         hls.destroy()

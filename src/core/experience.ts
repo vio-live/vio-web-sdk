@@ -141,6 +141,14 @@ export interface ExperiencePlayer {
    * and its button opens it again.
    */
   opens: ExperienceOpens
+  /**
+   * The first-time hints: the finger that shows a reader, once, how to swipe
+   * to the next video, move through the products and open one. Absent or
+   * `true` = shown; `false` = none. Decided in Vio like the rest (the
+   * editor's «First-time hints»). Only `false` is ever carried: a player that
+   * says nothing has them.
+   */
+  hints?: boolean
 }
 
 export type ExperienceOpens = 'load' | 'view'
@@ -155,7 +163,55 @@ export function readPlayer(raw: unknown): ExperiencePlayer {
     // Only an explicit `false` turns it off.
     fullscreen: given.fullscreen !== false,
     opens: given.opens === 'view' ? 'view' : DEFAULT_PLAYER.opens,
+    // The same for the first-time hints — and nothing else is said of them.
+    ...(given.hints === false ? { hints: false as const } : {}),
   }
+}
+
+/** One half of an A/B test: its share of the readers (`weight`, of the sum of both) and the `player` they get instead of the document's. */
+export interface ExperienceExperimentVariant {
+  id: string
+  weight: number
+  player: ExperiencePlayer
+}
+
+/**
+ * An A/B test of the player, decided in Vio and published with the experience
+ * like the rest of its configuration: every reader is split between its
+ * variants (`./experiment.ts` chooses, once per browser and test) and every
+ * event the reel sends for them says which test and which half
+ * (`experiment_id` / `variant_id`). The id is new for every test, so the
+ * numbers of two tests never mix.
+ */
+export interface ExperienceExperiment {
+  id: string
+  variants: ExperienceExperimentVariant[]
+}
+
+/** A test's id (`[a-z0-9-]`, 40 at most) and a variant's (16 at most): both fit the wire's `experiment_id` / `variant_id`. */
+const EXPERIMENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const EXPERIMENT_VARIANT_ID = /^[a-z0-9][a-z0-9-]{0,15}$/
+
+/**
+ * An `experiment` as it came → a whole one, or `null`: no test. A test that
+ * is not whole — no id, fewer than two variants, a repeated variant, a weight
+ * that is no positive number — is no test at all, and every reader gets the
+ * document's own `player`: half a test would count readers it did not split.
+ */
+export function readExperiment(raw: unknown): ExperienceExperiment | null {
+  if (!isRecord(raw) || !Array.isArray(raw.variants)) return null
+  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  if (!EXPERIMENT_ID.test(id)) return null
+  const variants: ExperienceExperimentVariant[] = []
+  for (const item of raw.variants) {
+    if (!isRecord(item)) return null
+    const variantId = typeof item.id === 'string' ? item.id.trim() : ''
+    const weight = item.weight
+    if (!EXPERIMENT_VARIANT_ID.test(variantId) || variants.some((v) => v.id === variantId)) return null
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) return null
+    variants.push({ id: variantId, weight, player: readPlayer(item.player) })
+  }
+  return variants.length >= 2 ? { id, variants } : null
 }
 
 /** An https address, as it came; anything else is no image. */
@@ -273,6 +329,8 @@ export interface Experience {
   theme: Record<string, string>
   /** A document that does not say reads as the default: full screen, opened when the page loads. */
   player: ExperiencePlayer
+  /** The A/B test of the player this revision runs; `null` (or not said) = none, every reader gets `player`. */
+  experiment?: ExperienceExperiment | null
   /** Who the reel is shown as, when not the brand's own name and avatar in Vio. */
   brand: ExperienceBrand
   /** The reel's texts decided in Vio. */
@@ -354,6 +412,7 @@ export function parseExperience(raw: unknown): Experience | null {
     })
   }
 
+  const experiment = readExperiment(raw.experiment)
   return {
     schemaVersion,
     id,
@@ -366,6 +425,8 @@ export function parseExperience(raw: unknown): Experience | null {
     binding: { slot: isRecord(raw.binding) ? text(raw.binding.slot) : null },
     theme,
     player: readPlayer(raw.player),
+    // Only a document that runs a test carries one.
+    ...(experiment ? { experiment } : {}),
     brand: readBrand(raw.brand),
     labels: readLabels(raw.labels),
     videos,

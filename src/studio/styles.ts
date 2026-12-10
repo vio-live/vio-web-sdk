@@ -91,6 +91,15 @@ export const studioStyles = css`
   label.check .check-title { font-weight: 600; }
   label.check .muted { font-size: 12px; }
   .choices { display: grid; gap: 12px; }
+  /* What a choice opens into: when full screen opens, the two halves of an A/B test. */
+  .choice { display: grid; gap: 10px; min-width: 0; }
+  .choices.sub { margin-left: 26px; gap: 8px; }
+  .choices.sub .row.halves { align-items: flex-end; }
+  .choices.sub .row.halves label.field { flex: 1 1 180px; }
+  [data-preview-halves] { margin: 0 0 10px; align-items: center; }
+  /* A switch under the choices of a section, apart from them. */
+  label.check.hints { margin-top: var(--_gap); padding-top: var(--_gap); border-top: 1px solid var(--_border); }
+  [data-preview-halves] .btn[aria-pressed='true'] { border-color: var(--_text); font-weight: 600; }
 
   /* ── Sections ── */
   .section { border: 1px solid var(--_border); border-radius: var(--_radius); background: var(--_surface); padding: var(--_gap); min-width: 0; }

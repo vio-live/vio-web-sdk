@@ -17,6 +17,15 @@ and *when*, and links there.
 ## Unreleased
 
 ### Changed
+- **Reel: the swipe to the next video works on the product cards too.** In the feed a finger that goes up or
+  down from a card, or from the heading over the cards, now moves the videos as it does on the video itself;
+  before, the lower third of the screen took no swipe. Sideways on the row still slides the cards, a tap still
+  opens the product, and the time bar is still for moving within the video. In the article nothing changes:
+  a vertical gesture is the page's scroll.
+- **Studio: «Player» is worded as two choices.** «Full screen» — with when it opens under it: «On load» (the
+  default) or «When the reader reaches it» — and «Standard» (was «No full screen»): the reel in the article, its
+  videos one below the other. The same three settings as before and the same `player` in the draft; a revision
+  that went out without full screen reads «standard» in the history (was «full screen off»).
 - **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
   earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its
   place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
@@ -35,8 +44,37 @@ and *when*, and links there.
   card that opened the page drew (`vio:product-open` may carry it as `imageSrc`), else the strip's small one —
   so the panel opens with the photo in it. Closing is as quick as before. Readers who asked for less motion get
   none of it.
+- **The next video of a reel that covers the screen is ready before the reader gets to it.** Once the video on
+  screen shows frames, the next one's start is downloaded: where `hls.js` plays, its first piece (about 4 s,
+  0.3–0.6 MB) instead of the whole next video as before; where the browser's own player does (Safari, every
+  iPhone), the video is started in silence below the screen and rested at its first frame — that player decodes
+  nothing ahead otherwise. The one after it gets the first pieces of its stream into the browser's cache (`hls.js`
+  only), and a video the reader left stops downloading. After a step back it is the one before that is readied —
+  the neighbour on the side the reader last moved to, one at a time — so a second step back no longer waits
+  (WebKit 0.5–0.9 s → 0.11 s; Chrome on the 4G profile 2.2–2.4 s → 0.09 s). Measured after the swipe, to the first moving frame:
+  Apple's engine (WebKit on a Mac, iPhone profile) 0.55 s with the wait mark → 0.11 s without it; Chrome on a 4G
+  phone profile, a reader who gives each video one second, six in a row: 15.3 s of waiting → 11.1 s (the worst one
+  7.2 s → 3.6 s); a reader who watches six seconds of each waited 0.09 s before and after. Not for a reader
+  saving data, with less motion, `no-autoplay` or a `preview`; one video below the other, the next block's video
+  gets its start and no more. Not checked on a real iPhone.
 
 ### Fixed
+- **Reel analytics: a reel that covers the screen was not counted as seen.** The reel's
+  `component_impression` was watched only on its place in the article, so a reel that opens on
+  load (its place is below what the page shows) never sent one while the reader was watching it.
+  It is now also watched on its surface while it covers the screen; one impression per reel and
+  page view, as before. Expect more impressions for full-screen reels from this version on.
+- **Reel analytics: the first video's `view_item_list` was lost on a cold load in full screen.**
+  When the products arrived after the reel was drawn, the list was sent only if the reel's place
+  in the article was on screen; it now follows the same rule as on arrival at a video (the reel
+  covers the screen, or its place is on screen).
+- **The sound stays on from one video to the next on an iPhone.** A phone lets a video be heard only if a tap
+  allowed that `<video>` element, a swipe is not a tap, and the feed made a new element for every video: each one
+  started silent and offered the sound again. The feed is now drawn by three elements that stay — the one a
+  video leaves is given the video that enters — and the tap that turns the sound on allows the three; any later
+  tap in the reel allows the ones made since. A browser that refuses one all the same starts it silent and
+  offers the sound again, as before. Nothing changes in the article, one video below the other, or in what is
+  counted. Not checked on a real iPhone.
 - **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
   two of each.** The reel adds the three at the first need on a page that has none. A host whose own elements
   appeared only later (a component that renders once its setup is done) ended with both, and two product pages
@@ -51,6 +89,28 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
+- **A/B test of the reel's player** — half of the readers get one player, half another, and every event says
+  which. A published reel may carry `experiment: { id, variants: [{ id, weight, player }, …] }` next to `player`;
+  a reader is placed in a half once per browser and test (`localStorage['vio.ab.<test id>']`; a browser without
+  storage, or without analytics consent, keeps it for that page only), before the reel draws or takes the screen,
+  and gets that half's `player`. The reel's `component_impression`, `view_item_list`, `video_*`, `select_item`
+  and `cta_click` carry `experiment_id` and `variant_id`, and a new event, **`experiment_exposure`**, is sent once
+  per page view and reel when the half is chosen (before the impression). Never in the editor's preview; a reel
+  without a test sends neither. Nothing is read from the URL and the page does nothing. New from code:
+  `placeReader`, `pickVariant`, `rememberedVariant`, `forgetVariant`, `experimentStorageKey`, `readExperiment`
+  and the types `ExperienceExperiment`, `ExperimentAssignment`; `Vio.analytics.mayPersist`;
+  `experimentId` / `experimentVariantId` in `Vio.trackCta()` and in the details of `vio:cta-click` and
+  `vio:product-click`. README → [A/B test of the player](README.md#ab-test-of-the-player--two-halves-of-the-readers-each-with-its-own).
+- **Studio: «A/B test» in Player, where the host allows it.** `<vio-reel-editor allow-experiments>` (and
+  `<vio-reel-studio allow-experiments>`) adds a third choice next to «Full screen» and «Standard»: readers split
+  50/50 in two halves, each with its own player. It is part of the draft (`draft.experiment`), a change of a half
+  starts another test with a new id, the history says what each half of a revision got, and the preview shows one
+  half at a time. Without the attribute — a publisher's CMS — the editor shows the two choices only and leaves a
+  running test as it is. Needs a campaigns service that knows `experiment`; it takes a test only from a Vio-team
+  account, and keeps the one a draft had when anyone else saves.
+- **The first-time hints are turned on and off in Vio**: `player.hints` (`false` = none; absent or `true` =
+  shown) in the experience's type and the studio's draft, and a switch «First-time hints» in the editor's
+  «Player», on by default, in every editor. In an A/B test it holds for both halves.
 - **Whose reel it is, what its texts say and what its tags show are decided in Vio.** Over the video the reel
   shows the brand's own avatar and name from its Vio profile (the avatar fills the round mark; a brand with only
   a logo gets it shown whole; one with neither, its initials — of its first two words now, «Vendela Kirsebom» → «VK», where it was the first two letters). The editor has two new sections: «Brand» — a
@@ -107,8 +167,48 @@ and *when*, and links there.
   rates), and only for a reel the reader is near. `free-shipping-label` changes the text; empty turns it off.
 - `commerce.channel.product.getShippingRatesByIds(ids, { currency?, country? })`: the shipping rates of several
   products in one request (from the snapshot when it has them).
+- **The sound is offered in the middle of a reel that covers the screen.** A reel starts without sound because a
+  browser starts a video by itself only that way, and the small button in the corner was the only way to turn it
+  on. While the reel covers the screen and plays by itself, a large speaker mark with **«Trykk for lyd»**
+  (`unmute-label`; empty: the mark alone) now stands in the middle for six seconds, and a tap anywhere on the
+  video gives the sound — for that video and the ones after it — instead of pausing. After that, or once the
+  reader answered (that tap, the corner button, a product or the cart opened), the video is the pause again and
+  the corner button is the way. A sound the reader turned off is never offered again; one a browser took back
+  (a phone that starts the next video only without sound) is, for one tap. Never in the article, in a `preview`,
+  with `no-autoplay`, for a reader who asked for less motion, or where the browser refused to start the video.
+  The tap is reported as `reel_unmute` ([README → Button tracking](README.md#button-tracking-cta_click)). The phone's
+  volume buttons cannot do it: a web page is not told about them.
+- **A first-time reader on a phone is shown how the reel works, once.** In a reel that covers the screen, after
+  the sound mark is gone: a finger that slides up with **«Sveip opp for neste video»** (`swipe-hint-label`; only a
+  reel of several videos), a finger that slides along the row of products with **«Sveip for flere produkter»**
+  (`row-hint-label`; only a video with more cards than its row shows), then a finger that presses the product
+  card the row is at with **«Trykk for å se produktet»** (`product-hint-label`) — 3.5 s each, one at a time, never
+  together with the sound mark. Each is shown once per browser (a mark in `localStorage`, `vio.reel-hint.swipe` /
+  `vio.reel-hint.row` / `vio.reel-hint.product`; where the storage is blocked, once per page view), and not at
+  all to a reader who already did it — moved to another video by themselves, slid the row of products, opened a
+  product. They are drawings: they take no touch (what is under them answers), the first touch anywhere takes
+  the one on screen away, none is reported as a tap, and the finger along the row moves neither the row nor the
+  video. Only where a finger points (`pointer: coarse`); never in the article, in a `preview`, over a pause, or
+  under a product, the cart or the checkout. A reader who asked for less motion gets them still. **Vio turns them
+  off per reel**: a reel whose document says `player.hints: false` shows none, and remembers none as seen.
 
 ### ⚠️ Upgrade notes
+- A reel that covers the screen downloads the start of the next video while the reader watches one. Where
+  `hls.js` plays that is less data than before (one piece instead of the whole next video). On Apple's browsers
+  it is more: the next video is played in silence below the screen until its first frame, and how much that
+  player then keeps downloading is its own decision — WebKit on a Mac took the whole next video; an iPhone on
+  mobile data has not been measured. A reader with `Save-Data`, less motion, `no-autoplay` or a `preview` gets
+  none of it. A host that counted the reel's `<video>` elements or their `play()` calls (a test, a script) sees
+  three elements while the reel covers the screen, the same three from video to video, and a silent `play()` on
+  the one below the screen.
+- A reel that covers the screen shows the sound mark over the video for its first six seconds, with no change on
+  the page. A host that drew its own «tap for sound» over the reel removes it. A host that names the reel's
+  buttons in its own analytics has one more: `reel_unmute`.
+- A reel that covers the screen on a phone shows up to three hints to a first-time reader (the swipe, the row of
+  products, the product card) and writes up to three keys to `localStorage` (`vio.reel-hint.swipe`,
+  `vio.reel-hint.row`, `vio.reel-hint.product`: «shown», nothing about the reader). A host that listed the SDK's
+  storage keys in its privacy notes adds them; a host that drew its own «swipe up» over the reel removes it, or
+  the hints are turned off for that reel in Vio.
 - A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
   reel's cards removes it; to show none, `free-shipping-label=""`.
 - **A reel now covers the screen by itself when the page loads, unless Vio published it otherwise.** That is what

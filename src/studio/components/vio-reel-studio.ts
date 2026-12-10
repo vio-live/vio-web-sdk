@@ -12,7 +12,8 @@
  * opening one shows `<vio-reel-editor>` in place, and Back returns to the list.
  *
  * Properties: `transport` (required), `campaignId` (attribute `campaign-id`),
- * `slots` and `lang` (handed to the editor), `experienceId` (attribute
+ * `slots`, `lang` and `allowExperiments` (attribute `allow-experiments`; all
+ * three handed to the editor), `experienceId` (attribute
  * `experience-id`: the experience that is open; 0 = the list).
  *
  * Events: the editor's (`vio-studio-saved`, `vio-studio-published`,
@@ -43,6 +44,8 @@ export class VioReelStudio extends LitElement {
   @property({ type: String }) override lang = 'en'
   /** The experience open in the editor; 0 = the list. Follows what the editor opens and closes. */
   @property({ type: Number, attribute: 'experience-id' }) experienceId = 0
+  /** Handed to the editor: it offers «A/B test» in Player (the Vio team's dashboard; off by default). */
+  @property({ type: Boolean, attribute: 'allow-experiments' }) allowExperiments = false
 
   @state() private experiences: StudioExperience[] | null = null
   @state() private listError: StudioErrorInfo | null = null
@@ -142,6 +145,7 @@ export class VioReelStudio extends LitElement {
           .slots=${this.slots}
           .experienceId=${this.experienceId}
           lang=${this.lang}
+          ?allow-experiments=${this.allowExperiments}
           @vio-studio-close=${this.onEditorClose}
         ></vio-reel-editor>
       `

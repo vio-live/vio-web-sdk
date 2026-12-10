@@ -16,6 +16,7 @@ import type { CtaInput } from '../../core/analytics/cta.js'
 import { PromotionTimer, productPromotionView, promotionPriceStyles, renderPromotionBadge, renderPromotionPrice } from '../promotion-price.js'
 import { priceDisplayView } from '../../core/price-display.js'
 import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
+import { cardReviewsView, ratingStyles, renderCardRating } from '../product-facts.js'
 
 export class VioProduct extends LitElement {
   /** Brand label shown at the top (uppercase, gray, small). */
@@ -42,6 +43,14 @@ export class VioProduct extends LitElement {
    * for a brand whose price display shows it (ADR-0046). Optional.
    */
   @property({ type: Number, attribute: 'lowest-price-amount' }) lowestPriceAmount = 0
+  /**
+   * The average of the product's reviews in its shop, 0–5 (`review_rating`),
+   * and how many it is of (`review-count`). With both, and at least 5
+   * reviews, the card says «★ 4,4 (133)» under the name. Optional.
+   */
+  @property({ type: Number, attribute: 'review-rating' }) reviewRating: number | null = null
+  /** How many reviews `review-rating` is the average of (`review_count`). */
+  @property({ type: Number, attribute: 'review-count' }) reviewCount: number | null = null
   /** The price display's info note is open. */
   @state() private priceNoteOpen = false
   /** Short text under the name (plain text, cut after --vio-card-description-lines, 4). Shown only with `show-description`. */
@@ -190,7 +199,7 @@ export class VioProduct extends LitElement {
   /** Redraws the card when its product's promotion starts or ends. */
   private readonly promotionTimer = new PromotionTimer(this)
 
-  static override styles = [promotionPriceStyles, priceDisplayStyles, css`
+  static override styles = [promotionPriceStyles, priceDisplayStyles, ratingStyles, css`
     :host {
       display: block;
       box-sizing: border-box;
@@ -307,6 +316,14 @@ export class VioProduct extends LitElement {
       line-height: 1.45;
       color: var(--vio-card-description-color, var(--vio-color-text-secondary, #737373));
       margin: 0 0 var(--vio-card-description-gap, 12px);
+    }
+    /* «★ 4,4 (133)» under the name, closer to it than the price is. */
+    .rating {
+      gap: 4px;
+      font-size: var(--vio-card-rating-size, var(--vio-size-xs, 12px));
+      line-height: 1.3;
+      color: var(--vio-card-rating-color, var(--vio-color-text-secondary, #666));
+      margin: calc(var(--vio-card-name-gap, 10px) * -0.5) 0 var(--vio-card-rating-gap, 10px);
     }
     .price {
       font-family: var(--vio-card-price-font, inherit);
@@ -583,6 +600,7 @@ export class VioProduct extends LitElement {
     const shownPrice = promo
       ? `${promo.promotion.title} ${formatPrice(promo.price, promo.currency)}`
       : this.price
+    const reviews = this.hideMeta ? null : cardReviewsView(this.reviewRating, this.reviewCount)
     return html`
       <div
         class="card"
@@ -592,7 +610,7 @@ export class VioProduct extends LitElement {
         @keydown=${this.onKeydown}
         role="button"
         tabindex="0"
-        aria-label=${`${this.brand} ${this.name} ${shownPrice}`}
+        aria-label=${`${this.brand} ${this.name} ${shownPrice}${reviews ? `, ${reviews.label}` : ''}`}
       >
         <div class="image">
           ${promo ? renderPromotionBadge(promo) : ''}
@@ -634,6 +652,7 @@ export class VioProduct extends LitElement {
         <div class="meta">
           ${this.brand ? html`<div class="brand">${this.brand}</div>` : ''}
           ${this.name ? html`<div class="name">${this.name}</div>` : ''}
+          ${renderCardRating(reviews)}
           ${this.showDescription && this.description ? html`<p class="description">${this.description}</p>` : ''}
           ${display
             ? html`<div class="price price-display" part="price">${renderPriceDisplay(display.view, display.config, {

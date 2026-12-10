@@ -18,6 +18,7 @@
  */
 
 import { imageSources, primaryImage } from '../../core/images.js'
+import { productReviewsOf } from '../../core/product-facts.js'
 import { LitElement, css, html } from 'lit'
 import { property, query, state } from 'lit/decorators.js'
 import { Vio } from '../../core/client.js'
@@ -630,6 +631,7 @@ export class VioProductCarousel extends LitElement {
         // The 500 px WebP of that same image, when the API gives its variants.
         const sources = imageSources(primaryImage(p), 'card')
         const retailer = resolveSponsorIdentity(sponsorId)?.name || p.brand || ''
+        const reviews = productReviewsOf(p)
         return html`
           <vio-product
             product-id=${String(p.id)}
@@ -641,6 +643,8 @@ export class VioProductCarousel extends LitElement {
             .compareAtAmount=${p.price?.compare_at_incl_taxes ?? p.price?.compare_at ?? 0}
             .priceCurrency=${p.price?.currency_code ?? ''}
             .lowestPriceAmount=${p.lowest_price ?? 0}
+            .reviewRating=${reviews?.rating ?? null}
+            .reviewCount=${reviews?.count ?? null}
             retailer=${retailer}
             description=${this.descriptionFor(p)}
             ?show-description=${this.showsDescription(p)}

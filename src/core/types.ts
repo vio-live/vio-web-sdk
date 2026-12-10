@@ -7,6 +7,7 @@
  */
 
 import { storageGet } from './safe-storage.js'
+import type { ProductSpecsWire } from './product-facts.js'
 
 export type ImageSize = 'thumbnail' | 'small' | 'medium' | 'large' | 'full'
 
@@ -86,6 +87,18 @@ export interface Product {
    * brand whose price display shows it.
    */
   lowest_price?: number | null
+  /**
+   * The average of the product's reviews in its shop, 0–5, and how many it
+   * is of; absent from an API that predates them. Read through
+   * `productReviewsOf` (core/product-facts.ts), which takes either spelling.
+   */
+  review_rating?: number | null
+  review_count?: number | null
+  /**
+   * Fit, material and how the size runs, as the shop says them. Read through
+   * `productSpecsOf` (core/product-facts.ts).
+   */
+  specs?: ProductSpecsWire | null
 }
 
 /** Per-sponsor commerce config sourced from Vio bootstrap. */
@@ -520,6 +533,11 @@ function safeLocale(locale: string): string {
   }
   validatedLocales.set(locale, resolved)
   return resolved
+}
+
+/** The page's locale (`getGlobalLocale`) as one `Intl` accepts — nb-NO when it does not. */
+export function pageLocale(): string {
+  return safeLocale(getGlobalLocale())
 }
 
 /**

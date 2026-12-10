@@ -18,7 +18,11 @@
  * `TotalsDTO.shipping_discount`, `PromotionHintDTO.kind` — and ADR-0046's
  * `Product.lowest_price`: written from the ADRs, and checked against the
  * gateway's `feature/promociones-marca` at `47a029e` (the same names);
- * refresh it when the gateway changes). A name that
+ * and the product's reviews and specs — `Product.review_rating`,
+ * `review_count`, `specs` / `ProductSpecs { fit material size_insight }` —
+ * with the names the gateway gave them (2026-12-10; core/product-facts.ts is
+ * the one place that changes with them); refresh it when the gateway
+ * changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
  */
@@ -344,6 +348,24 @@ describe('the gateway schema, validated for real (graphql)', () => {
     expect(GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE).toMatch(/\n\s+lowest_price\n/)
     expect(GET_PRODUCTS_BY_IDS).not.toMatch(/lowest_price/)
     expect(featureTokens('product_lowest_price')).toEqual(['lowest_price'])
+  })
+
+  it('GetProductsByIds with the product\'s reviews and specs — and without them, for a gateway that predates them', () => {
+    const variables = { currency: 'NOK', imageSize: 'large', productIds: [1], useCache: true, shippingCountryCode: 'NO' }
+    for (const imageSizes of [true, false]) {
+      for (const lowestPrice of [true, false]) {
+        accepts(productsQueryWith({ imageSizes, lowestPrice }), variables)
+        const without = productsQueryWith({ imageSizes, lowestPrice, facts: false })
+        accepts(without, variables)
+        expect(without).not.toMatch(/review_|specs/)
+      }
+    }
+    for (const field of ['review_rating', 'review_count']) expect(GET_PRODUCTS_BY_IDS).toMatch(new RegExp(`\\n\\s+${field}\\n`))
+    expect(GET_PRODUCTS_BY_IDS).toMatch(/\n\s+specs \{\s+fit\s+material\s+size_insight\s+\}/)
+    // What a refusal quotes: a field the gateway lacks, on Product or on its specs.
+    for (const token of ['review_rating', 'review_count', 'specs', 'fit', 'material', 'size_insight']) {
+      expect(featureTokens('product_reviews_specs')).toContain(token)
+    }
   })
 
   it('GetProductsByIds with the size variants of every image (Image.sizes) — and the query a gateway without them gets', () => {

@@ -28,6 +28,9 @@ and *when*, and links there.
 - **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
   deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
   network still shows the stored one.
+- The product page no longer draws a picker for an option with a single value that is not a colour or a size (a
+  «Season» that only says «26-4»). It is still chosen, so the variant added is the same. «Storlek» counts as a
+  size (the size guide link and «Velg størrelse»).
 
 ### Fixed
 - **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
@@ -47,8 +50,17 @@ and *when*, and links there.
   rates), and only for a reel the reader is near. `free-shipping-label` changes the text; empty turns it off.
 - `commerce.channel.product.getShippingRatesByIds(ids, { currency?, country? })`: the shipping rates of several
   products in one request (from the snapshot when it has them).
+- **The shop's reviews, fit and material.** A product card says «★ 4,4 (133)» under the name (from 5 reviews;
+  `review-rating` / `review-count` on `<vio-product>`); the product page shows five stars and «4,4 · 133
+  anmeldelser» under the title, how the size runs under the size pills («Stor i størrelsen»…) and «Passform» /
+  «Materiale» before «Beskrivelse» — in the page's language (nb, en, sv, da). Read from `review_rating`,
+  `review_count` and `specs` on the product, asked with the products. A product without them looks as before.
+  See [Reviews, fit and material](README.md#reviews-fit-and-material--what-the-shop-says-of-the-product).
 
 ### ⚠️ Upgrade notes
+- **Reviews and specs need the gateway that has them** (`Product.review_rating`, `review_count`, `specs`). An
+  older gateway refuses the products query with them: the SDK asks once more without them and remembers it for
+  the page — the products still come, one request later on the first load. Deploy the gateway first.
 - A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
   reel's cards removes it; to show none, `free-shipping-label=""`.
 

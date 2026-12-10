@@ -352,5 +352,7 @@ export type {
   ImageSize,
 } from './types.js'
 export { displayPrice, primaryImageUrl, formatPrice, getGlobalCurrency } from './types.js'
+// A product's reviews and specs from its shop (`review_rating`, `review_count`, `specs`), either spelling.
+export { productReviewsOf, productSpecsOf, type ProductReviews, type ProductSpecs, type SizeInsight } from './product-facts.js'
 // Which file of a product image to load for where it is painted (`image.sizes`).
 export { imageSources, primaryImage, type ImageRole, type ImageSources } from './images.js'

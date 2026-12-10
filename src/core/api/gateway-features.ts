@@ -28,6 +28,7 @@ export type GatewayFeature =
   | 'cart_shipping_discounts'
   | 'checkout_shipping_discounts'
   | 'product_lowest_price'
+  | 'product_reviews_specs'
 
 /**
  * What the gateway's validation error names when it does not know the
@@ -64,6 +65,9 @@ const FEATURE_TOKENS: Readonly<Record<GatewayFeature, readonly string[]>> = {
   checkout_shipping_discounts: ['shipping_discounts', 'shipping_discount'],
   // A product's lowest price of the last 30 days (`Product.lowest_price`, ADR-0046).
   product_lowest_price: ['lowest_price'],
+  // A product's reviews and specs from its shop (core/product-facts.ts): `review_rating`, `review_count`,
+  // `specs` and the fields asked of it — a gateway whose `specs` has other fields names the one it lacks.
+  product_reviews_specs: ['review_rating', 'review_count', 'specs', 'fit', 'material', 'size_insight'],
 }
 
 /** The names a feature goes by on the gateway: its field or argument, then its input types (tests). */
@@ -71,9 +75,14 @@ export function featureTokens(feature: GatewayFeature): readonly string[] {
   return FEATURE_TOKENS[feature]
 }
 
-/** What a gateway says of a field, argument or type it does not have. */
+/**
+ * What a gateway says of a field, argument or type it does not have — or has
+ * in another shape: a selection on what has none (`Field "specs" must not
+ * have a selection since type "JSON" has no subfields`), none on what needs
+ * one. Validation too, nothing ran.
+ */
 const UNKNOWN_PATTERN =
-  /cannot query field|unknown field|unknown argument|unknown type|is not defined by type|not defined by type|field "[^"]+" is not defined/i
+  /cannot query field|unknown field|unknown argument|unknown type|is not defined by type|not defined by type|field "[^"]+" is not defined|must not have a selection|must have a selection of subfields/i
 
 const refused = new Set<GatewayFeature>()
 const warned = new Set<GatewayFeature>()

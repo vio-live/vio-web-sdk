@@ -22,6 +22,17 @@ It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never publish
 0.52.0-beta.1 (dist-tag `beta`).
 
 ### Changed
+- **Cart, checkout summary and receipt as the brand's own cart, for a brand that shows its lowest price.** When
+  the brand's price display shows its lowest price of the last 30 days, the lines strike that price, the
+  promotion chip carries all the line saves, and the totals read Varer / Rabatt / Frakt / Totalt (no «Du sparer»;
+  «Dine rabatter» without amounts). Saved amounts round to the krone in shops of whole kroner; what is charged
+  stays exact. Other brands look as before. Cart lines keep the product's lowest price, and the page's products
+  fill it for lines that do not carry it.
+- **The receipt shows the shipping that was paid.** After a payment page it reads the checkout again at 3 s and
+  8 s: a first read could still answer with the delivery preselected before Vipps.
+- **Cards say which promotion gives their price:** «513 Kr med <promotion>».
+- **Low stock names the size:** «Kun 2 igjen i M» (it said «Få igjen — 2 stk»), only for 1–3 units of the chosen
+  variant as the feed reports them. A variant without a quantity, or a yes/no `available`, says nothing.
 - **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
   earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its
   place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
@@ -50,6 +61,8 @@ It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never publish
   another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
 
 ### Added
+- **`size-guide-url` on the product page:** a «Størrelsesguide» link on the size line (https only; new tab;
+  `cta_click` `size_guide`). Without the attribute, or without a size, nothing changes.
 - **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
   in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
   cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does

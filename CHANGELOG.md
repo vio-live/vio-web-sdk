@@ -17,6 +17,16 @@ and *when*, and links there.
 ## Unreleased
 
 ### Changed
+- **Reel: in the feed the frame stays still and only the videos move.** Brand and title, the buttons, the
+  row of product cards and the bar no longer travel with the video when the reader goes to another one: they
+  stay where they are and the videos pass beneath them. While the videos move, what belongs to one video
+  (title, cards, the count, the bar) gives way to grey shapes in the same place, and fills in with the new
+  video's when it lands (a 220 ms fade); a gesture taken back brings the real ones back (120 ms), with nothing
+  drawn again or asked for again. Sound, bag, close and the arrows stay real and usable all the way. A card
+  takes no tap while the videos are settling. Reduced motion: the swap is immediate.
+- **Reel: what is not there yet is drawn as its shape.** On the first load the reel shows grey shapes of what
+  is coming (the video, the brand, the cards) instead of an empty box, and a card that waits for the catalogue
+  is a grey card of its size.
 - **Reel: the swipe to the next video works on the product cards too.** In the feed a finger that goes up or
   down from a card, or from the heading over the cards, now moves the videos as it does on the video itself;
   before, the lower third of the screen took no swipe. Sideways on the row still slides the cards, a tap still

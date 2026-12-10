@@ -232,6 +232,8 @@ interface Drag {
   lastT: number
   v: number
   h: number
+  /** The side the strip has moved to so far (0: not yet): the frame shows that neighbour's shapes. */
+  to: -1 | 0 | 1
 }
 
 const nowMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
@@ -935,10 +937,11 @@ export class VioReel extends LitElement {
     } else if (changed.has('doc') || changed.has('active') || changed.has('expanded')) this.carried = false
     // Another video, another document: no card of it was drawn as a shape yet.
     if (changed.has('doc') || changed.has('active')) this.shaped.clear()
-    // In the feed another video comes to rest where its slide showed its shapes (`renderComing`): the real parts
-    // take their place. Any other arrival — another document, the move to the whole screen — is not one.
+    // In the feed another video comes to rest under the frame that showed its shapes (`renderComing`): the real
+    // parts take their place. Any other arrival — another document, the move to the whole screen — is not one.
     if (changed.has('doc') || changed.has('active') || changed.has('expanded')) {
       this.landed = changed.has('active') && !changed.has('doc') && !changed.has('expanded') && this.slides
+      this.landedFrom = this.landed ? Number(changed.get('active')) : -1
     }
     // Nothing is on its way any more: the shapes that stood for it go.
     if (!this.pending) this.dropSkeletons()
@@ -965,6 +968,8 @@ export class VioReel extends LitElement {
       })
     }
     if (changed.has('expanded') || changed.has('status')) this.syncStage()
+    // Out of the feed nothing moves under the frame: it is as drawn.
+    if (changed.has('expanded') && !this.expanded) this.frameRests()
     // The reel took the screen after its products were in: it is watched there from now (see `observeForAnalytics`).
     if (changed.has('expanded') && this.expanded && this.productsReady) this.observeForAnalytics()
     if (changed.has('freeShippingLabel')) this.askShipping()
@@ -1809,6 +1814,7 @@ export class VioReel extends LitElement {
     this.settleTimer = null
     this.stopRail()
     this.settling = false
+    this.frameRests()
     // Each source is out of its element before another document's goes in: the elements may stay (`playersFor`).
     for (const i of Array.from(this.attached.keys())) this.detach(i)
     this.attached.clear()
@@ -1868,8 +1874,13 @@ export class VioReel extends LitElement {
     this.cueProductId = activeProductAt(doc.videos[index]!, changed ? 0 : this.time)
     await this.updateComplete
     if (this.active !== index || this.doc !== doc) return
-    // The new video is drawn where the last one was: the strip is back at rest in the same frame.
-    if (changed) this.setTrack(0)
+    // The new video is drawn where the last one was: the strip is back at rest in the same frame — and so is the
+    // frame over it, with the row of cards where its shape stood (not a moment later, when the video is wired).
+    if (changed) {
+      this.setTrack(0)
+      this.frameRests()
+      if (this.slides) this.rowToItsShape()
+    }
     this.pruneAttached()
     // One below the other every video stays drawn: the ones more than a block away let their stream go.
     if (this.stacked) for (const i of Array.from(this.attached.keys())) if (Math.abs(i - index) > 1) this.detach(i)
@@ -2724,6 +2735,26 @@ export class VioReel extends LitElement {
     rail.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: gliding ? 'smooth' : 'auto' })
   }
 
+  /**
+   * In the feed the row of the video that has just come to rest stands where
+   * its shape stood: on the product the video shows first, or at its start —
+   * the row is the one the last video had, and may have been slid along.
+   */
+  private rowToItsShape(): void {
+    const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
+    if (!rail) return
+    if (this.cueProductId !== null && rail.querySelector(`.card[data-product="${this.cueProductId}"]`)) {
+      this.scrollCardIntoView(this.cueProductId, false)
+      return
+    }
+    // No card to stand on (the product the video shows first is not one the catalogue knows): the start.
+    if (!rail.scrollLeft) return
+    // The reel's doing, not the reader's (see `onRailScroll`).
+    this.railOursUntil = nowMs() + RAIL_REST_MS
+    this.railByReader = false
+    rail.scrollLeft = 0
+  }
+
   /** The arrows over a row of cards move that row (one below the other, every video has its own). */
   private scrollCards(ev: Event, direction: 1 | -1): void {
     const rail = (ev.currentTarget as HTMLElement | null)?.closest?.('.carousel')?.querySelector<HTMLElement>('.rail')
@@ -2868,6 +2899,55 @@ export class VioReel extends LitElement {
     el.style.transform = offset ? `translate3d(0,${offset}px,0)` : ''
   }
 
+  /**
+   * In the feed the frame stays where it is while the videos move beneath it
+   * (./reel-skeleton.ts, «From one video to the next»). What the frame shows
+   * meanwhile is said by hand, on the surface — like the strip's place, and
+   * for the same reason: no render in the middle of a gesture.
+   *   · `data-moving` = `next` | `prev`: the strip moves that way. What is the
+   *     video's own gives way to the shapes of that neighbour, drawn already.
+   *   · `data-moving-bare`: that neighbour has no row of cards, so the row's
+   *     heading goes too.
+   *   · `data-ease`: the change now under way is eased — the first movement
+   *     of a gesture, or a gesture taken back. A finger that turns round
+   *     mid-way swaps one set of shapes for the other at once, and a landing
+   *     is not eased here: the parts come in by themselves.
+   */
+  private frameMoves(direction: 1 | -1): void {
+    const doc = this.doc
+    const el = this.slides ? this.activeSurface() : null
+    if (!doc || !el) return
+    const to = direction > 0 ? 'next' : 'prev'
+    const was = el.getAttribute('data-moving')
+    if (was === to) return
+    const target = doc.videos[this.ringIndex(this.active + direction, doc.videos.length)]
+    el.toggleAttribute('data-ease', !was)
+    el.setAttribute('data-moving', to)
+    el.toggleAttribute('data-moving-bare', !target || this.cardsOf(target).length === 0)
+  }
+
+  /**
+   * The strip goes back to the video it was on: its own parts take the shapes'
+   * places again — eased, nothing drawn anew. (The easing's mark stays until
+   * the next change; with the strip at rest it eases nothing.)
+   */
+  private frameReturns(): void {
+    const el = this.activeSurface()
+    if (!el || !el.hasAttribute('data-moving')) return
+    el.toggleAttribute('data-ease', true)
+    el.removeAttribute('data-moving')
+    el.removeAttribute('data-moving-bare')
+  }
+
+  /** The frame as it is drawn: another video has come to rest (its parts come in by themselves), or the feed is gone. */
+  private frameRests(): void {
+    for (const el of Array.from(this.renderRoot.querySelectorAll('.surface'))) {
+      el.removeAttribute('data-moving')
+      el.removeAttribute('data-moving-bare')
+      el.removeAttribute('data-ease')
+    }
+  }
+
   private surfaceHeight(): number {
     const h = this.activeSurface()?.getBoundingClientRect().height
     return h || (typeof window !== 'undefined' ? window.innerHeight : 0) || 800
@@ -2882,7 +2962,7 @@ export class VioReel extends LitElement {
       this.drag = null
       return
     }
-    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, dy: 0, lastY: e.clientY, lastT: nowMs(), v: 0, h: this.surfaceHeight() }
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, dy: 0, lastY: e.clientY, lastT: nowMs(), v: 0, h: this.surfaceHeight(), to: 0 }
   }
 
   private readonly onPointerMove = (e: PointerEvent): void => {
@@ -2913,7 +2993,16 @@ export class VioReel extends LitElement {
     d.lastT = now
     d.dy = dy
     // A ring has no end to resist at: there is always a video above and one below.
-    if (dy) this.placeNeighbour(dy > 0 ? -1 : 1)
+    if (dy) {
+      const to = dy > 0 ? -1 : 1
+      this.placeNeighbour(to)
+      // The frame stays: what is the video's own gives way to the shape of the one the strip goes to. Told once
+      // per side, not for every move of the finger.
+      if (to !== d.to) {
+        d.to = to
+        this.frameMoves(to)
+      }
+    }
     this.setTrack(reelDragOffset(dy, d.h, count > 1, count > 1))
   }
 
@@ -2932,11 +3021,15 @@ export class VioReel extends LitElement {
     if (Math.abs(d.dy) > REEL_TAP_SLOP_PX) this.draggedAt = nowMs()
     if (result === 'cancel') {
       this.setTrack(0, reduced ? 0 : REEL_SETTLE_MS * 0.8)
+      // Back to the same video: its own parts are there again, as they were.
+      this.frameReturns()
       return
     }
     const target = this.ringIndex(this.active + (result === 'next' ? 1 : -1), count)
     this.reportTap(result === 'next' ? 'reel_swipe_next' : 'reel_swipe_prev')
     this.learnt('swipe')
+    // The shapes up are the ones of the video the strip goes to (they are already, unless the finger said otherwise last).
+    this.frameMoves(result === 'next' ? 1 : -1)
     if (reduced) {
       void this.activate(target)
       return
@@ -2968,6 +3061,7 @@ export class VioReel extends LitElement {
       return
     }
     this.placeNeighbour(delta)
+    this.frameMoves(delta)
     const h = this.surfaceHeight()
     this.settleTo(target, delta > 0 ? -h : h, REEL_SETTLE_MS)
   }
@@ -3064,6 +3158,8 @@ export class VioReel extends LitElement {
    */
   private onCardTap(video: ExperienceVideo, ref: ExperienceProduct): void {
     if (nowMs() - this.draggedAt < REEL_SWIPE_CLICK_MS) return
+    // On its way to another video the cards have given way to shapes: the one under them is not there to be tapped.
+    if (this.settling) return
     this.openProduct(video, ref)
   }
 
@@ -3153,8 +3249,10 @@ export class VioReel extends LitElement {
   private carried = false
   /** The products whose card was drawn as a shape (for this video): the shape stays under the text that takes its place. */
   private shaped = new Set<number>()
-  /** The video on screen came to rest where its slide showed its shapes (the feed): on the surface as `data-landed`. */
+  /** The video on screen came to rest under the frame that showed its shapes (the feed): on the surface as `data-landed`. */
   private landed = false
+  /** The video the strip came from, for that landing (-1: none). */
+  private landedFrom = -1
   /**
    * The first surface has just taken the shapes' place. Its video is asked for
    * a moment after it is drawn (when it is on screen and wired): until then
@@ -3455,6 +3553,13 @@ export class VioReel extends LitElement {
    * waiting, the second it is at, the product it names) belongs to `active`:
    * the others rest on their poster with a play mark until the reader gets to
    * them, or taps them.
+   *
+   * Two layers. The strip (`.track`) holds the videos and what is drawn on a
+   * video — its poster, the tap, the wait's mark, the play mark, the sound
+   * mark — and is what a finger moves in the feed. The frame — the shades,
+   * whose video it is, the buttons, the cards, the bar — sits over the strip
+   * and never moves (Angelo, 2026-12-10: «que lo del skeleton se quede sobre
+   * el vídeo»).
    */
   private renderSurface(doc: Experience, index: number) {
     const stacked = this.stacked
@@ -3498,7 +3603,6 @@ export class VioReel extends LitElement {
                 (p) => this.renderMedia(doc.videos[p.index]!, p.index, label),
               )}
           ${veil ? keyed(veil, html`<img class="veil ${this.veil?.gone ? 'gone' : ''}" src=${veil} alt="" aria-hidden="true" @error=${hideBroken} />`) : nothing}
-          ${this.slides ? this.renderComing(doc) : nothing}
           ${!failed
             ? html`<button
                 class="tap"
@@ -3521,140 +3625,151 @@ export class VioReel extends LitElement {
               </div>`
             : nothing}
           ${on && this.hint === 'swipe' ? this.renderHint('swipe') : nothing}
-          <div class="shade-top" aria-hidden="true"></div>
-          <div class="blur-top" aria-hidden="true"></div>
-          <div class="top">
-            ${this.renderHead(doc, video)}
-            <div class="controls" data-no-swipe>
-              ${!failed
-                ? html`<button
-                    class="ctrl sound"
-                    type="button"
-                    data-vio-cta=${this.muted ? 'reel_sound_on' : 'reel_sound_off'}
-                    @click=${() => this.toggleMute()}
-                    aria-label=${this.muted ? 'Slå på lyd' : 'Slå av lyd'}
-                    aria-pressed=${this.muted ? 'false' : 'true'}
-                  >
-                    ${this.muted ? ICON.soundOff : ICON.soundOn}
-                  </button>`
-                : nothing}
-              ${this.noShell
-                ? nothing
-                : html`<button
-                    class="ctrl cart"
-                    type="button"
-                    data-vio-cta="reel_cart"
-                    data-vio-cta-label="Åpne handlekurven"
-                    @click=${() => this.openCart()}
-                    aria-label=${`Åpne handlekurven (${this.cartCount} ${this.cartCount === 1 ? 'vare' : 'varer'})`}
-                  >
-                    ${ICON.bag}
-                    ${this.cartCount > 0 ? html`<span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>` : nothing}
-                  </button>`}
-              ${this.fullscreenAllowed
-                ? html`<button
-                    class="ctrl expand"
-                    type="button"
-                    data-vio-cta=${this.expanded ? 'reel_close' : 'reel_expand'}
-                    @click=${() => (this.expanded = !this.expanded)}
-                    aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}
-                  >
-                    ${this.expanded ? ICON.close : ICON.expand}
-                  </button>`
-                : nothing}
-            </div>
-          </div>
-          ${many
-            ? html`<div class="nav" data-no-swipe>
-                <button class="ctrl prev" type="button" data-vio-cta="reel_prev" @click=${() => this.go(-1)} aria-label="Forrige video">${ICON.up}</button>
-                <span class="pos" aria-live="polite"><span class="sr">Video </span>${index + 1}/${doc.videos.length}</span>
-                <button class="ctrl next" type="button" data-vio-cta="reel_next" @click=${() => this.go(1)} aria-label="Neste video">${ICON.down}</button>
-              </div>`
-            : nothing}
-          <div class="bottom ${cards.length ? '' : 'bare'}">
-            ${cards.length ? html`<div class="blur-bottom" aria-hidden="true"></div>${this.renderCarousel(video, cards, on)}` : nothing}
-            ${on && this.landed && this.media === 'ready' && this.duration > 0
-              ? html`<div class="coming-bar seek-under" aria-hidden="true">${reelBarShapes}</div>`
+        </div>
+        <div class="shade-top" aria-hidden="true"></div>
+        <div class="blur-top" aria-hidden="true"></div>
+        <div class="top">
+          ${this.renderHead(doc, video)}
+          <div class="controls" data-no-swipe>
+            ${!failed
+              ? html`<button
+                  class="ctrl sound"
+                  type="button"
+                  data-vio-cta=${this.muted ? 'reel_sound_on' : 'reel_sound_off'}
+                  @click=${() => this.toggleMute()}
+                  aria-label=${this.muted ? 'Slå på lyd' : 'Slå av lyd'}
+                  aria-pressed=${this.muted ? 'false' : 'true'}
+                >
+                  ${this.muted ? ICON.soundOff : ICON.soundOn}
+                </button>`
               : nothing}
-            ${on && this.media === 'ready' && this.duration > 0
-              ? html`<div class="seek" data-no-swipe>
-                  <span aria-hidden="true">${formatReelTime(this.time)}</span>
-                  <div class="bar" style=${`--_at:${(Math.min(this.time, this.duration) / this.duration).toFixed(4)}`}>
-                    <div class="line" aria-hidden="true"></div>
-                    <div class="marks" aria-hidden="true">
-                      ${this.marksOf(video, cards).map((at) => html`<i data-at=${at} style=${`--_m:${(at / this.duration).toFixed(4)}`}></i>`)}
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max=${this.duration}
-                      step="0.1"
-                      .value=${String(Math.min(this.time, this.duration))}
-                      aria-label="Tidslinje for video"
-                      aria-valuetext=${`${formatReelTime(this.time)} av ${formatReelTime(this.duration)}`}
-                      @pointerdown=${() => (this.scrubbing = true)}
-                      @pointerup=${() => (this.scrubbing = false)}
-                      @pointercancel=${() => (this.scrubbing = false)}
-                      @blur=${() => (this.scrubbing = false)}
-                      @input=${(ev: Event) => this.onSeek(ev)}
-                      @change=${(ev: Event) => this.onSeekDone(ev)}
-                    />
-                  </div>
-                  <span aria-hidden="true">${formatReelTime(this.duration)}</span>
-                </div>`
-              : html`<div class="seek-space" aria-hidden="true">
-                  ${waiting || (on && this.media === 'loading' && (this.handover || this.landed)) ? reelBarShapes : nothing}
-                </div>`}
+            ${this.noShell
+              ? nothing
+              : html`<button
+                  class="ctrl cart"
+                  type="button"
+                  data-vio-cta="reel_cart"
+                  data-vio-cta-label="Åpne handlekurven"
+                  @click=${() => this.openCart()}
+                  aria-label=${`Åpne handlekurven (${this.cartCount} ${this.cartCount === 1 ? 'vare' : 'varer'})`}
+                >
+                  ${ICON.bag}
+                  ${this.cartCount > 0 ? html`<span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>` : nothing}
+                </button>`}
+            ${this.fullscreenAllowed
+              ? html`<button
+                  class="ctrl expand"
+                  type="button"
+                  data-vio-cta=${this.expanded ? 'reel_close' : 'reel_expand'}
+                  @click=${() => (this.expanded = !this.expanded)}
+                  aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}
+                >
+                  ${this.expanded ? ICON.close : ICON.expand}
+                </button>`
+              : nothing}
           </div>
         </div>
+        ${many
+          ? html`<div class="nav" data-no-swipe>
+              <button class="ctrl prev" type="button" data-vio-cta="reel_prev" @click=${() => this.go(-1)} aria-label="Forrige video">${ICON.up}</button>
+              <span class="pos" aria-live="polite"><span class="sr">Video </span>${index + 1}/${doc.videos.length}</span>
+              <button class="ctrl next" type="button" data-vio-cta="reel_next" @click=${() => this.go(1)} aria-label="Neste video">${ICON.down}</button>
+            </div>`
+          : nothing}
+        <div class="bottom ${cards.length ? '' : 'bare'}">
+          ${cards.length ? html`<div class="blur-bottom" aria-hidden="true"></div>${this.renderCarousel(video, cards, on)}` : nothing}
+          ${on && this.landed && this.media === 'ready' && this.duration > 0
+            ? html`<div class="coming-bar seek-under" aria-hidden="true">${reelBarShapes}</div>`
+            : nothing}
+          ${on && this.media === 'ready' && this.duration > 0
+            ? html`<div class="seek" data-no-swipe>
+                <span aria-hidden="true">${formatReelTime(this.time)}</span>
+                <div class="bar" style=${`--_at:${(Math.min(this.time, this.duration) / this.duration).toFixed(4)}`}>
+                  <div class="line" aria-hidden="true"></div>
+                  <div class="marks" aria-hidden="true">
+                    ${this.marksOf(video, cards).map((at) => html`<i data-at=${at} style=${`--_m:${(at / this.duration).toFixed(4)}`}></i>`)}
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max=${this.duration}
+                    step="0.1"
+                    .value=${String(Math.min(this.time, this.duration))}
+                    aria-label="Tidslinje for video"
+                    aria-valuetext=${`${formatReelTime(this.time)} av ${formatReelTime(this.duration)}`}
+                    @pointerdown=${() => (this.scrubbing = true)}
+                    @pointerup=${() => (this.scrubbing = false)}
+                    @pointercancel=${() => (this.scrubbing = false)}
+                    @blur=${() => (this.scrubbing = false)}
+                    @input=${(ev: Event) => this.onSeek(ev)}
+                    @change=${(ev: Event) => this.onSeekDone(ev)}
+                  />
+                </div>
+                <span aria-hidden="true">${formatReelTime(this.duration)}</span>
+              </div>`
+            : html`<div class="seek-space" aria-hidden="true">
+                ${waiting || (on && this.media === 'loading' && (this.handover || this.landed)) ? reelBarShapes : nothing}
+              </div>`}
+        </div>
+        ${this.slides ? this.renderComing(doc) : nothing}
       </div>
     `
   }
 
   /**
-   * The videos slide past one another: the feed. Only there is a change of
-   * video something to see — in the article the video just changes, and one
-   * below the other nothing takes anything's place.
+   * The videos slide past one another, under the frame: the feed. Only there
+   * is a change of video something to see — in the article the video just
+   * changes, and one below the other nothing takes anything's place.
    */
   private get slides(): boolean {
     return this.advances && !this.stacked
   }
 
-  /** What video `index` has around it, as far as its shape goes: the same conditions `renderHead` and `renderCarousel` draw by. */
-  private shapeOf(doc: Experience, index: number): ReelSlideShape {
+  /**
+   * What video `index` has around it, as far as its shape goes: the same
+   * conditions `renderHead` and `renderCarousel` draw by. `from`: the video
+   * whose parts the shapes take the place of (or, at a landing, took it of).
+   */
+  private shapeOf(doc: Experience, index: number, from: number): ReelSlideShape {
     const video = doc.videos[index]!
     const shown = this.brandOf(doc, video)
     const whose = !!shown.name
     const cards = this.cardsOf(video)
     // What `activate` marks when the reader gets there: the product the video shows at its start.
     const first = activeProductAt(video, 0)
+    // The reel has one heading for every row: where both videos have a row it stays as it is.
+    const had = doc.videos[from] ? this.cardsOf(doc.videos[from]!).length : 0
+    const stays = had > 0
     return {
       logo: whose || (!!shown.logoUrl && !this.failedLogos.has(shown.logoUrl)),
       whose,
       title: (video.title || doc.title || '').trim(),
       // The sound and the close, and the bag where the reel has its own.
       controls: this.noShell ? 2 : 3,
-      label: !!this.labelOf('products'),
+      label: !!this.labelOf('products') && !stays,
+      left: cards.length === 0 && had > 0 ? { head: !!this.labelOf('products') || had > 1 } : null,
       cards: cards.length,
       current: first === null ? -1 : cards.findIndex((ref) => ref.productId === first),
     }
   }
 
   /**
-   * The shape of what is around the video a screen above and the one a screen
-   * below (./reel-skeleton.ts, «From one video to the next»): the reader who
-   * slides to either sees it come with them. By place, not by video: with two
-   * videos the other one is both. They are drawn with the surface and stay as
-   * they are while the strip moves — the strip is moved by hand, and no render
-   * of a gesture touches them. After a landing, the shapes of the video that
-   * has just come to rest go out over it; drawn anew for each landing.
+   * The shapes of what the video before and the video after have around them
+   * (./reel-skeleton.ts, «From one video to the next»), over the frame: while
+   * the strip moves one way or the other, that neighbour's shapes stand where
+   * the parts of the video on screen stood. With two videos the other one is
+   * both. They are drawn with the surface and stay as they are — which set
+   * shows is said by hand (`frameMoves`), and no render of a gesture touches
+   * them. After a landing, the shapes of the video that has just come to rest
+   * go out over it; drawn anew for each landing.
    */
   private renderComing(doc: Experience) {
     const count = doc.videos.length
-    return html`${reelComing(-1, this.shapeOf(doc, this.ringIndex(this.active - 1, count)))}${reelComing(
+    const at = this.active
+    return html`${reelComing(-1, this.shapeOf(doc, this.ringIndex(at - 1, count), at))}${reelComing(
       1,
-      this.shapeOf(doc, this.ringIndex(this.active + 1, count)),
-    )}${this.landed ? keyed(this.arrival, reelComing(0, this.shapeOf(doc, this.active))) : nothing}`
+      this.shapeOf(doc, this.ringIndex(at + 1, count), at),
+    )}${this.landed ? keyed(this.arrival, reelComing(0, this.shapeOf(doc, at, this.landedFrom))) : nothing}`
   }
 
   /**
@@ -3813,7 +3928,7 @@ export class VioReel extends LitElement {
       <div class="carousel">
         ${heading || count > 1
           ? html`<div class="carousel-head">
-              <span class="label">${heading}</span>
+              <span class="label ${this.rowIsNew(on) ? 'new' : ''}">${heading}</span>
               ${count > 1
                 ? html`<div class="arrows">
                     <span class="how-many">${count} produkter</span>
@@ -3843,6 +3958,12 @@ export class VioReel extends LitElement {
         ${on && this.hint === 'row' ? this.renderHint('row') : nothing}
       </div>
     `
+  }
+
+  /** The video that has just come to rest in the feed has a row, and the one the strip came from had none: its heading is new too. */
+  private rowIsNew(on: boolean): boolean {
+    const from = on && this.landed ? this.doc?.videos[this.landedFrom] : undefined
+    return !!from && this.cardsOf(from).length === 0
   }
 
   /** The whole card opens the product: its image shown whole, the brand, the name, the price — and «I videoen nå» on the one the video shows. */

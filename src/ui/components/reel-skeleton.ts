@@ -13,8 +13,9 @@
  *     under it (styles only — the image brings its own ground with it);
  *   · the bar, while the video the reader waits for has no frame yet
  *     (`reelBarShapes`), in the room the bar keeps;
- *   · in the feed, the video the reader is sliding to (`reelComing`) — see
- *     «From one video to the next» below.
+ *   · in the feed, what belongs to the video — whose it is, its cards, its
+ *     bar — while the videos slide under the frame (`reelComing`): see «From
+ *     one video to the next» below.
  *
  * None of it flashes for something that arrives at once: the shapes show only
  * after something has been on its way for `REEL_SKELETON_DELAY_MS` — the reel
@@ -88,23 +89,29 @@ export const reelSkeleton = (up: boolean) => html`
 
 // ── From one video to the next ──────────────────────────────────────────────
 //
-// (Angelo, 2026-12-10, after trying the shapes on his phone: «el skeleton
-// también es para la transición de videos».) In the feed everything around a
-// video is drawn once, for the one on screen: it leaves with it when the
-// reader slides on, and the video that comes in came in bare — its parts only
-// appeared, with their fade, once the strip had come to rest. Now the slide
-// above and the slide below carry the shape of what their video will have
-// around it — whose it is, the row with as many cards as that video has, the
-// bar — over the video's poster or its first frame, in the boxes the real
-// parts take. When the strip comes to rest the real parts take those places:
-// the cards stand where their shapes stood (the row does not come in again),
-// and on each card, and over the video, one goes as the other comes.
+// (Angelo, 2026-12-10. First: «el skeleton también es para la transición de
+// videos» — the slide that came in carried the shape of what its video has
+// around it. Then, having tried that on his phone: «no me convence, no podemos
+// hacer que lo del skeleton se quede sobre el vídeo?» … «lo que quiero es que
+// sea súper smooth».) In the feed the frame does not travel any more: whose
+// video it is, the buttons, the cards and the bar stay where they are on the
+// screen, and only the videos move beneath them. While they move, what is the
+// video's own — its brand and title, its cards and their count, its bar —
+// gives way to shapes in the same boxes: the shapes of the video the strip is
+// going to (as many cards as it has, its title's one line or two). What is
+// not the video's — the sound, the bag, the close, the arrows — stays as it
+// is, and works. When the strip comes to rest the new video's parts take the
+// shapes' places: the cards stand where their shapes stood, and on each card,
+// and over the video, one goes as the other comes. A gesture that goes back to
+// the same video gets its own parts back, as they were.
 //
-// The shapes are the slide's, not the video element's: they are drawn beside
-// the strip's players and none of those is touched. They are still — nothing
-// of theirs moves or changes while the strip does, so a finger that drags
-// costs what it cost before: the strip's own transform. Nothing in them takes
-// a touch, is read, or is counted.
+// Smooth above all: the shapes of both neighbours are drawn with the surface
+// and stay as they are; the reel shows one set or the other by hand — one
+// attribute on the surface (`data-moving`), no render — as it moves the strip
+// by hand. While the strip moves nothing changes but opacity, and the blur
+// behind the frame gives way to a plain shade (a blur over a picture that
+// moves is worked out again for every frame). Nothing here takes a touch, is
+// read, or is counted.
 
 /** What a video has around it, as far as its shape goes. */
 export interface ReelSlideShape {
@@ -118,10 +125,20 @@ export interface ReelSlideShape {
    * the mark beside it stands where it will stand.
    */
   title: string
-  /** The frame's own buttons, top right (the sound, the bag, the close). */
+  /** The frame's own buttons, top right (the sound, the bag, the close): they stay, and the title wraps before them. */
   controls: number
-  /** The row of cards has a heading. */
+  /**
+   * The row's heading shows as a shape. Not when the heading on screen stays
+   * for this video too (the reel has one heading for all its rows): then it
+   * is not the video's, and it stays as it is.
+   */
   label: boolean
+  /**
+   * Only for a video that has just come to rest: it has no row, and the one
+   * the strip came from had one (`head`: with its heading line). The shade
+   * behind that row goes out with the shapes, in the box that row had.
+   */
+  left: { head: boolean } | null
   /** How many cards the video has (none: no row, only the bar). */
   cards: number
   /**
@@ -136,41 +153,48 @@ const comingCard = (current: boolean) =>
   html`<span class="coming-card ${current ? 'current' : ''}"><span class="coming-img"></span><span class="coming-txt">${reelCardShapes}</span></span>`
 
 /**
- * The shape of what is around one video of the feed, on its slide: `at` -1 a
- * screen above the one playing, 1 a screen below. `at` 0 is the slide that
- * has just come to rest: its shapes over the video go out as the real parts
- * come in. Not its cards — the real ones stand there already — nor its bar,
- * which the surface keeps in the bar's room until the bar is there.
+ * The shape of what one video of the feed has around it, over the frame:
+ * `at` -1 the video before the one playing, 1 the one after — shown while the
+ * strip moves that way. `at` 0 is the video that has just come to rest: its
+ * shapes over the video go out as the real parts come in. Not its cards — the
+ * real ones stand there already — nor its bar, which the surface keeps in the
+ * bar's room until the bar is there.
  */
 export const reelComing = (at: -1 | 0 | 1, shape: ReelSlideShape) => html`
-  <div class="coming ${at === 0 ? 'gone' : ''}" data-at=${at} aria-hidden="true" style=${`top:${at * 100}%`}>
-    <div class="coming-shade"></div>
+  <div class="coming ${at === 0 ? 'gone' : ''}" data-at=${at} aria-hidden="true">
     <div class="coming-top">
       ${shape.logo || shape.whose || shape.title
         ? html`<div class="coming-head">
             ${shape.logo ? html`<span class="coming-logo"></span>` : nothing}
             <div class="coming-names">
               ${shape.whose ? html`<i class="sk sk-dark sk-whose"></i>` : nothing}
-              ${shape.title ? html`<span class="coming-title">${shape.title}<i class="sk sk-dark"></i><i class="sk sk-dark"></i></span>` : nothing}
+              ${shape.title
+                ? html`<span class="coming-title"><span class="coming-words">${shape.title}</span><i class="sk sk-dark"></i><i class="sk sk-dark"></i></span>`
+                : nothing}
             </div>
           </div>`
         : html`<span></span>`}
-      <div class="coming-controls">${Array.from({ length: shape.controls }, () => html`<i class="coming-ctrl"></i>`)}</div>
+      <span class="coming-room" style=${`--_c:${shape.controls}`}></span>
     </div>
-    <div class="coming-nav"><i class="coming-ctrl"></i><i class="sk sk-dark sk-pos"></i><i class="coming-ctrl"></i></div>
+    ${at === 0 && shape.left
+      ? html`<div class="coming-bottom">
+          <div class="coming-band"></div>
+          <div class="coming-carousel">${shape.left.head ? html`<div class="coming-label"></div>` : nothing}<div class="coming-rail"></div></div>
+          <div class="coming-bar"></div>
+        </div>`
+      : nothing}
     <div class="coming-bottom ${shape.cards ? '' : 'bare'}">
       ${shape.cards
-        ? html`<div class="coming-band"></div>
-            <div class="coming-carousel">
-              ${shape.label || shape.cards > 1
-                ? html`<div class="coming-label">
-                    ${shape.label ? html`<i class="sk sk-dark sk-label"></i>` : html`<i></i>`}${shape.cards > 1 ? html`<i class="sk sk-dark sk-count"></i>` : nothing}
-                  </div>`
-                : nothing}
-              <div class="coming-rail" style=${shape.current > 0 ? `--_k:${shape.current};--_n:${shape.cards}` : ''}>
-                ${at === 0 ? nothing : Array.from({ length: shape.cards }, (_card, i) => comingCard(i === shape.current))}
-              </div>
-            </div>`
+        ? html`<div class="coming-carousel">
+            ${shape.label || shape.cards > 1
+              ? html`<div class="coming-label">
+                  ${shape.label ? html`<i class="sk sk-dark sk-label"></i>` : html`<i></i>`}${shape.cards > 1 ? html`<i class="sk sk-dark sk-count"></i>` : nothing}
+                </div>`
+              : nothing}
+            <div class="coming-rail" style=${shape.current > 0 ? `--_k:${shape.current};--_n:${shape.cards}` : ''}>
+              ${at === 0 ? nothing : Array.from({ length: shape.cards }, (_card, i) => comingCard(i === shape.current))}
+            </div>
+          </div>`
         : nothing}
       <div class="coming-bar">${at === 0 ? nothing : reelBarShapes}</div>
     </div>
@@ -266,20 +290,40 @@ export const reelSkeletonStyles = css`
      there and does not come in again (data-carried) — what is new in the row does. */
   .surface[data-carried] .carousel { animation: none; }
 
-  /* ── From one video to the next: a slide of the feed that is not on screen ──
-     One box per slide, a screen above or below the one playing, on the strip itself: it moves with the strip and
-     nothing in it changes while it does. Each part sits where the real one will (the same numbers as the reel's own
-     .top, .head, .logo, .bottom, .carousel, .carousel-head, .rail, .card and the bar's room — the tests hold the two
-     together). No blur here: what the real frame blurs is shaded instead, so a slide on its way costs no more than
-     its video. */
-  .coming { position: absolute; left: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; contain: layout paint style; }
-  /* Seen only while the strip moves: no wait before they show, and nothing of theirs is timed. */
+  /* ── From one video to the next: the frame stays, the videos move beneath ──
+     One box per neighbour, over the frame, there only while the strip moves its way (data-moving on the surface,
+     set by hand). Each part sits where the real one is (the same numbers as the reel's own .top, .head, .logo,
+     .bottom, .carousel, .carousel-head, .rail, .card and the bar's room — the tests hold the two together). */
+  .coming {
+    position: absolute; inset: 0; z-index: 6; pointer-events: none; contain: layout paint style;
+    opacity: 0; visibility: hidden;
+  }
+  .surface[data-moving="next"] .coming[data-at="1"], .surface[data-moving="prev"] .coming[data-at="-1"] { opacity: 1; visibility: visible; }
+  /* No wait before they show: the reader's own finger asked for them. */
   .coming .sk { opacity: 1; transition: none; }
-  .coming-shade {
-    position: absolute; left: 0; right: 0; top: 0; height: 144px;
-    background:
-      radial-gradient(120% 100% at 0 0, rgba(0,0,0,.28) 30%, transparent 72%) 0 0 / 85% 100% no-repeat,
-      linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,.2) 50%, transparent);
+  /* What is the video's own gives way while the strip moves: whose it is, the cards and how many, the bar. The
+     heading of the row only when the video the strip goes to has no row. The frame's buttons are not touched. */
+  .surface[data-moving] .head, .surface[data-moving] .arrows, .surface[data-moving] .rail,
+  .surface[data-moving] .seek, .surface[data-moving] .seek-space,
+  .surface[data-moving-bare] .label { opacity: 0; }
+  /* Nor does a drawing that shows how the row slides stay over a row that is not there. */
+  .surface[data-moving] .hint.row { opacity: 0; }
+  /* The blur behind the frame is worked out again for every frame of a picture that moves under it: while the strip
+     moves it gives way to a plain shade of the same tint, and comes back when the strip is at rest. Where the
+     browser has no blur the bands are plain already, and stay. (The buttons keep their own small blur: measured
+     2026-12-10 with the picture put together by the processor, the two bands cost 2.7 ms of every frame and the
+     five buttons 0.4 — not worth a change in how the buttons look at each end of a swipe.) */
+  .shade-top::after {
+    content: ''; position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(120% 100% at 0 0, rgba(0,0,0,.28) 30%, transparent 72%) 0 0 / 85% 100% no-repeat;
+  }
+  .bottom:not(.bare)::before {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: -40px; z-index: -1; opacity: 0; pointer-events: none;
+    background: linear-gradient(to top, rgba(0,0,0,.28) 55%, rgba(0,0,0,.168) 78%, transparent);
+  }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .surface[data-moving] .blur-top, .surface[data-moving] .blur-bottom { opacity: 0; visibility: hidden; }
+    .surface[data-moving] .shade-top::after, .surface[data-moving] .bottom::before { opacity: 1; }
   }
   .coming-top {
     position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
@@ -291,34 +335,24 @@ export const reelSkeletonStyles = css`
   /* The title's own words, set as the title is and never shown: they take its one line or its two, and the shape
      has a line for each (the second is cut off where there is none). */
   .coming-title {
-    position: relative; visibility: hidden; max-width: 100%;
+    position: relative; max-width: 100%;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-size: 15px; line-height: 1.25;
     -webkit-user-select: none; user-select: none;
   }
-  .coming-title .sk { position: absolute; left: 0; top: 3.4px; width: 150px; max-width: 100%; height: 12px; visibility: visible; }
+  .coming-words { visibility: hidden; }
+  .coming-title .sk { position: absolute; left: 0; top: 3.4px; width: 150px; max-width: 100%; height: 12px; }
   .coming-title .sk + .sk { top: 22.15px; width: 108px; }
-  /* The frame's own buttons: their discs, where they will be. */
-  .coming-controls { display: flex; gap: 4px; flex: 0 0 auto; }
-  .coming-ctrl { display: block; flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; background: rgba(20,20,20,.55); }
-  .coming-nav {
-    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-  }
-  .sk-pos { width: 18px; height: 8px; margin: 3px 0; }
+  /* The room the frame's own buttons take, top right (they stay as they are): the title wraps before them. */
+  .coming-room { flex: 0 0 auto; height: 40px; width: calc(var(--_c, 2) * 40px + (var(--_c, 2) - 1) * 4px); }
   .coming-bottom { position: absolute; left: 0; right: 0; bottom: 0; }
-  .coming-bottom.bare { padding-top: 24px; background: linear-gradient(to top, rgba(0,0,0,.55), transparent); }
+  .coming-bottom.bare { padding-top: 24px; }
+  /* The shade behind a row that the video now on screen does not have: the plain one the strip moved under. */
   .coming-band {
     position: absolute; left: 0; right: 0; bottom: 0; top: -40px;
     background: linear-gradient(to top, rgba(0,0,0,.28) 55%, rgba(0,0,0,.168) 78%, transparent);
   }
-  /* Where the browser has no blur the real bands are darker instead (the reel's own rule): so are these. */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .coming-shade {
-      background:
-        radial-gradient(120% 100% at 0 0, rgba(0,0,0,.4) 30%, transparent 72%) 0 0 / 85% 100% no-repeat,
-        linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,.2) 50%, transparent);
-    }
     .coming-band { background: linear-gradient(to top, rgba(0,0,0,.62) 55%, rgba(0,0,0,.372) 78%, transparent); }
   }
   .coming-carousel { position: relative; padding: 12px 0; }
@@ -344,8 +378,8 @@ export const reelSkeletonStyles = css`
     padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
-  /* The strip has come to rest on a slide that came in as its shapes (data-landed). What was over the video — the
-     shade, whose it is, the row's heading, the bar — goes out as the real ones come in; with no motion it is gone. */
+  /* The strip has come to rest on a video whose shapes were up (data-landed). What was over the video — whose it
+     is, how many cards — goes out as the real ones come in; with no motion it is gone. */
   .coming.gone { opacity: 0; visibility: hidden; }
   /* The row of cards was there as shapes, in the same boxes: the cards stand, each with its shapes under its text
      and its block under its photo from the first frame — a card whose product is not here yet goes on as its shape. */
@@ -366,20 +400,36 @@ export const reelSkeletonStyles = css`
     .card .img { transition: background-color 160ms ease-out 120ms; }
     .card.loading::before { animation: vio-reel-sweep 1.6s ease-in-out infinite; }
     .surface[data-carried] .carousel-head { animation: vio-reel-in-a 220ms ease-out backwards; }
-    /* A landing. The slide's shapes over the video go out, and the bar's under the bar (each drawn anew when its
-       time comes, so it starts by itself)… */
+    /* The strip starts to move, or a gesture is taken back to the same video (data-ease, by hand): what goes and
+       what comes are eased, briefly — a flick is over in a third of a second. Not a landing: there the parts come in
+       by themselves (below, and ./reel-arrive.ts), and an easing of this kind would fight theirs. */
+    .surface[data-ease] .head, .surface[data-ease] .arrows, .surface[data-ease] .label,
+    .surface[data-ease] .seek, .surface[data-ease] .seek-space { transition: opacity 120ms ease-out; }
+    .surface[data-ease] .coming { transition: opacity 120ms ease-out, visibility 0s linear 120ms; }
+    .surface[data-ease][data-moving="next"] .coming[data-at="1"],
+    .surface[data-ease][data-moving="prev"] .coming[data-at="-1"] { transition: opacity 120ms ease-out, visibility 0s; }
+    /* The cards are boxes, one set over the other: the shapes come in over the row, which goes once they are there;
+       taken back, the row is there at once under the shapes that go. Two boxes fading through each other would let
+       the video show through both. */
+    .surface[data-ease][data-moving] .rail { transition: opacity 0s linear 120ms; }
+    /* The blur and the plain shade, one through the other — whenever the strip starts or stops. */
+    .blur-top, .blur-bottom { transition: opacity 120ms ease-out, visibility 0s; }
+    .surface[data-moving] .blur-top, .surface[data-moving] .blur-bottom { transition: opacity 120ms ease-out, visibility 0s linear 120ms; }
+    .shade-top::after, .bottom::before { transition: opacity 120ms ease-out; }
+    /* A landing. The shapes over the video go out, and the bar's under the bar (each drawn anew when its time comes,
+       so it starts by itself)… */
     .coming.gone, .seek-under { animation: vio-reel-out-a 220ms ease-out backwards; }
-    /* …the row does not come in again, only what is new in it: its heading, and on each card the text and the photo,
-       through the shapes that go. Under the two names of ./reel-arrive.ts, so a card that stays for the next video
-       starts again. */
+    /* …the row does not come in again, only what is new in it: how many cards it has (and its heading, where the
+       last video had no row), and on each card the text and the photo, through the shapes that go. Under the two names of ./reel-arrive.ts, so a card that stays for the
+       next video starts again. */
     .surface[data-landed] .carousel { animation: none; }
-    .surface[data-landed] .carousel-head,
+    .surface[data-landed] .arrows, .surface[data-landed] .label.new,
     .surface[data-landed] .card .b, .surface[data-landed] .card .prices, .surface[data-landed] .card .sale,
     .surface[data-landed] .card .free, .surface[data-landed] .card .now, .surface[data-landed] .card:not(.loading) .n,
     .surface[data-landed] .card .img img[data-in] {
       animation: vio-reel-in-a 220ms ease-out backwards;
     }
-    .surface[data-landed][data-arrive="b"] .carousel-head,
+    .surface[data-landed][data-arrive="b"] .arrows, .surface[data-landed][data-arrive="b"] .label.new,
     .surface[data-landed][data-arrive="b"] .card .b, .surface[data-landed][data-arrive="b"] .card .prices,
     .surface[data-landed][data-arrive="b"] .card .sale, .surface[data-landed][data-arrive="b"] .card .free,
     .surface[data-landed][data-arrive="b"] .card .now, .surface[data-landed][data-arrive="b"] .card:not(.loading) .n,

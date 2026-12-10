@@ -161,10 +161,10 @@ export const nextArrival = (now: ReelArrival): ReelArrival => (now === 'a' ? 'b'
 /**
  * The fade, and the room the bar keeps.
  *   · Whose video it is, its cards and its bar come in each time another video
- *     takes the place; in the feed — where everything left with the video the
- *     reader slid away — the frame's own parts too (the shades, the buttons,
- *     the count). Each part fades by itself, never through a parent: a parent
- *     that is not opaque would take the blur from the parts over the video.
+ *     takes the place; the frame's own parts (the shades, the buttons, the
+ *     count) when the view is drawn. Each part fades by itself, never through
+ *     a parent: a parent that is not opaque would take the blur from the parts
+ *     over the video.
  *   · What lands after its card — the name and the price when the catalogue
  *     answers, a tag, «I videoen nå» — comes in where it lands.
  *   · A reader who asked for less motion gets none of it: the parts are there.
@@ -187,14 +187,9 @@ export const reelArriveStyles = css`
   @media (prefers-reduced-motion: no-preference) {
     .card .img img[data-in=""], .logo img[data-in=""] { transition: opacity 220ms ease-out; }
     .veil.gone { transition: opacity 220ms ease-out; }
-    /* The frame's own parts: when the view is drawn… */
+    /* The frame's own parts: when the view is drawn. Not again for another video — in the feed too they stay where
+       they are while the videos move beneath them (./reel-skeleton.ts, «From one video to the next»). */
     .shade-top, .blur-top, .blur-bottom, .ctrl, .pos { animation: vio-reel-in-a 220ms ease-out backwards; }
-    /* …and, in the feed, each time the strip comes to rest on another video. */
-    :host([data-expanded]) .surface[data-arrive="b"] .shade-top,
-    :host([data-expanded]) .surface[data-arrive="b"] .blur-top,
-    :host([data-expanded]) .surface[data-arrive="b"] .blur-bottom,
-    :host([data-expanded]) .surface[data-arrive="b"] .ctrl,
-    :host([data-expanded]) .surface[data-arrive="b"] .pos { animation-name: vio-reel-in-b; }
     /* The video's own parts: each time another video takes the place. */
     .head, .seek { animation: vio-reel-in-a 220ms ease-out backwards; }
     .carousel { animation: vio-reel-rise-a 220ms ease-out backwards; }

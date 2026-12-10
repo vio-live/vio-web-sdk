@@ -16,6 +16,11 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.52.0-beta.1 — 2026-12-10
+
+Prerelease under the npm dist-tag `beta` (`latest` stays 0.48.1), to try on the test copy against QA before the
+release. It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never published on their own.
+
 ### Changed
 - **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
   earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its

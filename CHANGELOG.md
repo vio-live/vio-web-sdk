@@ -16,10 +16,10 @@ and *when*, and links there.
 
 ## Unreleased
 
-## 0.52.0-beta.1 — 2026-12-10
+## 0.52.0 — 2026-12-10
 
-Prerelease under the npm dist-tag `beta` (`latest` stays 0.48.1), to try on the test copy against QA before the
-release. It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never published on their own.
+It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never published on their own. Same code as
+0.52.0-beta.1 (dist-tag `beta`).
 
 ### Changed
 - **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
@@ -73,6 +73,9 @@ release. It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were neve
   [Options of the detail and the product cards](README.md#options-of-the-detail-and-the-product-cards-032).
 
 ### ⚠️ Upgrade notes
+- **An editor text in `descriptions` that starts with `[…]` is now a label.** `[Bestseller] Warm` paints
+  «Bestseller» over the card image and «Warm» as the description. A host whose texts start with brackets for another
+  reason changes how they look; texts without them look as before.
 - **Reviews and specs need the gateway that has them** (`Product.review_rating`, `review_count`, `specs`). An
   older gateway refuses the products query with them: the SDK asks once more without them and remembers it for
   the page — the products still come, one request later on the first load. Deploy the gateway first.

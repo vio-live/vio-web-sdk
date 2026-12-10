@@ -66,6 +66,8 @@ import { DialogFocus } from '../dialog-focus.js'
 import { BottomSheet } from '../bottom-sheet.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { HIGHLIGHT_ICONS, highlightsStyles, renderHighlights } from '../highlights.js'
+import { productReviewsOf, productSpecsOf } from '../../core/product-facts.js'
+import { productFactsDetailStyles, ratingStyles, renderDetailRating, renderProductFacts, renderSizeInsight } from '../product-facts.js'
 import { freeShippingNoteStyles, renderFreeShippingNote } from '../discount-list.js'
 import { emitCta, trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
@@ -1478,6 +1480,8 @@ export class VioProductDetail extends LitElement {
     }
   `,
     highlightsStyles('detail'),
+    ratingStyles,
+    productFactsDetailStyles,
     freeShippingNoteStyles,
     vippsOnlyStyles,
     promotionPriceStyles,
@@ -3379,6 +3383,8 @@ export class VioProductDetail extends LitElement {
     const showCompare = compare !== null && compare > shownPrice
     const name = html`<h2 class="name" part="title">${p.title}</h2>`
     const stockLine = html`<div class="stock ${stock.cls}" part="stock">${stock.text}</div>`
+    // The shop's reviews, right under the title: «★★★★☆ 4,4 · 133 anmeldelser».
+    const rating = renderDetailRating(productReviewsOf(p))
     const parts: unknown[] = []
     for (let i = 0; i < run.length; i++) {
       const s = run[i]
@@ -3387,9 +3393,11 @@ export class VioProductDetail extends LitElement {
               ${name}
               ${stockLine}
             </div>`)
+        parts.push(rating)
         i++
       } else if (s === 'title') {
         parts.push(html`<div class="title-row">${name}</div>`)
+        parts.push(rating)
       } else if (s === 'stock') {
         parts.push(stockLine)
       } else if (this.priceDisplayNow(promo)) {
@@ -3589,13 +3597,15 @@ export class VioProductDetail extends LitElement {
         return p.brand ? html`<div class="brand" part="brand">${p.brand}</div>` : ''
       case 'options':
         // Apart from the buttons: they still ask for the choice (requireSelection).
-        return p.options.length > 0
+        return this.pickerOptions().length > 0
           ? html`<div class="buy-options options-apart" part="buy-options">${this.renderOptionPickers(p.options)}</div>`
           : ''
       case 'highlights':
         return this.renderHighlights()
       case 'description':
-        return p.description ? this.renderDescription(this.stripHtml(p.description)) : ''
+        // «Passform» and «Materiale» first, always in view (and how the size runs, without a size
+        // picker to put it under); then the description's fold.
+        return html`${renderProductFacts(productSpecsOf(p), { sizeInsight: !this.pickerOptions().some(isSizeOption) })}${p.description ? this.renderDescription(this.stripHtml(p.description)) : ''}`
       case 'shippingReturns':
         return this.renderShippingReturns()
       default:
@@ -3610,10 +3620,11 @@ export class VioProductDetail extends LitElement {
    */
   private renderPurchase(optionsInBuy: boolean, rest: ReadonlyArray<DetailSectionId>) {
     const p = this.product!
-    const optionsApart = !optionsInBuy && p.options.length > 0
+    const shown = this.pickerOptions().length > 0
+    const optionsApart = !optionsInBuy && shown
     return html`<div class=${optionsApart ? 'purchase options-apart' : 'purchase'}>
           <div class="buy" part="buy">
-          ${optionsInBuy && p.options.length > 0
+          ${optionsInBuy && shown
             ? html`<div class="buy-options" part="buy-options">${this.renderOptionPickers(p.options)}</div>`
             : ''}
           ${this.renderDeliveryNote()}
@@ -3784,9 +3795,22 @@ export class VioProductDetail extends LitElement {
           </div>`
   }
 
-  private renderOptionPickers(options: ProductOption[]) {
+  /**
+   * The options drawn as pickers (`isPickerShown`): an option of the shop's
+   * with a single value that is not a colour or a size is left out — still
+   * chosen (every single value is preselected), so the variant is the same.
+   */
+  private pickerOptions(): ProductOption[] {
+    return (this.product?.options ?? []).filter(isPickerShown)
+  }
+
+  private renderOptionPickers(all: ProductOption[]) {
+    const options = all.filter(isPickerShown)
     if (options.length === 0) return ''
     const sizeGuide = httpsUrl(this.sizeGuideUrl)
+    // How the size runs, as the shop says it: under the (first) size's pills.
+    const insightOption = options.find((o) => isSizeOption(o))
+    const insight = insightOption ? productSpecsOf(this.product)?.sizeInsight : undefined
     return html`${options.map((opt) => {
       const values = normalizeValues(opt.values)
       if (values.length === 0) return ''
@@ -3829,6 +3853,7 @@ export class VioProductDetail extends LitElement {
               `
             })}
           </div>
+          ${opt === insightOption ? renderSizeInsight(insight) : nothing}
         </div>
       `
     })}`
@@ -3848,9 +3873,29 @@ export class VioProductDetail extends LitElement {
   }
 }
 
-/** The size option, by its name: «Størrelse», «Str.», «Size». */
+/**
+ * The size option, by its name: «Størrelse», «Str.», «Size», «Storlek»,
+ * «Taille», «Größe» — alone or first («Størrelse EU», «Size (EU)», «Str. 36–44»).
+ */
 function isSizeOption(option: ProductOption): boolean {
-  return /^(st(ø|o)rrelse|str\.?|size)$/i.test(String(option.name ?? '').trim())
+  return /^(st(ø|o)rrelse|str\.?|size|storlek|taille|gr(ö|oe)(ß|ss)e)(?=$|[\s(:/,-])/.test(String(option.name ?? '').trim().toLowerCase())
+}
+
+/** The colour option, by its name: «Farge», «Color», «Colour», «Färg», «Farve». */
+function isColourOption(option: ProductOption): boolean {
+  return /^(colou?r|farge|färg|farve)$/.test(String(option.name ?? '').trim().toLowerCase())
+}
+
+/**
+ * Whether an option is drawn as a picker: it has values, and with only one
+ * it is a colour or a size (worth seeing even with nothing to choose). Any
+ * other single value is a label of the shop's — a «Season» that only says
+ * «26-4» — and drawing it as a choice is noise.
+ */
+function isPickerShown(option: ProductOption): boolean {
+  const count = normalizeValues(option.values).length
+  if (count === 0) return false
+  return count > 1 || isSizeOption(option) || isColourOption(option)
 }
 
 /** An absolute https URL for a link the shopper opens, or ''. */

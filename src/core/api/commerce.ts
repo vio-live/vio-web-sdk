@@ -18,6 +18,7 @@
  */
 
 import { withGatewayFeature } from './gateway-features.js'
+import { PRODUCT_FACTS_SELECTION } from '../product-facts.js'
 import { rememberChannelProducts } from '../channel-products.js'
 import { GraphQLClient } from 'graphql-request'
 import { getGlobalCountryCode, getGlobalCurrency, type ImageSize, type Product } from '../types.js'
@@ -61,9 +62,11 @@ const imageSizesSelection = (indent: string): string =>
  * variants of every image (`Image.sizes`, `imageSources`). A gateway without
  * the field refuses the whole query, so it is the `image_sizes` gateway
  * feature: asked with it, and once more without it if the gateway says it
- * does not know `sizes` (`withGatewayFeature`).
+ * does not know `sizes` (`withGatewayFeature`). `withFacts` (by default):
+ * the product's reviews and specs from its shop, the same way
+ * (`product_reviews_specs`, core/product-facts.ts).
  */
-const productsByIdsQuery = (withImageSizes: boolean, withLowestPrice = false): string => {
+const productsByIdsQuery = (withImageSizes: boolean, withLowestPrice = false, withFacts = true): string => {
   const sizes = (indent: string) => (withImageSizes ? imageSizesSelection(indent) : '')
   return /* GraphQL */ `
   query GetProductsByIds(
@@ -87,7 +90,7 @@ const productsByIdsQuery = (withImageSizes: boolean, withLowestPrice = false): s
         description
         tags
         sku
-        quantity${withLowestPrice ? '\n        lowest_price' : ''}
+        quantity${withLowestPrice ? '\n        lowest_price' : ''}${withFacts ? `\n${PRODUCT_FACTS_SELECTION('        ')}` : ''}
         price {
           amount
           currency_code
@@ -144,15 +147,16 @@ ${sizes('          ')}        }
 `
 }
 
+/** What the SDK asks first: the image sizes, and the reviews and specs. */
 export const GET_PRODUCTS_BY_IDS = productsByIdsQuery(true)
-/** What a gateway that predates `Image.sizes` gets. */
-export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false)
+/** What a gateway that predates `Image.sizes` gets in the end (it predates the reviews and specs too): as before them. */
+export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false, false, false)
 /** With the lowest price of the last 30 days (ADR-0046) — for a brand whose price display shows it. */
 export const GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE = productsByIdsQuery(true, true)
 
-/** The products query for what is asked of it. */
-export function productsQueryWith(fields: { imageSizes?: boolean; lowestPrice?: boolean }): string {
-  return productsByIdsQuery(!!fields.imageSizes, !!fields.lowestPrice)
+/** The products query for what is asked of it. `facts` (reviews and specs) unless it says `false`. */
+export function productsQueryWith(fields: { imageSizes?: boolean; lowestPrice?: boolean; facts?: boolean }): string {
+  return productsByIdsQuery(!!fields.imageSizes, !!fields.lowestPrice, fields.facts !== false)
 }
 
 /**
@@ -392,14 +396,14 @@ class ChannelProduct {
     } catch {
       lowest = false
     }
-    const ask = (lowestPrice: boolean) =>
+    const ask = (facts: boolean, lowestPrice: boolean) =>
       withGatewayFeature('image_sizes', (imageSizes) =>
-        this.client.request<{ Channel: { GetProductsByIds: Product[] } }>(
-          lowestPrice ? productsQueryWith({ imageSizes, lowestPrice }) : imageSizes ? GET_PRODUCTS_BY_IDS : GET_PRODUCTS_BY_IDS_LEGACY,
-          variables,
-        ),
+        this.client.request<{ Channel: { GetProductsByIds: Product[] } }>(productsQueryWith({ imageSizes, lowestPrice, facts }), variables),
       )
-    return (lowest ? withGatewayFeature('product_lowest_price', ask) : ask(false)).then((data) => data.Channel?.GetProductsByIds ?? [])
+    // Reviews and specs (product_reviews_specs) for every product; the lowest price only for a brand that shows it.
+    return withGatewayFeature('product_reviews_specs', (facts) =>
+      lowest ? withGatewayFeature('product_lowest_price', (lowestPrice) => ask(facts, lowestPrice)) : ask(facts, false),
+    ).then((data) => data.Channel?.GetProductsByIds ?? [])
   }
 
   private sendJoined(key: string): void {

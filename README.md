@@ -1354,7 +1354,7 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `description-label` | — (`Vio.configureDetail({ descriptionLabel })`) | text, default `Beskrivelse` | Heading of the description fold, e.g. `Produktbeskrivelse` |
 | `highlights` | — | `[{ icon, title, text }]` (JSON) | The brand's promises under the buy zone. By default the brand's own (dashboard Settings → Brand, sponsor block `highlights`); this list replaces them on the page. Icons: `plane heart shirt truck return leaf star shield mailbox home pin clock`, or an image URL. `detailHighlightsDisplay: 'none'` hides the strip |
 | `delivery-time` | — | text, e.g. `2-5 virkedager` | «Leveringstid …» in «Frakt & retur» for a brand whose rates do not say it (each rate's own text in Commerce — «Leveringstid 1-5 dager» — wins) |
-| `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
+| `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size», «Storlek», «Taille», «Größe» — alone or first, as in «Størrelse EU»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |
@@ -1369,9 +1369,11 @@ The sheet closes with a pull down from its top bar, or from anywhere while its c
 |---|---|---|---|
 | `layout` | `carouselLayout` | `carousel` (default) · `list` | `list`: one card under the other, as wide as the column (`--vio-carousel-list-max-width`, `480px`) |
 | `show-description` | — | boolean | Each card shows its product's description (`cardDescriptionLines`, `4`) |
-| `descriptions` | — | `{ "<productId>": "text" }` (JSON) | The editor's own text for a product, over the catalogue's — shown even without `show-description`; `""` hides that one |
+| `descriptions` | — | `{ "<productId>": "text" }` (JSON) | The editor's own text for a product, over the catalogue's — shown even without `show-description`; `""` (or only an invisible character, `\u200B`) hides that one. A text that starts with a label in brackets, `"[Bestseller] Myk ull"`, puts «Bestseller» on the card's image — top left, under the brand's promotion badge when there is one — and the rest under the name; `"[Bestseller]"` alone is the label with no text. A label is 1–24 characters, otherwise the text shows as it is; brackets with only an invisible character in them are dropped. Only the editor's text: the catalogue's is never read this way |
 | `button-style` | — | `icon` (default) · `bar` · `hidden` | The buy button: the round bag on the image, a full-width «Kjøp» bar under the price (as the Vev card), or none. Both add to the cart, or open the product when it has sizes |
 | `button-label` | — | text, default `Kjøp` | The bar's text («Kjøp · 2» once two are in the cart) |
+
+A host drawing its own `<vio-product>` sets the label with `badge="Bestseller"` (empty: none).
 
 Card look, by theme key (custom property): `cardFont`, `cardBorder`, `cardImageAspect`,
 `cardImageFit`, `cardImageBg`, `cardImagePadding`, `cardMetaPadding`, `cardPriceFont`,
@@ -1380,7 +1382,34 @@ line above the name). CSS only: `--vio-card-border-hover-color`, `--vio-card-add
 `--vio-card-add-icon-size`, `--vio-card-brand-{size,tracking,weight,color,gap}`,
 `--vio-card-name-{font,size,weight,gap}`, `--vio-card-price-{size,weight,gap}`,
 `--vio-card-retailer-{display,size,tracking,weight,color,margin}`,
-`--vio-card-description-{size,color,gap}`, `--vio-card-accent-text`.
+`--vio-card-description-{size,color,gap}`, `--vio-card-accent-text`, `--vio-card-label-{bg,color,radius}`
+(the editor's label; the promotion badge's look by default), `--vio-card-badge-{offset,gap}` (where the
+badges sit and the space between them).
+
+### Reviews, fit and material — what the shop says of the product
+
+A product imported from the brand's shop may carry its reviews and specs: `review_rating` (the
+average, 0–5), `review_count`, and `specs` (`{ fit, material, size_insight: 'small' | 'true' | 'large' }`).
+The SDK asks for them with the products and draws them where they help; a product without them —
+every product of a gateway that predates them — looks as before.
+
+- **Cards** (`<vio-product>`, the carousel's and the list's): «★ 4,4 (133)» under the name, from 5
+  reviews. The carousel sets it; a host drawing its own cards sets `review-rating` and `review-count`.
+- **Product page**: five stars filled to the rating and «4,4 · 133 anmeldelser» under the title (from
+  the first review); «Stor i størrelsen» / «Liten i størrelsen» / «Normal i størrelsen» under the size
+  pills; «Passform: …» and «Materiale: …» right before «Beskrivelse» — and there «Størrelse: Stor i
+  størrelsen» for a product without a size picker. A material of exactly 200 characters (where the import
+  cuts it) ends in «…».
+- **Language**: these texts follow the page's locale (`vio.locale` / `__VIO_LOCALE__`): Norwegian (the
+  default), English, Swedish and Danish; the numbers too («4,4» / «4.4»).
+- **Look**: the stars take the text colour; `--vio-rating-color` changes it, `--vio-rating-gap` the
+  space between them. Card line: `--vio-card-rating-{size,color,gap}`; product page:
+  `--vio-detail-rating-size`. Parts: `rating`, `size-insight`, `product-facts`.
+
+The product page also leaves out the picker of an option with **a single value that is not a colour
+or a size** (by name, in English, Norwegian, Swedish and Danish: `color`, `colour`, `farge`, `färg`,
+`farve`, `size`, `størrelse`, `storlek`, `str.`, `taille`, `größe`; a size may have more words after it) — a «Season» whose only value is «26-4» is a label of
+the shop's, not a choice. It is still chosen: the variant added is the same as before.
 
 ### Section order and layout tracking (0.34)
 

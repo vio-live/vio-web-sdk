@@ -338,10 +338,14 @@ describe('StudioClient — one method per operation', () => {
           theme: {},
           // The host gave no `player`: the default goes out — full screen, opened when the page loads.
           player: { fullscreen: true, opens: 'load' },
+          // Nor `brand` or `labels`: the brand's own name and avatar, the player's texts.
+          brand: { name: null, logoUrl: null },
+          labels: { products: null, cue: null, sale: null, freeShipping: null },
           videos: [
             {
               id: 'a',
               title: 'A',
+              brand: null,
               mediaId: 3,
               products: [],
               cues: [

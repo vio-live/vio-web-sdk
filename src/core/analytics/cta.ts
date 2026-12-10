@@ -9,13 +9,14 @@
  * | field                | what                                                              |
  * |----------------------|-------------------------------------------------------------------|
  * | `cta`                | the button's id, `[a-z0-9_.:-]{1,64}` (README lists them)         |
- * | `cta_location`       | `detail` · `cart` · `card` · `checkout` · `host` · `block`        |
+ * | `cta_location`       | `detail` · `cart` · `card` · `checkout` · `host` · `block` · `reel` |
  * | `cta_label`          | the visible text of the button, trimmed, ≤ 64                     |
  * | `cta_variant`        | the host's name of the button option it tests, `[A-Za-z0-9._:-]{1,64}` |
  * | `option_value`       | the option value chosen (`size`), ≤ 64                            |
  * | `product_id`         | the product, as a string                                          |
  * | `product_variant_id` | the PRODUCT variant (on `cta_click`, `variant_id` is the layout's EXPERIMENT variant, as on `view_item`) |
  * | `layout_id` · `layout_revision` · `experiment_id` · `variant_id` | the detail's layout, only a non-default one |
+ * | `experience_id` · `experience_revision` · `video_id` · `video_index` | the reel and the video the button is in (`<vio-reel>`) |
  *
  * …plus `sponsor_id`, `campaign_id`, `location_id` (the slot), `content_*`
  * and `component_template_id` as every other event carries them.
@@ -27,8 +28,8 @@ import { normalizeLayoutOrigin, type DetailLayoutOrigin } from '../detail-layout
 import { toNumber } from '../slots.js'
 import type { AnalyticsContext } from './analytics-manager.js'
 
-/** Where the button is: the SDK's elements, a host's own UI, a host's article block. */
-export const CTA_LOCATIONS = ['detail', 'cart', 'card', 'checkout', 'host', 'block'] as const
+/** Where the button is: the SDK's elements, a host's own UI, a host's article block, a reel. */
+export const CTA_LOCATIONS = ['detail', 'cart', 'card', 'checkout', 'host', 'block', 'reel'] as const
 export type CtaLocation = (typeof CTA_LOCATIONS)[number]
 
 /** A button id: lower case, digits and `_ . : -`, 1–64 chars. */
@@ -39,6 +40,8 @@ export const CTA_VARIANT_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/
 export const CTA_TEXT_MAX_LENGTH = 64
 /** The collector's cap on ids (`product_id`, `location_id`, `content_id`…). */
 const ID_MAX_LENGTH = 128
+/** A video's id in a reel, as the collector takes it. */
+const VIDEO_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 /**
  * A button tap, as `Vio.trackCta()` takes it and as the SDK's elements put it
@@ -66,6 +69,11 @@ export interface CtaInput {
   componentTemplateId?: string
   /** The `<vio-product-detail>` layout shown, when the button is in one (`{ layoutId, layoutRevision, experimentId, variantId }`). */
   layout?: DetailLayoutOrigin | null
+  /** The reel the button is in (`<vio-reel>`), the revision the reader got, and the video on screen: its id and its 0-based place. */
+  experienceId?: number
+  experienceRevision?: number | null
+  videoId?: string
+  videoIndex?: number
 }
 
 /** What `vio:cta-click` carries: a `CtaInput` whose `location` is always said. */
@@ -116,6 +124,20 @@ function warn(message: string): void {
   }
 }
 
+/** The reel fields of a tap, each only when it is what the collector takes; none without the reel itself. */
+function reelOf(i: CtaInput): Pick<AnalyticsContext, 'experienceId' | 'experienceRevision' | 'videoId' | 'videoIndex'> {
+  const experienceId = positive(i.experienceId)
+  if (experienceId === undefined) return {}
+  const whole = (value: unknown, max: number): number | undefined =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max ? value : undefined
+  return {
+    experienceId,
+    experienceRevision: whole(i.experienceRevision, 4_294_967_295),
+    videoId: typeof i.videoId === 'string' && VIDEO_ID_PATTERN.test(i.videoId) ? i.videoId : undefined,
+    videoIndex: whole(i.videoIndex, 255),
+  }
+}
+
 /**
  * The `context` of a `cta_click`, or `null` when the button id is invalid
  * (warned once for the call). An unknown `location` becomes `host` and an
@@ -160,6 +182,7 @@ export function ctaContextOf(input: CtaInput | null | undefined): AnalyticsConte
     contentId,
     contentTitle: typeof i.contentTitle === 'string' && i.contentTitle.trim() ? i.contentTitle.trim() : undefined,
     componentTemplateId: idOf(i.componentTemplateId),
+    ...reelOf(i),
     ...(layout.layoutId
       ? {
           layoutId: layout.layoutId,

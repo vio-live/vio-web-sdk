@@ -47,6 +47,8 @@ import { repeat } from 'lit/directives/repeat.js'
 import { attachSource, type AttachedSource } from '../../ui/hls.js'
 import { StudioClient, type StudioTransport } from '../client.js'
 import {
+  LABEL_KEYS,
+  PLAYER_TEXTS,
   STUDIO_LIMITS,
   THEME_TOKENS,
   activeCueProductId,
@@ -73,10 +75,12 @@ import { dateTimeText, errorText, studioStrings, type StudioStrings } from '../i
 import { pageSdk } from '../sdk.js'
 import { studioStyles } from '../styles.js'
 import type {
+  StudioBrand,
   StudioCatalogProduct,
   StudioCreatedMedia,
   StudioDraft,
   StudioExperience,
+  StudioLabelKey,
   StudioMedia,
   StudioPlayer,
   StudioPlayerMode,
@@ -163,7 +167,18 @@ type PreviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; doc: Record<string, unknown>; campaign: string | undefined }
 
-const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] } })
+const emptyForm = (): EditorForm => ({
+  title: '',
+  slotId: null,
+  draft: {
+    schemaVersion: 1,
+    theme: {},
+    player: { fullscreen: true, opens: 'load' },
+    brand: { name: null, logoUrl: null },
+    labels: { products: null, cue: null, sale: null, freeShipping: null },
+    videos: [],
+  },
+})
 const toForm = (exp: StudioExperience): EditorForm =>
   JSON.parse(JSON.stringify({ title: exp.title, slotId: exp.slotId, draft: exp.draft })) as EditorForm
 const snapshot = (form: EditorForm): string => JSON.stringify({ title: form.title, slotId: form.slotId, draft: form.draft })
@@ -764,6 +779,25 @@ export class VioReelEditor extends LitElement {
     this.touch()
   }
 
+  /** Who the reel is of, when not the brand's own name and avatar: part of the draft, published with it. An empty field is «not said». */
+  private setBrand(change: Partial<StudioBrand>): void {
+    this.form.draft.brand = { ...this.form.draft.brand, ...change }
+    this.touch()
+  }
+
+  /** The brand of one video; with neither a name nor an avatar it is the reel's again. */
+  private setVideoBrand(video: StudioVideo, change: Partial<StudioBrand>): void {
+    const brand = { name: null, logoUrl: null, ...(video.brand ?? {}), ...change }
+    video.brand = brand.name || brand.logoUrl ? brand : null
+    this.touch()
+  }
+
+  /** One of the reel's texts: null = the player's own, '' = not shown. */
+  private setLabel(key: StudioLabelKey, value: string | null): void {
+    this.form.draft.labels = { ...this.form.draft.labels, [key]: value }
+    this.touch()
+  }
+
   private setTheme(name: string, value: string): void {
     const theme = this.form.draft.theme
     if (value.trim() === '') delete theme[name]
@@ -860,6 +894,8 @@ export class VioReelEditor extends LitElement {
     this.form.draft.schemaVersion = server.draft.schemaVersion
     this.form.draft.theme = server.draft.theme
     this.form.draft.player = server.draft.player
+    this.form.draft.brand = server.draft.brand
+    this.form.draft.labels = server.draft.labels
     const mine = this.form.draft.videos
     const theirs = server.draft.videos
     if (mine.length !== theirs.length) {
@@ -871,6 +907,7 @@ export class VioReelEditor extends LitElement {
       const from = theirs[i]!
       video.id = from.id
       video.title = from.title
+      video.brand = from.brand ?? null
       video.mediaId = from.mediaId
       video.cues = from.cues
       if (video.products.length === from.products.length) video.products.forEach((p, j) => Object.assign(p, from.products[j]))
@@ -1230,7 +1267,7 @@ export class VioReelEditor extends LitElement {
           <div class="root" part="editor" role="group" aria-label=${t.editorLabel}>
             ${this.renderHeader()} ${this.renderNotices()} ${this.renderPlacement()}
             <div class="cols">${this.renderVideos()} ${this.renderSelected()}</div>
-            ${this.renderPlayer()} ${this.renderTheme()} ${this.renderHistory()}
+            ${this.renderBrand()} ${this.renderTexts()} ${this.renderPlayer()} ${this.renderTheme()} ${this.renderHistory()}
             <div class="danger-zone">
               <button type="button" class="btn danger" data-action="delete" @click=${() => this.askDelete()}>${t.deleteExperience}</button>
             </div>
@@ -1577,7 +1614,137 @@ export class VioReelEditor extends LitElement {
           </div>
           <div class="side">${this.renderProducts(video, index, activeId)} ${this.renderCues(video, index)}</div>
         </div>
+        ${this.renderVideoBrand(video, index, name)}
       </section>
+    `
+  }
+
+  /** The two fields of a brand: its name and its avatar's image, with the image beside them once it is an https one. */
+  private renderBrandFields(
+    brand: StudioBrand | null | undefined,
+    path: string,
+    set: (change: Partial<StudioBrand>) => void,
+    labels: { name?: string; avatar?: string } = {},
+  ): TemplateResult {
+    const t = this.t
+    const name = brand?.name ?? ''
+    const logo = brand?.logoUrl ?? ''
+    const nameError = this.errorFor(`${path}.name`)
+    const logoError = this.errorFor(`${path}.logoUrl`) ?? (logo.trim() && !isHttpsUrl(logo.trim()) ? t.validation.image_https() : null)
+    return html`
+      <div class="brand-row">
+        <div class="theme-grid">
+          <label class="field">
+            <span>${t.brandName}</span>
+            <input
+              type="text"
+              data-brand-name
+              maxlength=${STUDIO_LIMITS.brandName}
+              aria-label=${ifDefined(labels.name)}
+              aria-invalid=${nameError ? 'true' : 'false'}
+              placeholder=${t.brandFromProfile}
+              .value=${live(name)}
+              @input=${(e: Event) => set({ name: (e.target as HTMLInputElement).value || null })}
+            />
+            ${nameError ? html`<span class="field-error" role="alert">${nameError}</span>` : nothing}
+          </label>
+          <label class="field">
+            <span>${t.brandAvatar}</span>
+            <input
+              type="url"
+              class="mono"
+              data-brand-avatar
+              aria-label=${ifDefined(labels.avatar)}
+              aria-invalid=${logoError ? 'true' : 'false'}
+              placeholder=${t.brandAvatarPlaceholder}
+              .value=${live(logo)}
+              @input=${(e: Event) => set({ logoUrl: (e.target as HTMLInputElement).value || null })}
+            />
+            ${logoError ? html`<span class="field-error" role="alert">${logoError}</span>` : html`<span class="hint">${t.brandAvatarHint}</span>`}
+          </label>
+        </div>
+        ${logo.trim() && !logoError ? html`<span class="avatar-preview" data-avatar-preview><img src=${logo.trim()} alt="" /></span>` : nothing}
+      </div>
+    `
+  }
+
+  /** Whose reel it is: nothing said is the brand's own name and logo in Vio. */
+  private renderBrand(): TemplateResult {
+    const t = this.t
+    return html`
+      <details class="section" data-brand>
+        <summary>${t.brand}</summary>
+        <p class="section-blurb">${t.brandBlurb}</p>
+        ${this.renderBrandFields(this.form.draft.brand, 'brand', (change) => this.setBrand(change))}
+      </details>
+    `
+  }
+
+  /** A video of another brand than the reel's (a shop that sells several). */
+  private renderVideoBrand(video: StudioVideo, index: number, name: string): TemplateResult {
+    const t = this.t
+    const said = !!(video.brand?.name || video.brand?.logoUrl)
+    return html`
+      <details class="video-brand" data-video-brand ?open=${said}>
+        <summary>${t.videoBrand}</summary>
+        <p class="section-blurb">${t.videoBrandBlurb}</p>
+        ${this.renderBrandFields(video.brand, `videos[${index}].brand`, (change) => this.setVideoBrand(video, change), {
+          name: t.videoBrandNameLabel(name),
+          avatar: t.videoBrandAvatarLabel(name),
+        })}
+      </details>
+    `
+  }
+
+  /**
+   * The reel's texts. An empty field is the player's own text (shown as the
+   * placeholder); «Hide» is a text that is not shown at all.
+   */
+  private renderTexts(): TemplateResult {
+    const t = this.t
+    const labels = this.form.draft.labels
+    return html`
+      <details class="section" data-texts>
+        <summary>${t.texts}</summary>
+        <p class="section-blurb">${t.textsBlurb}</p>
+        <div class="theme-grid">
+          ${LABEL_KEYS.map((key) => {
+            const value = labels[key]
+            const hidden = value === ''
+            const error = this.errorFor(`labels.${key}`)
+            return html`<div class="text-row">
+              <label class="field">
+                <span>${t.textLabels[key]}</span>
+                <input
+                  type="text"
+                  data-text=${key}
+                  maxlength=${STUDIO_LIMITS.label}
+                  aria-invalid=${error ? 'true' : 'false'}
+                  placeholder=${hidden ? '' : PLAYER_TEXTS[key]}
+                  ?disabled=${hidden}
+                  .value=${live(value ?? '')}
+                  @input=${(e: Event) => this.setLabel(key, (e.target as HTMLInputElement).value || null)}
+                />
+                ${error
+                  ? html`<span class="field-error" role="alert">${error}</span>`
+                  : key === 'sale'
+                    ? html`<span class="hint">${t.textSaleHint}</span>`
+                    : nothing}
+              </label>
+              <label class="hide">
+                <input
+                  type="checkbox"
+                  data-text-hide=${key}
+                  aria-label=${t.textHideLabel(t.textLabels[key])}
+                  .checked=${hidden}
+                  @change=${(e: Event) => this.setLabel(key, (e.target as HTMLInputElement).checked ? '' : null)}
+                />
+                ${t.textHide}
+              </label>
+            </div>`
+          })}
+        </div>
+      </details>
     `
   }
 

@@ -230,7 +230,8 @@ describe('vio-reel — what it shows', () => {
     expect(now[0]!.getAttribute('src')).toBe('https://v.test/b.mp4')
     expect(cards(el).map((c) => c.dataset.product)).toEqual(['416056'])
     expect(events.filter((e) => e.name === 'view_item_list')).toHaveLength(2)
-    expect((root(el).querySelector('.ctrl.next') as HTMLButtonElement).disabled).toBe(true)
+    // The last video is not an end: the arrow goes on to the first (see «the videos are a ring»).
+    expect((root(el).querySelector('.ctrl.next') as HTMLButtonElement).disabled).toBe(false)
 
     // Scrolled away from the reel: everything pauses; back: it plays again.
     const pause = HTMLMediaElement.prototype.pause as ReturnType<typeof vi.fn>
@@ -476,9 +477,11 @@ describe('vio-reel — covering the screen', () => {
     // Opened covering the screen: it plays without waiting for the page to say it is on screen.
     expect(stage(el).parentNode).toBe(document.body)
     const drawn = () => Array.from(root(el).querySelectorAll('video')).map((v) => [v.dataset.index, v.dataset.slot, v.getAttribute('src')])
+    // The last video is the one before the first (the videos are a ring): drawn above it, not downloaded.
     expect(drawn()).toEqual([
       ['0', 'active', 'https://v.test/a.mp4'],
       ['1', 'next', 'https://v.test/b.mp4'],
+      ['2', 'prev', null],
     ])
     expect(play).toHaveBeenCalledTimes(1)
     const first = root(el).querySelector('video')!
@@ -906,8 +909,10 @@ describe('vio-reel — all the videos as one (Angelo, 2026-12-09)', () => {
     expect(position(el)).toBe('2/2')
     expect(asked().at(-1)).toBe('1')
 
+    // After the last one the first comes in as any other does: the strip slides to it.
     active().dispatchEvent(new Event('ended'))
-    for (let i = 0; i < 5; i++) await settle(el)
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
     expect(position(el)).toBe('1/2')
     expect(asked().at(-1)).toBe('0')
 
@@ -955,6 +960,155 @@ describe('vio-reel — all the videos as one (Angelo, 2026-12-09)', () => {
     for (let i = 0; i < 3; i++) await settle(el)
     expect(position(el)).toBe('1/2')
     expect(play.mock.calls.length).toBe(played + 1)
+  })
+})
+
+describe('vio-reel — the videos are a ring: after the last one the first (Angelo, 2026-12-09)', () => {
+  /** The index of every video that was asked to play, in order. */
+  const asked = () => play.mock.contexts.map((v) => (v as HTMLVideoElement).dataset.index)
+  const onScreen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+  }
+  /** Three videos: with two, the other one is both the next and the previous. */
+  const three = () => {
+    const doc = experience() as { videos: Array<Record<string, any>> }
+    doc.videos.push({ ...doc.videos[1]!, id: 'third', media: { ...doc.videos[1]!.media, playbackUrl: 'https://v.test/c.mp4' } })
+    return doc
+  }
+  const feed = async (doc?: Record<string, any>) => {
+    if (doc) fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel({ expanded: true })
+    for (let i = 0; i < 3; i++) await settle(el)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    surface.getBoundingClientRect = () => ({ height: 800, width: 450, top: 0, left: 0, right: 450, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    const pointer = (type: string, y: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, composed: true, clientX: 100, clientY: y, button: 0 }) as MouseEvent & { pointerId: number; isPrimary: boolean }
+      Object.defineProperty(ev, 'pointerId', { value: 1 })
+      Object.defineProperty(ev, 'isPrimary', { value: true })
+      surface.dispatchEvent(ev)
+    }
+    /** A finger that goes from `from` to `to` and lets go, and the strip coming to rest. */
+    const swipe = async (from: number, to: number) => {
+      pointer('pointerdown', from)
+      pointer('pointermove', from + Math.sign(to - from) * 10)
+      pointer('pointermove', to)
+      pointer('pointerup', to)
+      await new Promise((r) => setTimeout(r, 400))
+      for (let i = 0; i < 3; i++) await settle(el)
+    }
+    const drawn = () => Array.from(root(el).querySelectorAll('video')).map((v) => [v.dataset.index, v.dataset.slot, v.style.top])
+    return { el, surface, pointer, swipe, drawn }
+  }
+
+  it('the finger goes on past the last video to the first, and back from the first to the last', async () => {
+    const { el, swipe, drawn } = await feed(three())
+    await swipe(600, 380)
+    await swipe(600, 380)
+    expect(position(el)).toBe('3/3')
+    // On the last one the first waits below, the second above. Drawn in the reel's order: none was moved.
+    expect(drawn()).toEqual([
+      ['0', 'next', '100%'],
+      ['1', 'prev', '-100%'],
+      ['2', 'active', '0%'],
+    ])
+
+    // The reader keeps going: the first again.
+    await swipe(600, 380)
+    expect(position(el)).toBe('1/3')
+    expect(drawn()).toEqual([
+      ['0', 'active', '0%'],
+      ['1', 'next', '100%'],
+      ['2', 'prev', '-100%'],
+    ])
+    expect(asked().at(-1)).toBe('0')
+
+    // And back: before the first is the last.
+    await swipe(300, 520)
+    expect(position(el)).toBe('3/3')
+    expect(asked().at(-1)).toBe('2')
+  })
+
+  it('at an end the strip follows the finger as anywhere else: nothing resists', async () => {
+    const { el, pointer } = await feed(three())
+    const track = root(el).querySelector('.track') as HTMLElement
+    // On the first video, a finger that pulls down: the last one comes with it, the whole way.
+    pointer('pointerdown', 300)
+    pointer('pointermove', 310)
+    pointer('pointermove', 400)
+    expect(track.style.transform).toBe('translate3d(0,100px,0)')
+    // Let go, after a pause, short of a fifth of the screen: it stays on the first.
+    await new Promise((r) => setTimeout(r, 100))
+    pointer('pointerup', 400)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(position(el)).toBe('1/3')
+  })
+
+  it('the arrows never run out, in the article and in the feed', async () => {
+    const el = await mountReel()
+    await onScreen(el)
+    const next = () => root(el).querySelector('.ctrl.next') as HTMLButtonElement
+    const prev = () => root(el).querySelector('.ctrl.prev') as HTMLButtonElement
+    expect(prev().disabled).toBe(false)
+    next().click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+    expect(next().disabled).toBe(false)
+    next().click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('1/2')
+    prev().click()
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+  })
+
+  it('the keys go round too', async () => {
+    const { el, surface } = await feed(three())
+    const key = async (k: string) => {
+      surface.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true }))
+      await new Promise((r) => setTimeout(r, 400))
+      for (let i = 0; i < 3; i++) await settle(el)
+    }
+    await key('ArrowUp')
+    expect(position(el)).toBe('3/3')
+    await key('ArrowDown')
+    expect(position(el)).toBe('1/3')
+    await key('PageUp')
+    expect(position(el)).toBe('3/3')
+  })
+
+  it('with two videos the other one is the next and the previous: it is put on the side the gesture goes to', async () => {
+    const { el, pointer, swipe } = await feed()
+    const other = () => root(el).querySelector('video:not([data-slot="active"])') as HTMLVideoElement
+    expect(root(el).querySelectorAll('video')).toHaveLength(2)
+    expect(other().style.top).toBe('100%')
+    // A finger that pulls down asks for the one before: it is drawn above before the strip moves.
+    pointer('pointerdown', 300)
+    pointer('pointermove', 310)
+    expect(other().style.top).toBe('-100%')
+    pointer('pointermove', 520)
+    pointer('pointerup', 520)
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
+    // At rest it waits below again, and going on from the last brings the first.
+    expect(other().style.top).toBe('100%')
+    await swipe(600, 380)
+    expect(position(el)).toBe('1/2')
+    // A gesture that was taken back leaves it where the next one needs it.
+    pointer('pointerdown', 300)
+    pointer('pointermove', 310)
+    pointer('pointermove', 340)
+    expect(other().style.top).toBe('-100%')
+    await new Promise((r) => setTimeout(r, 100))
+    pointer('pointerup', 340)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(position(el)).toBe('1/2')
+    ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
+    expect(other().style.top).toBe('100%')
+    await new Promise((r) => setTimeout(r, 400))
+    for (let i = 0; i < 3; i++) await settle(el)
+    expect(position(el)).toBe('2/2')
   })
 })
 
@@ -1406,6 +1560,9 @@ describe('vio-reel — video analytics (ADR-0043)', () => {
       Object.defineProperty(second, 'duration', { configurable: true, value: 6 })
       second.dispatchEvent(new Event('timeupdate'))
     }
+    // What is already queued goes out first (the queue also holds what the tests before this one left, and it
+    // sends by itself at twenty): the beacon then carries what hiding adds, however many events came before.
+    await (Vio.analytics as unknown as { flush(): Promise<void> }).flush()
     const beacon = vi.fn(() => true)
     Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: beacon })
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
@@ -1680,5 +1837,723 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     const el = await mountReel({ noAutoplay: true })
     await onScreen(el)
     expect(free(el)).toEqual([null, null])
+  })
+})
+
+describe('vio-reel — the products on the bar, and the reader going to another card (Angelo, 2026-12-09)', () => {
+  const onScreen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+  }
+  /** The video on screen, loaded: a clock the test reads and moves, and how long the file really is. */
+  const loaded = async (el: HTMLElement, duration = 12) => {
+    await onScreen(el)
+    const video = root(el).querySelector('video')!
+    const clock = { at: 0 }
+    Object.defineProperty(video, 'duration', { configurable: true, value: duration })
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => clock.at, set: (v: number) => (clock.at = v) })
+    video.dispatchEvent(new Event('loadeddata'))
+    await settle(el)
+    return {
+      clock,
+      /** The video plays on to second `at`. */
+      playsTo: async (at: number) => {
+        clock.at = at
+        video.dispatchEvent(new Event('timeupdate'))
+        await settle(el)
+      },
+    }
+  }
+  /** Three products: the first shown from the start, the other two brought up by a cue. */
+  const threeProducts = (cues: Array<{ productId: number; at: number }> = [{ productId: 416053, at: 4 }, { productId: 416056, at: 8 }]) => {
+    const doc = experience() as { videos: Array<Record<string, any>> }
+    doc.videos[0]!.products = [416052, 416053, 416056].map((productId) => ({ productId, imageOverrideUrl: null, focal: null }))
+    doc.videos[0]!.cues = cues
+    return doc
+  }
+  /**
+   * jsdom lays nothing out: the row gets the measures of a phone — a row 390
+   * wide, its cards 300 wide and 10 apart, 16 in from each end. Three cards
+   * leave 562 to scroll; the second is at the start of the row at 310.
+   */
+  const row = (el: HTMLElement) => {
+    const rail = root(el).querySelector('.rail') as HTMLElement
+    const list = cards(el)
+    list.forEach((card, i) => {
+      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 })
+      card.getBoundingClientRect = () => ({ width: 300 }) as DOMRect
+    })
+    let left = 0
+    Object.defineProperty(rail, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
+    Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 390 })
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 16 + list.length * 310 - 10 + 16 })
+    // What the browser does when the reel or the arrows move the row: it gets there, and says it scrolled.
+    const scrollTo = vi.fn((to: { left: number }) => {
+      left = to.left
+      rail.dispatchEvent(new Event('scroll'))
+    })
+    const scrollBy = vi.fn((by: { left: number }) => {
+      left += by.left
+      rail.dispatchEvent(new Event('scroll'))
+    })
+    Object.assign(rail, { scrollTo, scrollBy })
+    return {
+      rail,
+      scrollTo,
+      /** The reader's finger or wheel leaves the row at `to`. */
+      readerScrolls: (to: number) => {
+        rail.dispatchEvent(new Event('wheel'))
+        left = to
+        rail.dispatchEvent(new Event('scroll'))
+      },
+    }
+  }
+  /** Long enough for a row to count as at rest. */
+  const rest = async (el: HTMLElement) => {
+    await new Promise((r) => setTimeout(r, 260))
+    await settle(el)
+  }
+  const marked = (el: HTMLElement) => cards(el).map((c) => c.classList.contains('current'))
+  const marks = (el: HTMLElement) => Array.from(root(el).querySelectorAll<HTMLElement>('.seek .marks i'))
+
+  it('the reader going to another card is reported, with the product they went to', async () => {
+    Vio.analytics.start({ host: 'replit' })
+    try {
+      fetchMock.mockImplementation(answer(threeProducts()))
+      const el = await mountReel()
+      await loaded(el)
+      const { readerScrolls } = row(el)
+      readerScrolls(310)
+      await rest(el)
+      const taps = events.filter((e) => e.name === 'cta_click').map((e) => e.context)
+      expect(taps).toHaveLength(1)
+      expect(taps[0]).toMatchObject({ cta: 'reel_product_scroll', cta_location: 'reel', product_id: '416053', experience_id: 7, video_id: 'influencer', video_index: 0 })
+    } finally {
+      Vio.analytics.stop()
+    }
+  })
+
+  it('the bar is marked where a cue brings a product up', async () => {
+    const el = await mountReel()
+    await loaded(el)
+    // Cues at 0:02 and 0:08 of 0:12.
+    expect(marks(el).map((m) => m.dataset.at)).toEqual(['2', '8'])
+    expect(marks(el).map((m) => m.getAttribute('style'))).toEqual(['--_m:0.1667', '--_m:0.6667'])
+    // Drawn for the eye only: the bar is still one control, the one that was there.
+    expect(root(el).querySelector('.seek .marks')!.getAttribute('aria-hidden')).toBe('true')
+    expect(root(el).querySelectorAll('.seek input[type="range"]')).toHaveLength(1)
+    // …and what has played is told to the line.
+    const bar = root(el).querySelector('.seek .bar') as HTMLElement
+    expect(bar.getAttribute('style')).toBe('--_at:0.0000')
+    const input = root(el).querySelector('.seek input') as HTMLInputElement
+    input.value = '9'
+    input.dispatchEvent(new Event('input'))
+    await settle(el)
+    expect(bar.getAttribute('style')).toBe('--_at:0.7500')
+  })
+
+  it('no mark at the very start, past the end of the file, or for a product without a card', async () => {
+    const doc = experience() as { videos: Array<Record<string, any>> }
+    doc.videos[0]!.products.push({ productId: 999999, imageOverrideUrl: null, focal: null })
+    doc.videos[0]!.cues = [
+      { productId: 416052, at: 0 },
+      { productId: 416053, at: 3 },
+      // The catalogue does not know this one: it has no card.
+      { productId: 999999, at: 5 },
+      { productId: 416053, at: 6 },
+      // The document says 12 seconds; the file is 9 long.
+      { productId: 416052, at: 10 },
+    ]
+    fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel()
+    await loaded(el, 9)
+    expect(cards(el).map((c) => c.dataset.product)).toEqual(['416052', '416053'])
+    expect(marks(el).map((m) => m.dataset.at)).toEqual(['3', '6'])
+  })
+
+  it('a video without cues has its bar, with nothing marked on it', async () => {
+    const bare = experience() as { videos: Array<Record<string, any>> }
+    bare.videos[0]!.cues = []
+    fetchMock.mockImplementation(answer(bare))
+    const el = await mountReel()
+    await loaded(el)
+    expect(root(el).querySelector('.seek input')).not.toBeNull()
+    expect(marks(el)).toHaveLength(0)
+  })
+
+  it('the reader takes the row to another card: the video goes to the second that product comes up, and goes on playing', async () => {
+    fetchMock.mockImplementation(answer(threeProducts()))
+    const el = await mountReel()
+    const { clock } = await loaded(el)
+    const { readerScrolls } = row(el)
+    const pause = HTMLMediaElement.prototype.pause as unknown as ReturnType<typeof vi.fn>
+    pause.mockClear()
+    expect(marked(el)).toEqual([true, false, false])
+
+    // The second card at the start of the row.
+    readerScrolls(310)
+    // Not while it moves: only where it stops.
+    expect(clock.at).toBe(0)
+    await rest(el)
+    expect(clock.at).toBe(4)
+    expect(marked(el)).toEqual([false, true, false])
+
+    // The far end of the row: the last card cannot get to the start, and it is the one the row stopped on.
+    readerScrolls(562)
+    await rest(el)
+    expect(clock.at).toBe(8)
+    expect(marked(el)).toEqual([false, false, true])
+
+    // Back on the first card — no cue names it: it is the product of the start.
+    readerScrolls(0)
+    await rest(el)
+    expect(clock.at).toBe(0)
+    expect(marked(el)).toEqual([true, false, false])
+    expect(pause).not.toHaveBeenCalled()
+  })
+
+  it('a row that stops between two cards is on the nearer one, and several moves in a row count once', async () => {
+    fetchMock.mockImplementation(answer(threeProducts()))
+    const el = await mountReel()
+    const { clock } = await loaded(el)
+    const { readerScrolls } = row(el)
+    let seeks = 0
+    const video = root(el).querySelector('video')!
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => clock.at, set: (v: number) => ((clock.at = v), seeks++) })
+    readerScrolls(60)
+    readerScrolls(140)
+    readerScrolls(230)
+    await rest(el)
+    // 230 is nearer the second card (310) than the first (0).
+    expect(clock.at).toBe(4)
+    expect(seeks).toBe(1)
+    // Stopping again on the card the video is on asks nothing of the video.
+    readerScrolls(300)
+    await rest(el)
+    expect(seeks).toBe(1)
+  })
+
+  it('a card whose product the video never marks moves nothing', async () => {
+    fetchMock.mockImplementation(answer(threeProducts([{ productId: 416056, at: 8 }])))
+    const el = await mountReel()
+    const { clock, playsTo } = await loaded(el)
+    const { readerScrolls } = row(el)
+    await playsTo(2.5)
+    readerScrolls(310)
+    await rest(el)
+    expect(clock.at).toBe(2.5)
+    expect(marked(el)).toEqual([true, false, false])
+  })
+
+  it('with a finger on the row nothing moves — not the video, and not the row under the finger; it does when the finger lets go', async () => {
+    fetchMock.mockImplementation(answer(threeProducts()))
+    const el = await mountReel()
+    const { clock, playsTo } = await loaded(el)
+    const { rail, scrollTo, readerScrolls } = row(el)
+    rail.dispatchEvent(new Event('touchstart'))
+    readerScrolls(562)
+    await rest(el)
+    expect(clock.at).toBe(0)
+    // Meanwhile the video gets to the second product: its card is marked, and the row stays where the finger has it.
+    await playsTo(4.5)
+    expect(marked(el)).toEqual([false, true, false])
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(rail.scrollLeft).toBe(562)
+    await rest(el)
+    expect(clock.at).toBe(4.5)
+
+    rail.dispatchEvent(new Event('touchend'))
+    await rest(el)
+    expect(clock.at).toBe(8)
+    expect(marked(el)).toEqual([false, false, true])
+  })
+
+  it('the row the video moves by itself is not the reader: the video is not sent back', async () => {
+    fetchMock.mockImplementation(answer(threeProducts()))
+    const el = await mountReel()
+    const { clock, playsTo } = await loaded(el)
+    const { rail, scrollTo } = row(el)
+    // A row that glides: it says it scrolled while it is still on the first card.
+    scrollTo.mockImplementation(() => rail.dispatchEvent(new Event('scroll')))
+    await playsTo(4.5)
+    expect(marked(el)).toEqual([false, true, false])
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo.mock.calls[0]![0]).toMatchObject({ left: 310 })
+    await rest(el)
+    expect(clock.at).toBe(4.5)
+    expect(marked(el)).toEqual([false, true, false])
+  })
+
+  it('the arrows over the cards are the reader too', async () => {
+    fetchMock.mockImplementation(answer(threeProducts()))
+    const el = await mountReel()
+    const { clock } = await loaded(el)
+    row(el)
+    ;(root(el).querySelector('.arrow[aria-label="Neste produkt"]') as HTMLButtonElement).click()
+    await rest(el)
+    expect(clock.at).toBe(4)
+    expect(marked(el)).toEqual([false, true, false])
+    ;(root(el).querySelector('.arrow[aria-label="Forrige produkt"]') as HTMLButtonElement).click()
+    await rest(el)
+    expect(clock.at).toBe(0)
+    expect(marked(el)).toEqual([true, false, false])
+  })
+
+  it('a row moved just before the video changes asks nothing of the next video', async () => {
+    const doc = threeProducts()
+    doc.videos[1] = { ...doc.videos[0]!, id: 'second', media: { ...doc.videos[0]!.media, mediaId: 2, playbackUrl: 'https://v.test/b.mp4' } }
+    fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel({ expanded: true })
+    const { clock } = await loaded(el)
+    const { readerScrolls } = row(el)
+    readerScrolls(310)
+    // Before the row is at rest, the reader is on the next video.
+    ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
+    await new Promise((r) => setTimeout(r, 500))
+    await settle(el)
+    expect(position(el)).toBe('2/2')
+    // The video that left was not moved, and the one on screen starts at its start.
+    expect(clock.at).toBe(0)
+    const now = root(el).querySelector('video.media[data-slot="active"]') as HTMLVideoElement
+    expect(now.dataset.index).toBe('1')
+    expect(now.currentTime).toBe(0)
+  })
+
+  it('one below the other, only the video that plays answers to its row', async () => {
+    const doc = threeProducts()
+    doc.videos[1] = { ...doc.videos[0]!, id: 'second', media: { ...doc.videos[0]!.media, mediaId: 2, playbackUrl: 'https://v.test/b.mp4' } }
+    fetchMock.mockImplementation(answer({ ...doc, player: { fullscreen: false } }))
+    const el = await mountReel()
+    const { clock } = await loaded(el)
+    const blocks = Array.from(root(el).querySelectorAll<HTMLElement>('.surface'))
+    expect(blocks.map((b) => b.dataset.index)).toEqual(['0', '1'])
+    // The row of the block below, which is not the one playing.
+    const below = blocks[1]!.querySelector('.rail') as HTMLElement
+    const belowCards = Array.from(below.querySelectorAll<HTMLElement>('.card'))
+    expect(belowCards).toHaveLength(3)
+    belowCards.forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 }))
+    Object.defineProperty(below, 'scrollLeft', { configurable: true, value: 310 })
+    Object.defineProperty(below, 'clientWidth', { configurable: true, value: 390 })
+    Object.defineProperty(below, 'scrollWidth', { configurable: true, value: 952 })
+    below.dispatchEvent(new Event('scroll'))
+    await rest(el)
+    expect(clock.at).toBe(0)
+    // Its own row does.
+    const { readerScrolls } = row(el)
+    readerScrolls(310)
+    await rest(el)
+    expect(clock.at).toBe(4)
+  })
+})
+
+describe('vio-reel — whose reel it is, what its texts say and what its tags show are decided in Vio (Angelo, 2026-12-10)', () => {
+  const identity = (over: Record<string, unknown> = {}) =>
+    vi.spyOn(Vio, 'sponsorIdentity').mockReturnValue({ id: 1338, name: 'Faves', logoUrl: null, avatarUrl: null, ...over } as any)
+  /** What each video says over itself: the name, the avatar's image (or the letters in its place) and whether the image fills the mark. */
+  const heads = (el: HTMLElement) =>
+    Array.from(root(el).querySelectorAll('.head')).map((head) => ({
+      name: head.querySelector('.brand-name')?.textContent ?? null,
+      image: head.querySelector('.logo img')?.getAttribute('src') ?? null,
+      letters: head.querySelector('.logo.initials')?.textContent ?? null,
+      fills: !!head.querySelector('.logo.avatar'),
+    }))
+  /** Both videos drawn, one below the other: each one says whose it is. */
+  const stackedPlayer = { fullscreen: false, opens: 'load' }
+  const onOffer = () => getByIds.mockResolvedValue([{ ...products[0], price: { amount: 400, currency_code: 'NOK', compare_at: 524 } }, products[1], products[2]])
+  /** The reel is on screen: the card of the product the video shows is marked. */
+  const seen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    return el
+  }
+
+  it('the avatar is the brand’s own in Vio: its avatar fills the mark', async () => {
+    identity({ logoUrl: 'https://cdn.test/faves-logo.png', avatarUrl: 'https://cdn.test/faves-avatar.png' })
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Faves', image: 'https://cdn.test/faves-avatar.png', letters: null, fills: true }])
+    expect(root(el).querySelector('.logo img')!.getAttribute('alt')).toBe('Faves')
+  })
+
+  it('a brand with a logo and no avatar: the logo, shown whole', async () => {
+    identity({ logoUrl: 'https://cdn.test/faves-logo.png' })
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Faves', image: 'https://cdn.test/faves-logo.png', letters: null, fills: false }])
+  })
+
+  it('a brand with neither: the first letters of its name', async () => {
+    identity()
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Faves', image: null, letters: 'Fa', fills: false }])
+  })
+
+  it('an avatar that does not load gives way to the letters', async () => {
+    identity({ avatarUrl: 'https://cdn.test/gone.png' })
+    const el = await mountReel()
+    root(el).querySelector('.logo img')!.dispatchEvent(new Event('error'))
+    await settle(el)
+    expect(heads(el)).toEqual([{ name: 'Faves', image: null, letters: 'Fa', fills: false }])
+  })
+
+  it('the reel says who it is of in Vio: that name and avatar take the brand’s place', async () => {
+    identity({ avatarUrl: 'https://cdn.test/faves-avatar.png' })
+    fetchMock.mockImplementation(answer(experience({ brand: { name: 'Vendela Kirsebom', logoUrl: 'https://cdn.test/vk.png' } })))
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Vendela Kirsebom', image: 'https://cdn.test/vk.png', letters: null, fills: true }])
+  })
+
+  it('the card of a product without a brand of its own is of the reel’s', async () => {
+    identity()
+    getByIds.mockResolvedValue(products.map((p) => ({ ...p, brand: '' })))
+    fetchMock.mockImplementation(answer(experience({ brand: { name: 'Vendela Kirsebom', logoUrl: null } })))
+    const el = await mountReel()
+    expect(cards(el)[0]!.querySelector('.b')!.textContent).toBe('Vendela Kirsebom')
+  })
+
+  it('only an avatar said in Vio: the brand keeps its name', async () => {
+    identity({ avatarUrl: 'https://cdn.test/faves-avatar.png' })
+    fetchMock.mockImplementation(answer(experience({ brand: { name: null, logoUrl: 'https://cdn.test/december.png' } })))
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Faves', image: 'https://cdn.test/december.png', letters: null, fills: true }])
+  })
+
+  it('a video of another brand says its own; a name without an image is not put beside someone else’s avatar', async () => {
+    identity({ avatarUrl: 'https://cdn.test/faves-avatar.png' })
+    const doc = experience({ player: stackedPlayer, brand: { name: 'Vendela Kirsebom', logoUrl: 'https://cdn.test/vk.png' } })
+    doc.videos[1] = { ...doc.videos[1]!, brand: { name: 'NUDE Beauty', logoUrl: null } } as any
+    fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel()
+    expect(heads(el)).toEqual([
+      { name: 'Vendela Kirsebom', image: 'https://cdn.test/vk.png', letters: null, fills: true },
+      { name: 'NUDE Beauty', image: null, letters: 'NB', fills: false },
+    ])
+  })
+
+  it('a video that says only its avatar keeps the reel’s name', async () => {
+    identity()
+    const doc = experience({ player: stackedPlayer, brand: { name: 'Vendela Kirsebom', logoUrl: null } })
+    doc.videos[1] = { ...doc.videos[1]!, brand: { name: null, logoUrl: 'https://cdn.test/vk-2.png' } } as any
+    fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel()
+    expect(heads(el)).toEqual([
+      { name: 'Vendela Kirsebom', image: null, letters: 'VK', fills: false },
+      { name: 'Vendela Kirsebom', image: 'https://cdn.test/vk-2.png', letters: null, fills: true },
+    ])
+  })
+
+  it('an image that is not https is no avatar', async () => {
+    identity()
+    fetchMock.mockImplementation(answer(experience({ brand: { name: 'Vendela Kirsebom', logoUrl: 'javascript:alert(1)' } })))
+    const el = await mountReel()
+    expect(heads(el)).toEqual([{ name: 'Vendela Kirsebom', image: null, letters: 'VK', fills: false }])
+  })
+
+  it('the texts Vio says win over the page’s own; `{percent}` in the sale tag is the discount', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: 'Shop the look', cue: 'Vises nå', sale: '−{percent} %', freeShipping: null } })))
+    const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
+    expect(root(el).querySelector('.label')!.textContent).toBe('Shop the look')
+    expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Vises nå')
+    // 524 → 400 is 23.7 % off.
+    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('−24 %')
+    expect(cards(el)[1]!.querySelector('.sale')).toBeNull()
+  })
+
+  it('what Vio does not say is the page’s: `sale-label` and the others, else Norwegian', async () => {
+    onOffer()
+    const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
+    expect(root(el).querySelector('.label')!.textContent).toBe('Kjøp')
+    expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Nå')
+    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('Tilbud')
+  })
+
+  it('a text Vio leaves empty is not shown', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: '', cue: '', sale: '', freeShipping: '' } })))
+    const el = await seen(await mountReel())
+    // Two products: the arrows stay, without a heading.
+    expect(root(el).querySelector('.label')!.textContent).toBe('')
+    expect(root(el).querySelector('.how-many')!.textContent).toBe('2 produkter')
+    expect(root(el).querySelector('.now')).toBeNull()
+    // The card of the product on screen is still marked.
+    expect(cards(el)[0]!.classList.contains('current')).toBe(true)
+    expect(root(el).querySelector('.sale')).toBeNull()
+    // The price before is still struck.
+    expect(cards(el)[0]!.querySelector('.was')!.textContent).toContain('524')
+  })
+
+  it('no heading and one product: nothing over the card', async () => {
+    const doc = experience({ labels: { products: '' } })
+    doc.videos = [doc.videos[1]!]
+    fetchMock.mockImplementation(answer(doc))
+    const el = await mountReel()
+    expect(cards(el)).toHaveLength(1)
+    expect(root(el).querySelector('.carousel-head')).toBeNull()
+  })
+
+  it('free delivery: the text Vio says; empty in Vio asks for no rates, whatever the page says', async () => {
+    resetConnection()
+    const rates = vi.fn().mockResolvedValue(new Map<number, unknown>([[416052, [{ id: 'r0', name: 'Posten', price: 0, currency: 'NOK', default: true, description: '', logoUrl: '' }]]]))
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds, getShippingRatesByIds: rates } } } as any)
+    const shown = async (el: HTMLElement) => {
+      FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+      for (let i = 0; i < 4; i++) await settle(el)
+      return cards(el).map((c) => c.querySelector('.free')?.textContent?.trim() ?? null)
+    }
+    fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: 'Gratis levering' } })))
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    expect(await shown(el)).toEqual(['Gratis levering', null])
+    expect(rates).toHaveBeenCalledTimes(1)
+    resetConnection()
+  })
+
+  it('free delivery left empty in Vio: no card says it and no rates are asked', async () => {
+    resetConnection()
+    const rates = vi.fn().mockResolvedValue(new Map<number, unknown>())
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds, getShippingRatesByIds: rates } } } as any)
+    fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: '' } })))
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 4; i++) await settle(el)
+    expect(root(el).querySelector('.free')).toBeNull()
+    expect(rates).not.toHaveBeenCalled()
+    resetConnection()
+  })
+})
+
+describe('vio-reel — the brand’s promotion in Vio is the tag and the price of its cards (ADR-0044; Angelo, 2026-12-10)', () => {
+  const NOW = Date.parse('2026-12-10T12:00:00Z')
+  const BLACK = {
+    id: 'promo-1',
+    title: 'Julesalg −25 %',
+    percentage: 25,
+    startsAt: '2026-12-01T00:00:00Z',
+    endsAt: '2026-12-10T12:00:30Z',
+    markets: null,
+    productIds: [416052],
+  }
+  const withPromotions = (promotions: unknown[]) =>
+    vi.spyOn(Vio, 'sponsorCommerce').mockReturnValue({ id: 1338, name: 'Faves', commerce: { apiKey: 'k', promotions } } as any)
+  const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() ?? null
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(NOW)
+  })
+
+  it('a product in a live promotion: its title is the tag, its price the price, the list price struck — the others as always', async () => {
+    withPromotions([BLACK])
+    const el = await mountReel()
+    const [first, second] = cards(el)
+    expect(text(first!.querySelector('.sale.promo'))).toBe('Kampanje Julesalg −25 %')
+    expect(text(first!.querySelector('.p'))).toBe('Kampanjepris 393 Kr')
+    expect(first!.querySelector('.p')!.classList.contains('reduced')).toBe(true)
+    expect(text(first!.querySelector('.was'))).toBe('Ordinær pris 524 Kr')
+    expect(second!.querySelector('.sale')).toBeNull()
+    expect(text(second!.querySelector('.p'))).toContain('299')
+  })
+
+  it('the tag in the brand’s colours when it has them', async () => {
+    withPromotions([{ ...BLACK, badge: { background: '#ff3366', text: '#ffffff' } }])
+    const el = await mountReel()
+    expect(cards(el)[0]!.querySelector('.sale.promo')!.getAttribute('style')).toBe('background:#ff3366;color:#ffffff')
+  })
+
+  it('the promotion takes the place of the sale tag, and its price before is the shop’s own', async () => {
+    withPromotions([BLACK])
+    getByIds.mockResolvedValue([{ ...products[0], price: { amount: 524, currency_code: 'NOK', compare_at: 600 } }, products[1], products[2]])
+    const el = await mountReel()
+    const first = cards(el)[0]!
+    expect(first.querySelectorAll('.sale')).toHaveLength(1)
+    expect(text(first.querySelector('.sale'))).toBe('Kampanje Julesalg −25 %')
+    expect(text(first.querySelector('.was'))).toBe('Ordinær pris 600 Kr')
+  })
+
+  it('when the promotion ends the card goes back to its price, on a page left open', async () => {
+    withPromotions([BLACK])
+    const el = await mountReel()
+    expect(cards(el)[0]!.querySelector('.sale.promo')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(31_000)
+    await settle(el)
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+    expect(text(cards(el)[0]!.querySelector('.p'))).toContain('524')
+    expect(cards(el)[0]!.querySelector('.was')).toBeNull()
+  })
+
+  it('a promotion that has not started shows nothing, and starts by itself', async () => {
+    withPromotions([{ ...BLACK, startsAt: '2026-12-10T12:00:20Z', endsAt: '2026-12-20T00:00:00Z' }])
+    const el = await mountReel()
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+    await vi.advanceTimersByTimeAsync(21_000)
+    await settle(el)
+    expect(text(cards(el)[0]!.querySelector('.sale.promo'))).toBe('Kampanje Julesalg −25 %')
+  })
+
+  it('free shipping for the cart is no tag on a product', async () => {
+    withPromotions([{ ...BLACK, kind: 'free_shipping', percentage: 0 }])
+    const el = await mountReel()
+    expect(root(el).querySelector('.sale')).toBeNull()
+  })
+})
+
+describe('vio-reel — every tap is reported: which button, in which reel and video (Angelo, 2026-12-10)', () => {
+  beforeEach(() => Vio.analytics.start({ host: 'replit' }))
+  afterEach(() => Vio.analytics.stop())
+
+  const taps = () => events.filter((e) => e.name === 'cta_click').map((e) => e.context as Record<string, unknown>)
+  const ids = () => taps().map((c) => c.cta)
+  const onScreen = async (el: HTMLElement) => {
+    FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
+    for (let i = 0; i < 3; i++) await settle(el)
+    return el
+  }
+  const press = async (el: HTMLElement, selector: string) => {
+    ;(root(el).querySelector(selector) as HTMLElement).click()
+    for (let i = 0; i < 2; i++) await settle(el)
+  }
+
+  it('each button of the reel says what it is, in which reel, revision and video, and who gets the credit', async () => {
+    const el = await onScreen(await mountReel({ noAutoplay: true }))
+    const hostEvents: Array<Record<string, unknown>> = []
+    el.addEventListener('vio:cta-click', (e) => hostEvents.push((e as CustomEvent).detail))
+
+    await press(el, '.tap')
+    expect(taps()).toHaveLength(1)
+    expect(taps()[0]).toMatchObject({
+      cta: 'reel_play',
+      cta_location: 'reel',
+      cta_label: 'Spill av video',
+      experience_id: 7,
+      experience_revision: 3,
+      video_id: 'influencer',
+      video_index: 0,
+      sponsor_id: 1338,
+      campaign_id: 12,
+      component_template_id: 'reel',
+    })
+    // The page hears it too, to mirror it to its own analytics.
+    expect(hostEvents[0]).toMatchObject({ cta: 'reel_play', location: 'reel', experienceId: 7, videoId: 'influencer', videoIndex: 0 })
+
+    // Playing: the same place on the video now pauses.
+    const video = root(el).querySelector('video')!
+    video.dispatchEvent(new Event('play'))
+    video.dispatchEvent(new Event('playing'))
+    await settle(el)
+    await press(el, '.tap')
+    await press(el, '.ctrl.sound')
+    await press(el, '.ctrl.sound')
+    expect(ids()).toEqual(['reel_play', 'reel_pause', 'reel_sound_on', 'reel_sound_off'])
+    expect(taps()[2]!.cta_label).toBe('Slå på lyd')
+  })
+
+  it('the cart, the full screen button and the arrows between videos; after ↓ the taps are of the next video', async () => {
+    const el = await onScreen(await mountReel({ noAutoplay: true }))
+    await press(el, '.ctrl.cart')
+    await press(el, '.ctrl.next')
+    await press(el, '.ctrl.sound')
+    await press(el, '.ctrl.prev')
+    await press(el, '.ctrl.expand')
+    await press(el, '.ctrl.expand')
+    expect(taps().map((c) => [c.cta, c.video_id, c.video_index])).toEqual([
+      ['reel_cart', 'influencer', 0],
+      ['reel_next', 'influencer', 0],
+      ['reel_sound_on', 'spray', 1],
+      ['reel_prev', 'spray', 1],
+      ['reel_expand', 'influencer', 0],
+      ['reel_close', 'influencer', 0],
+    ])
+    // How many are in the cart is not part of the button's name.
+    expect(taps()[0]!.cta_label).toBe('Åpne handlekurven')
+  })
+
+  it('a product card and the arrows of the row: the card says which product, and no name of it', async () => {
+    const el = await onScreen(await mountReel({ noAutoplay: true }))
+    Object.assign(root(el).querySelector('.rail') as HTMLElement, { scrollBy: vi.fn(), scrollTo: vi.fn() })
+    const arrows = root(el).querySelectorAll<HTMLElement>('.arrow')
+    arrows[1]!.click()
+    arrows[0]!.click()
+    cards(el)[1]!.click()
+    for (let i = 0; i < 2; i++) await settle(el)
+    expect(taps().map((c) => [c.cta, c.product_id ?? null])).toEqual([
+      ['reel_products_next', null],
+      ['reel_products_prev', null],
+      ['reel_product', '416053'],
+    ])
+    expect(taps()[2]).not.toHaveProperty('cta_label')
+    // The product page opening is still its own event.
+    expect(events.filter((e) => e.name === 'select_item')).toHaveLength(1)
+  })
+
+  it('what is no click on a button is reported like one: a swipe, the keys, and the bar let go — once, with the second', async () => {
+    const el = await onScreen(await mountReel({ noAutoplay: true, expanded: true }))
+    for (let i = 0; i < 3; i++) await settle(el)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    surface.getBoundingClientRect = () => ({ height: 800, width: 450, top: 0, left: 0, right: 450, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    const pointer = (type: string, y: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, composed: true, clientX: 100, clientY: y, button: 0 }) as MouseEvent & { pointerId: number; isPrimary: boolean }
+      Object.defineProperty(ev, 'pointerId', { value: 1 })
+      Object.defineProperty(ev, 'isPrimary', { value: true })
+      surface.dispatchEvent(ev)
+    }
+    const atRest = async () => {
+      await new Promise((r) => setTimeout(r, 400))
+      for (let i = 0; i < 3; i++) await settle(el)
+    }
+    // A finger up the screen: the next video.
+    pointer('pointerdown', 600)
+    pointer('pointermove', 590)
+    pointer('pointermove', 200)
+    pointer('pointerup', 200)
+    await atRest()
+    // A short drag goes back: nothing happened, nothing is reported.
+    pointer('pointerdown', 600)
+    pointer('pointermove', 590)
+    pointer('pointermove', 570)
+    await new Promise((r) => setTimeout(r, 120))
+    pointer('pointerup', 570)
+    await atRest()
+    expect(taps().map((c) => [c.cta, c.video_id])).toEqual([['reel_swipe_next', 'influencer']])
+
+    const key = (name: string) => (root(el).querySelector('.surface') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }))
+    key('ArrowUp')
+    await atRest()
+    key('Escape')
+    await atRest()
+    expect(taps().slice(1).map((c) => [c.cta, c.cta_label, c.video_id])).toEqual([
+      ['reel_prev', 'ArrowUp', 'spray'],
+      ['reel_close', 'Escape', 'influencer'],
+    ])
+
+    // The bar: every step of the finger moves the video; letting go is one report.
+    const video = root(el).querySelector('video')!
+    Object.defineProperty(video, 'duration', { configurable: true, value: 12 })
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 0 })
+    video.dispatchEvent(new Event('loadeddata'))
+    await settle(el)
+    const bar = root(el).querySelector('.seek input') as HTMLInputElement
+    for (const value of ['3', '5.5', '7.4']) {
+      bar.value = value
+      bar.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    bar.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(taps().slice(3).map((c) => [c.cta, c.option_value])).toEqual([['reel_seek', '7']])
+  })
+
+  it('one below the other: a button says the video it belongs to, not the one playing', async () => {
+    fetchMock.mockImplementation(answer(experience({ player: { fullscreen: false, opens: 'load' } })))
+    const el = await onScreen(await mountReel({ noAutoplay: true }))
+    const second = root(el).querySelectorAll('.surface')[1] as HTMLElement
+    ;(second.querySelector('.card') as HTMLElement).click()
+    await settle(el)
+    expect(taps().map((c) => [c.cta, c.video_id, c.video_index, c.product_id])).toEqual([['reel_product', 'spray', 1, '416056']])
+  })
+
+  it('a preview reports nothing', async () => {
+    const el = await onScreen(await mountReel({ experienceId: 0, experience: experience({ revision: null, preview: true }), preview: true, noAutoplay: true }))
+    const heard = vi.fn()
+    el.addEventListener('vio:cta-click', heard)
+    await press(el, '.tap')
+    await press(el, '.ctrl.sound')
+    expect(taps()).toEqual([])
+    expect(heard).not.toHaveBeenCalled()
   })
 })

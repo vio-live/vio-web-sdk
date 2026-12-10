@@ -29,6 +29,8 @@ export const rawExperience = (over: Raw = {}): Raw => ({
     schemaVersion: 1,
     theme: {},
     player: { fullscreen: true, opens: 'load' },
+    brand: { name: null, logoUrl: null },
+    labels: { products: null, cue: null, sale: null, freeShipping: null },
     videos: [
       { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
       { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
@@ -57,8 +59,36 @@ const playerOf = (draft: Raw): { fullscreen: boolean; opens: 'load' | 'view' } =
   fullscreen: draft?.player?.fullscreen !== false,
   opens: draft?.player?.opens === 'view' ? 'view' : 'load',
 })
+/** As the service reads them: a draft that does not say names nobody and keeps the player's texts. */
+const brandOf = (source: Raw): { name: string | null; logoUrl: string | null } => ({
+  name: typeof source?.brand?.name === 'string' ? source.brand.name : null,
+  logoUrl: typeof source?.brand?.logoUrl === 'string' ? source.brand.logoUrl : null,
+})
+const labelsOf = (draft: Raw): Record<'products' | 'cue' | 'sale' | 'freeShipping', string | null> => {
+  const one = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+  return { products: one(draft?.labels?.products), cue: one(draft?.labels?.cue), sale: one(draft?.labels?.sale), freeShipping: one(draft?.labels?.freeShipping) }
+}
 /** What a publish freezes of an experience (its media never change here). */
-const stateOf = (exp: Raw): string => JSON.stringify({ title: exp.title, draft: { ...exp.draft, player: playerOf(exp.draft) } })
+const stateOf = (exp: Raw): string =>
+  canonical({
+    title: exp.title,
+    draft: {
+      ...exp.draft,
+      player: playerOf(exp.draft),
+      brand: brandOf(exp.draft),
+      labels: labelsOf(exp.draft),
+      // A video that names no brand is the same with or without the key.
+      videos: (exp.draft?.videos ?? []).map((v: Raw) => ({ ...v, brand: v.brand ? brandOf(v) : null })),
+    },
+  })
+/** JSON with its keys in order, as the service compares: the same draft is the same text however its keys came. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  )
+}
 
 export class FakeBackend {
   /** Every request, in order, as the transport got it. */
@@ -162,7 +192,14 @@ export class FakeBackend {
         publishedRevision: null,
         publishedAt: null,
         etag: null,
-        draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] },
+        draft: {
+          schemaVersion: 1,
+          theme: {},
+          player: { fullscreen: true, opens: 'load' },
+          brand: { name: null, logoUrl: null },
+          labels: { products: null, cue: null, sale: null, freeShipping: null },
+          videos: [],
+        },
         media: [],
         revisions: undefined,
       })
@@ -252,11 +289,14 @@ export class FakeBackend {
       binding: { slot: null },
       theme: exp.draft.theme,
       player: playerOf(exp.draft),
+      brand: brandOf(exp.draft),
+      labels: labelsOf(exp.draft),
       videos: exp.draft.videos.map((v: Raw) => {
         const m = exp.media.find((x: Raw) => x.id === v.mediaId)
         return {
           id: v.id,
           title: v.title,
+          ...(v.brand ? { brand: brandOf(v) } : {}),
           media: { mediaId: m.id, provider: m.provider, playbackUrl: m.playbackUrl, dashUrl: null, posterUrl: m.posterUrl, durationSeconds: m.durationSeconds, width: null, height: null },
           products: v.products,
           cues: v.cues,

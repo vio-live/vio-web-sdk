@@ -712,7 +712,7 @@ before that nothing is queued. A host with `autoTrack: false` hears the DOM even
 | field | what |
 |---|---|
 | `cta` | the button id, `[a-z0-9_.:-]`, 1–64 chars (lists below) |
-| `cta_location` | `detail` · `cart` · `card` · `checkout` · `host` · `block` |
+| `cta_location` | `detail` · `cart` · `card` · `checkout` · `host` · `block` · `reel` |
 | `cta_label` | the visible text of the button, trimmed, ≤ 64 (`Kjøp nå med Vipps`, `Til kassen`) |
 | `cta_variant` | the host's name of the button option it is testing, `[A-Za-z0-9._:-]`, ≤ 64 (`bar-kjop`, `outline-velg`). The SDK's own buttons send none |
 | `option_value` | the option value chosen, ≤ 64 (`size`: `M`, `42`) |
@@ -720,6 +720,7 @@ before that nothing is queued. A host with `autoTrack: false` hears the DOM even
 | `product_variant_id` | the **product** variant, when known (every option chosen, or a single variant) |
 | `layout_id` · `layout_revision` · `experiment_id` · `variant_id` | the `<vio-product-detail>` layout shown — only a non-default one, as on `view_item`. **`variant_id` is the layout's experiment variant**, never the product's: that one is `product_variant_id` |
 | `component_template_id` | `product-detail` / `product-card` (or the carousel's) for the SDK's elements |
+| `experience_id` · `experience_revision` · `video_id` · `video_index` | in a `<vio-reel>`: the reel, the revision the reader got and the video the button is in |
 
 No PII: ids, the button's own text and the option value. With
 `start({ privateContent: true })` `cta_label` and `option_value` stay on the device
@@ -737,7 +738,13 @@ event. A browser marked as internal sends `client.internal: true`.
 | `<vio-product>` card (`card`) | `open` (a tap — or Enter — on the card or its image) · `add` (the bag or bar button) |
 | `<vio-checkout>` (`checkout`) | `select_<method>` (a method of the list: `select_vipps`, `select_stripe`, `select_klarna`, `select_apple_pay`, `select_kustom`, `select_qliro`, `select_walley`, `select_nexi`, `select_adyen`) · `pay_<method>` (the pay button of the chosen method: `pay_vipps`, `pay_stripe`, `pay_klarna`, `pay_apple_pay`, `pay_adyen`, `pay_kustom`…) · `pay_stripe_confirm` («Betal» under Stripe's own payment form) · `close` (×, the backdrop, the handle, «Lukk» / «Fortsett å handle» on the receipt) · `discount_apply` · `discount_remove` (the summary's «Rabattkode» field) |
 
-A detail's buttons carry the open product (`product_id`, `product_variant_id`), its
+| `<vio-reel>` (`reel`) | `reel_play` · `reel_pause` (a tap on the video) · `reel_sound_on` · `reel_sound_off` · `reel_expand` · `reel_close` (the full screen button; Escape closes too, with `cta_label` `Escape`) · `reel_next` · `reel_prev` (the ↑ ↓ buttons, or the arrow keys) · `reel_swipe_next` · `reel_swipe_prev` (a finger moved the feed) · `reel_seek` (the bar let go; `option_value` is the second) · `reel_product` (a product card; `product_id`, no label) · `reel_product_scroll` (the reader moved the row to another card and the video went to that product; `product_id`) · `reel_products_next` · `reel_products_prev` (the arrows of the row) · `reel_cart` · `reel_retry` |
+
+A reel's taps carry the reel, the revision and the video (`experience_id`,
+`experience_revision`, `video_id`, `video_index`) next to its sponsor, slot,
+campaign and article, so the dashboard's Video card can say where readers tap,
+per reel. A video that ends and hands over by itself is no tap; a preview
+reports none. A detail's buttons carry the open product (`product_id`, `product_variant_id`), its
 sponsor, slot, campaign and article; a cart line's carry its product, variant,
 sponsor and where its units came from; the cart's and the checkout's footer
 buttons carry the sponsor they pay.
@@ -746,7 +753,8 @@ buttons carry the sponsor they pay.
 (`bubbles`, `composed`) from the element, so a host can mirror it to its own
 analytics. `detail` is the `Vio.trackCta` shape: `{ cta, location, label?,
 optionValue?, productId?, productVariantId?, sponsorId?, campaignId?, slot?,
-contentId?, contentTitle?, componentTemplateId?, layout? }`. React: `onCtaClick` on
+contentId?, contentTitle?, componentTemplateId?, layout?, experienceId?,
+experienceRevision?, videoId?, videoIndex? }`. React: `onCtaClick` on
 `VioProduct`, `VioProductDetail`, `VioCart` and `VioCheckout`.
 
 ```js
@@ -836,28 +844,37 @@ slot is empty.
 screen's height, centred) with one video: muted autoplay while it is on screen
 and the tab is the one being looked at, loop, tap to pause or play (a play
 mark shows while it is paused; a reader's pause stays until they play again).
-Over the video: the brand (its logo, or its initials) and the video's title;
+Over the video: whose it is — an avatar and a name — and the video's title;
 sound, the cart with its count, and the button that makes the reel cover the
-screen; with more than one video, up/down arrows and «1/3». At the bottom the
+screen; with more than one video, up/down arrows and «1/3» (after the last
+video the arrow goes on to the first). At the bottom the
 products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
 produkter», arrows, and one white card per product (image, brand, name, price;
-a lower price shows the one before struck out and «Salg»; a product with a
-free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
-shows where the video is and moves it. The product of the current second
+a product in one of the brand's live promotions shows the promotion's title
+as its tag and the promotion's price, the list price struck out; else a lower
+price shows the one before struck out and **«Salg»**, `sale-label`; a product
+with a free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
+shows where the video is and moves it, marked at the seconds a cue brings a
+product up. The product of the current second
 carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
 cards moves to it by itself: the first product from the start, then whatever
-each cue names. The page's scroll is the page's: no swipe changes the video
-here.
+each cue names. It works the other way too: a reader who takes the row to
+another card — a finger, the wheel, the arrows over the cards — takes the video
+to the second that product comes up, and it goes on playing from there (a
+product no cue names moves nothing; the first product is the start). The page's
+scroll is the page's: no swipe changes the video here.
 
 **Covering the screen** (by itself when Vio says so — see below — the expand
 button, or the `expanded` attribute) the same reel becomes a vertical feed, all
 its videos as one: the finger moves from one video to the next — it follows the
 finger, changes past a fifth of the screen or on a quick flick, and goes back
 otherwise — with the next video already downloaded and taking over where it
-was, and a video that ends hands over to the next one by itself (the last to
-the first; not while the reader has a product, the cart or the checkout open —
-there it plays again). Arrow keys and Page Up/Down do the same; Escape or the
-close button bring the reel back to the article, at the same second. It is
+was, and a video that ends hands over to the next one by itself (not while the
+reader has a product, the cart or the checkout open — there it plays again).
+The videos are a ring: after the last comes the first, and before the first the
+last, so a reader who keeps going never reaches an end. Arrow keys and Page
+Up/Down do the same; Escape or the close button bring the reel back to the
+article, at the same second. It is
 not the browser's fullscreen (which an iPhone does not give to a page, and
 which would hide the cart): the reel's view is laid over the page as a layer
 at `--vio-reel-z` (90), the page under it does not scroll, and the element
@@ -923,14 +940,42 @@ elements and the cart button — to the page.
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
-`products-label` («Direkte kjøp»); `free-shipping-label` («Fri frakt»; empty:
-none); `expanded` (covers the screen; reflected,
+`products-label` («Direkte kjøp»); `sale-label` («Salg»; `{percent}` in it
+becomes the discount); `free-shipping-label` («Fri frakt»; empty:
+none) — each of the four is what Vio says for the reel when it says it, see
+below; `expanded` (covers the screen; reflected,
 so the page can read and set it; stays false for a reel Vio published with
 full screen off); `no-shell`; `preview` (an editor's preview:
 no slot is declared and nothing is reported; the product page, the cart and
 the checkout open as for a reader, unless `no-shell`). The `experience`
 **property** takes the API's JSON directly (an editor's preview) and skips the
 fetch; giving it another one plays that one.
+
+**Whose reel it is, its texts and its tags are decided in Vio**, not on the
+page:
+
+- **The avatar and the name** are the brand's own from its Vio profile — its
+  avatar (it fills the round mark), else its logo (shown whole), else its
+  initials («Vendela Kirsebom» → «VK», «Faves» → «FA») — so a change there reaches every reel without
+  publishing. A reel can say another name and avatar (the editor's «Brand»,
+  `brand: { name, logoUrl }` in the document), and so can one of its videos
+  when it is of another brand (`videos[].brand`). What a level does not say is
+  the next one's; a name without an image gets its initials, never the
+  avatar of someone else.
+- **The video's title** is the video's own in the editor, else the reel's.
+- **The texts** — over the cards, on the product of the moment, the sale tag
+  and the free delivery tag — are the editor's «Texts» (`labels: { products,
+  cue, sale, freeShipping }` in the document): `null` is the attribute of the
+  page (else the Norwegian default), an empty text is one that is not shown.
+  `{percent}` in the sale tag becomes the discount («−{percent} %» → «−25 %»).
+- **The discount tag of a product in a promotion** is the promotion itself:
+  its title in the brand's badge colours, and its price, live by this
+  browser's clock — it shows up and goes away by itself on a page left open,
+  as on `<vio-product>`.
+
+All of it travels with the published revision (a change reaches readers on
+publish), except the brand's own profile and its promotions, which come with
+the bootstrap.
 
 **The video goes first.** Measured on a 4G phone profile (1.6 Mbps, 150 ms,
 slow CPU), first visit, the first frame went from 5.0 s to 3.7 s (0.6 s on a

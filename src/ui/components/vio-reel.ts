@@ -24,8 +24,10 @@
  *     expand button opens it again. There
  *     the videos are a feed, all of them as one: the next one follows the
  *     finger and takes over on release (ui/reel-swipe.ts), and a video that
- *     ends hands over to the next one by itself (the last to the first) —
- *     not while the reader has a product, the cart or the checkout open. Only
+ *     ends hands over to the next one by itself — not while the reader has
+ *     a product, the cart or the checkout open. The videos are a ring: after
+ *     the last comes the first and before the first the last, whatever moves
+ *     them (the finger, the arrows, the keys, a video that ends). Only
  *     the video on screen and its neighbours exist, and only the next one is
  *     downloaded ahead. Vio can turn this off for an experience
  *     (`player.fullscreen`, ADR-0054): then there is no button and the reel
@@ -97,6 +99,11 @@ import { ReelTracker, type ReelEventFields, type ReelVideoEvent, type ReelVideoR
 import type { AnalyticsCommerce } from '../../core/analytics/analytics-manager.js'
 import {
   activeProductAt,
+  brandInitials,
+  brandShown,
+  productStartAt,
+  saleTagText,
+  type ExperienceLabels,
   experienceCacheKey,
   experienceCompatible,
   experienceProductRefs,
@@ -113,6 +120,11 @@ import { displayPrice, formatPrice, getGlobalCountryCode, primaryImageUrl, type 
 import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
+import { badgeStyle, productPromotionView, promotionPriceStyles } from '../promotion-price.js'
+import { DISCOUNT_TEXT } from '../discount-texts.js'
+import { emitCta, trackCtaClicks, type CtaContextFn } from '../cta.js'
+import type { CtaInput } from '../../core/analytics/cta.js'
+import { msUntilAnyPromotionChange } from '../../core/promotions.js'
 import { attachSource, HLS_JS_URL, isHlsUrl, loadHls, prefetchHlsStart, wantsHlsJs, type AttachedSource } from '../hls.js'
 import { holdConnection, whenConnectionFree } from '../../core/connection.js'
 import { campaignFreeShippingAppliesIn } from '../../core/campaign-free-shipping.js'
@@ -124,6 +136,11 @@ import { ENVIRONMENT_URLS } from '../../core/environments.js'
 import { ensureCommerceShell, openCommerceCart } from '../commerce-shell.js'
 import { lockPageScroll, unlockPageScroll } from '../page-scroll-lock.js'
 import { REEL_AXIS_LOCK_PX, REEL_SETTLE_MS, reelDragOffset, reelSettle } from '../reel-swipe.js'
+
+/** A row of cards the reader moved is at rest when it has not scrolled for this long. */
+const RAIL_REST_MS = 160
+/** How long a row the reel itself moves may take to get there: what scrolls meanwhile is not the reader. */
+const RAIL_GLIDE_MS = 900
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
@@ -334,6 +351,8 @@ const reelStyles = css`
     background: rgba(255,255,255,.95); box-shadow: 0 0 0 1px rgba(255,255,255,.3);
   }
   .logo img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
+  /* An image made for a round mark fills it. */
+  .logo.avatar img { object-fit: cover; padding: 0; }
   .logo.initials { background: rgba(255,255,255,.15); font-size: 11px; font-weight: 600; text-transform: uppercase; }
   .names { min-width: 0; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
   .brand-name {
@@ -400,6 +419,8 @@ const reelStyles = css`
   .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
   .card .sale, .card .free { padding: 4px 8px; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; white-space: nowrap; }
   .card .sale { background: var(--_mark); color: #fff; }
+  /* The brand's promotion: its title, in the brand's badge colours when it has them. */
+  .card .sale.promo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   /* A free delivery: the soft green of «Gratis frakt» on the product page, at the far end of the row. */
   .card .free { margin-left: auto; background: var(--vio-discount-bg, #edf4ea); color: var(--vio-discount-color, #29462c); }
   .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; }
@@ -414,7 +435,38 @@ const reelStyles = css`
     display: flex; align-items: center; gap: 8px; padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom));
     font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.9);
   }
-  .seek input { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: #fff; cursor: pointer; touch-action: none; }
+  /* The bar is drawn here and not by the browser: the marks of the products have to sit on it, at
+     the same place in every browser. Three layers: the line (what has played, in white), the marks,
+     and the browser's own control on top, of which only the knob shows. A value's place on the line
+     is the knob's centre: half a knob in from each end. */
+  .seek .bar {
+    position: relative; flex: 1; min-width: 0; height: 24px;
+    --_knob: 14px;
+    --_x: calc(var(--_knob) / 2 + (100% - var(--_knob)) * var(--_at, 0));
+  }
+  .seek .line {
+    position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px;
+    background: linear-gradient(to right, #fff var(--_x), rgba(255,255,255,.35) var(--_x));
+  }
+  .seek .marks { position: absolute; inset: 0; pointer-events: none; }
+  /* Where a product comes up: the colour of the frame its card gets then. */
+  .seek .marks i {
+    position: absolute; top: 50%; left: calc(var(--_knob) / 2 + (100% - var(--_knob)) * var(--_m, 0));
+    width: 3px; height: 11px; margin: -5.5px 0 0 -1.5px; border-radius: 2px;
+    background: var(--_mark); box-shadow: 0 0 0 1px rgba(0,0,0,.35);
+  }
+  .seek input {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; touch-action: none;
+    -webkit-appearance: none; appearance: none; background: transparent;
+  }
+  .seek input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+  .seek input::-moz-range-track { height: 100%; background: transparent; }
+  .seek input::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: 5px; border: 0; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45);
+  }
+  .seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+  .seek input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 2px; }
 
   .skeleton { height: 100%; background: linear-gradient(90deg, #1a1a1a 25%, #262626 37%, #1a1a1a 63%); background-size: 400% 100%; }
   @keyframes vio-reel-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
@@ -450,14 +502,22 @@ export class VioReel extends LitElement {
   @property({ type: String }) currency = 'NOK'
   /** Start playing when the reel scrolls into view (default). `false` = tap to play. */
   @property({ type: Boolean, attribute: 'no-autoplay' }) noAutoplay = false
-  /** On the card of the product the current second names (default Norwegian). */
-  @property({ type: String, attribute: 'cue-label' }) cueLabel = 'I videoen nå'
-  /** Over the product cards (default Norwegian). */
-  @property({ type: String, attribute: 'products-label' }) productsLabel = 'Direkte kjøp'
   /**
-   * On the card of a product that has a free delivery for the page's country
-   * (default Norwegian). Empty: no card says it, and the reel does not ask
-   * for the products' shipping rates.
+   * The reel's texts. Each one is what Vio says for this reel when it says it
+   * (the editor's «Texts», published with the reel — an empty one there is a
+   * text that is not shown); these attributes are for a reel Vio says nothing
+   * about, and their defaults are Norwegian.
+   */
+  /** On the card of the product the current second names. */
+  @property({ type: String, attribute: 'cue-label' }) cueLabel = 'I videoen nå'
+  /** Over the product cards. */
+  @property({ type: String, attribute: 'products-label' }) productsLabel = 'Direkte kjøp'
+  /** On the card of a product whose price is lowered. `{percent}` becomes the discount. */
+  @property({ type: String, attribute: 'sale-label' }) saleLabel = 'Salg'
+  /**
+   * On the card of a product that has a free delivery for the page's country.
+   * Empty: no card says it, and the reel does not ask for the products'
+   * shipping rates.
    */
   @property({ type: String, attribute: 'free-shipping-label' }) freeShippingLabel = 'Fri frakt'
   /**
@@ -505,7 +565,10 @@ export class VioReel extends LitElement {
   @state() private cueProductId: number | null = null
   /** Items in the reader's cart (all brands), on the cart button. */
   @state() private cartCount = 0
-  @state() private logoFailed = false
+  /** Avatars that did not load here: the name's first letters take their place. */
+  private readonly failedLogos = new Set<string>()
+  private promotionsTimer: ReturnType<typeof setTimeout> | undefined
+  private untrackTaps: (() => void) | null = null
 
   /** The reel's view: in the element's shadow root, or on `document.body` while the reel covers the screen. */
   private stage: HTMLDivElement | null = null
@@ -564,7 +627,7 @@ export class VioReel extends LitElement {
     return this.slotRegistration.campaignId
   }
 
-  static override styles = reelStyles
+  static override styles = [promotionPriceStyles, reelStyles]
 
   // ── The view and where it sits ────────────────────────────────────────────
 
@@ -654,6 +717,9 @@ export class VioReel extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback()
     this.connectedAt = nowMs()
+    // Every tap on one of the reel's buttons is reported (`cta_click`, location `reel`), wherever its view is.
+    this.untrackTaps?.()
+    this.untrackTaps = trackCtaClicks(this, 'reel', this.tapContext)
     // From the mount, before `Vio.init()` has even run: a reel about to play goes first on the connection.
     if (!this.preview && !this.noAutoplay && this.nearScreen()) this.holdConnection()
     if (!this.preview) this.slotRegistration.connect(this.slotAttributes())
@@ -672,6 +738,8 @@ export class VioReel extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.untrackTaps?.()
+    this.untrackTaps = null
     this.loadToken++
     this.teardownPlayback()
     this.freeConnection()
@@ -781,7 +849,8 @@ export class VioReel extends LitElement {
     this.userPaused = false
     this.userPlayed = false
     this.autoplayBlocked = false
-    this.logoFailed = false
+    this.failedLogos.clear()
+    this.stopPromotions()
     // Until the first frame, this reel's video comes before what the page only needs later.
     if (!this.noAutoplay) this.holdConnection()
 
@@ -884,6 +953,7 @@ export class VioReel extends LitElement {
     if (token !== this.loadToken) return
     this.products = products
     this.productsReady = true
+    this.watchPromotions()
     this.askShipping()
     this.observeForAnalytics()
     // The list of the video on screen waited for its products' names and prices.
@@ -1122,7 +1192,7 @@ export class VioReel extends LitElement {
   private askShipping(): void {
     const doc = this.doc
     if (!doc || !this.productsReady || !this.nearSeen || !this.products.size) return
-    if (!this.freeShippingLabel.trim() || this.shippingAskedFor === this.loadToken) return
+    if (!this.labelOf('freeShipping') || this.shippingAskedFor === this.loadToken) return
     const token = (this.shippingAskedFor = this.loadToken)
     const products = this.products
     try {
@@ -1178,16 +1248,51 @@ export class VioReel extends LitElement {
     return this.renderRoot.querySelector<HTMLElement>(`.surface[data-index="${this.active}"]`) ?? this.renderRoot.querySelector<HTMLElement>('.surface')
   }
 
-  /** The positions drawn for `doc` with `active` on screen. */
+  /**
+   * The videos of a reel are a ring: after the last comes the first, and
+   * before the first the last — by the finger, the arrows, the keys, or a
+   * video that ends (Angelo, 2026-12-09: «después del 10 que vuelva a
+   * empezar, aunque siga escroleando»).
+   */
+  private ringIndex(index: number, count = this.doc?.videos.length ?? 0): number {
+    return count > 0 ? ((index % count) + count) % count : 0
+  }
+
+  /**
+   * Where video `i` is drawn for the one on screen: 0 on it, 1 a screen below
+   * (the next), -1 a screen above (the previous). With two videos the other
+   * one is both: it is drawn below, and `placeNeighbour` moves it above for a
+   * gesture that goes back.
+   */
+  private ringOffset(i: number, count: number): -1 | 0 | 1 {
+    if (i === this.active) return 0
+    return i === this.ringIndex(this.active + 1, count) ? 1 : -1
+  }
+
+  /**
+   * The positions drawn for `doc` with `active` on screen. Always in the
+   * order of the reel, wherever each is drawn: a video that stays is never
+   * moved in the document (a moved video element can lose its playback).
+   */
   private mountedIndexes(doc: Experience): number[] {
+    const count = doc.videos.length
     if (this.stacked) return doc.videos.map((_video, i) => i)
-    const feed = this.expanded && doc.videos.length > 1
-    const out: number[] = []
-    for (let i = this.active - 1; i <= this.active + 1; i++) {
-      if (i < 0 || i >= doc.videos.length) continue
-      if (i === this.active || feed) out.push(i)
-    }
-    return out
+    if (!(this.expanded && count > 1)) return [Math.max(0, Math.min(count - 1, this.active))]
+    const drawn = new Set([this.ringIndex(this.active - 1, count), this.active, this.ringIndex(this.active + 1, count)])
+    return Array.from(drawn).sort((a, b) => a - b)
+  }
+
+  /**
+   * With two videos the other one is the next and the previous: before the
+   * strip moves it is put on the side the gesture goes to. By hand, like the
+   * strip itself — a render in the middle of a gesture would touch the video
+   * that is playing.
+   */
+  private placeNeighbour(direction: 1 | -1): void {
+    const count = this.doc?.videos.length ?? 0
+    if (count !== 2) return
+    const other = this.videoEl(this.ringIndex(this.active + 1, count))
+    if (other) other.style.top = `${direction * 100}%`
   }
 
   /** The experience the current playback wiring is for: a second call for the same one is a no-op (it must not detach what the first activated). */
@@ -1423,6 +1528,7 @@ export class VioReel extends LitElement {
   }
 
   private teardownPlayback(): void {
+    this.stopPromotions()
     this.releaseHeldStart()
     this.tracker?.flush()
     this.observer?.disconnect()
@@ -1444,6 +1550,7 @@ export class VioReel extends LitElement {
     this.endDrag(true)
     if (this.settleTimer) clearTimeout(this.settleTimer)
     this.settleTimer = null
+    this.stopRail()
     this.settling = false
     for (const [, a] of this.attached) void Promise.resolve(a.source).then((s) => s.detach()).catch(() => undefined)
     this.attached.clear()
@@ -1470,6 +1577,8 @@ export class VioReel extends LitElement {
     if (changed) {
       const previous = this.videoRef(this.active)
       if (previous) this.tracker?.pause(previous)
+      // A row the reader had just moved belonged to the video that leaves: it asks nothing of the next one.
+      this.forgetRail()
       this.active = index
       this.time = 0
       this.duration = 0
@@ -1509,7 +1618,8 @@ export class VioReel extends LitElement {
     if (this.active !== index) return
     // Only the next neighbour is downloaded ahead (ADR-0042 point 3), and only where the reader
     // goes on to it: in the feed, and one below the other, where it is the next block down.
-    if (this.expanded || this.stacked) void this.ensureAttached(index + 1)?.catch(() => undefined)
+    if (this.stacked) void this.ensureAttached(index + 1)?.catch(() => undefined)
+    else if (this.expanded && doc.videos.length > 1) void this.ensureAttached(this.ringIndex(index + 1, doc.videos.length))?.catch(() => undefined)
     if (changed) this.scrollCardIntoView(this.cueProductId, false)
     this.syncPlayback()
     if (this.shown) this.trackVideoList(index)
@@ -1727,7 +1837,6 @@ export class VioReel extends LitElement {
   private onEnded(index: number, ev: Event): void {
     if (index !== this.active) return
     const video = ev.currentTarget as HTMLVideoElement | null
-    const count = this.doc?.videos.length ?? 0
     if (!this.advances || this.commerceOpen() || this.scrubbing || this.drag || this.settling) {
       if (!video) return
       try {
@@ -1739,10 +1848,9 @@ export class VioReel extends LitElement {
       this.tryPlay(index, video)
       return
     }
-    // Between two videos nothing says «paused».
+    // Between two videos nothing says «paused». After the last one the first comes in like any other.
     this.playing = true
-    if (index < count - 1) this.go(1)
-    else void this.activate(0)
+    this.go(1)
   }
 
   private toggleMute(): void {
@@ -1824,7 +1932,17 @@ export class VioReel extends LitElement {
 
   /** The reader moves the bar: the video goes there, and so does the marked card. */
   private onSeek(ev: Event): void {
+    this.seekTo(Number((ev.currentTarget as HTMLInputElement).value))
+  }
+
+  /** The reader let go of the bar: reported once, with the second they left it at. */
+  private onSeekDone(ev: Event): void {
     const t = Number((ev.currentTarget as HTMLInputElement).value)
+    if (Number.isFinite(t)) this.reportTap('reel_seek', { optionValue: String(Math.round(t)) })
+  }
+
+  /** The video on screen goes to second `t`, and the marked card with it. */
+  private seekTo(t: number): void {
     if (!Number.isFinite(t)) return
     const video = this.videoEl(this.active)
     if (video) {
@@ -1847,13 +1965,21 @@ export class VioReel extends LitElement {
     this.scrollCardIntoView(cue)
   }
 
-  /** The row of cards moves to the marked one — the row only, never the page. */
+  /**
+   * The row of cards moves to the marked one — the row only, never the page.
+   * Not while the reader has the row (a finger on it, or it has not come to
+   * rest after them): the video does not pull it from under them.
+   */
   private scrollCardIntoView(productId: number | null, smooth = true): void {
     if (productId === null) return
+    if (smooth && (this.railHeld || this.railMoving)) return
     const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
     const card = rail?.querySelector<HTMLElement>(`.card[data-product="${productId}"]`)
     if (!rail || !card || typeof rail.scrollTo !== 'function') return
-    rail.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: smooth && !this.reducedMotion() ? 'smooth' : 'auto' })
+    const gliding = smooth && !this.reducedMotion()
+    // What the row does now is the reel's doing, not the reader's (see `onRailScroll`).
+    this.railOursUntil = nowMs() + (gliding ? RAIL_GLIDE_MS : RAIL_REST_MS)
+    rail.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: gliding ? 'smooth' : 'auto' })
   }
 
   /** The arrows over a row of cards move that row (one below the other, every video has its own). */
@@ -1861,7 +1987,108 @@ export class VioReel extends LitElement {
     const rail = (ev.currentTarget as HTMLElement | null)?.closest?.('.carousel')?.querySelector<HTMLElement>('.rail')
     const card = rail?.querySelector<HTMLElement>('.card')
     if (!rail || !card || typeof rail.scrollBy !== 'function') return
+    // An arrow is the reader moving the row.
+    this.railOursUntil = 0
     rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + 10), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
+  }
+
+  // ── The reader goes to another card: the video goes to its moment ─────────
+  //
+  // (Angelo, 2026-12-09: «si hago scroll a otra tarjeta que salte el vídeo al
+  // stamp».) The row of cards and the video are one thing seen two ways: the
+  // video moves the row (`followCue`), and the reader moving the row — a
+  // finger, the wheel, the arrows — moves the video to the second that
+  // product comes up. Only once the row is at rest, on the card it stopped on;
+  // a card whose product the video never marks moves nothing.
+
+  /** A finger is on a row of cards. */
+  private railHeld = false
+  /** The row the reader moved and that has not come to rest yet. */
+  private railMoving: HTMLElement | null = null
+  private railTimer: ReturnType<typeof setTimeout> | null = null
+  /** Until then a row that scrolls is being moved by the reel itself. */
+  private railOursUntil = 0
+
+  private readonly onRailTouch = {
+    handleEvent: (): void => {
+      this.railHeld = true
+      this.railOursUntil = 0
+    },
+    passive: true,
+  }
+
+  private readonly onRailRelease = {
+    handleEvent: (): void => {
+      this.railHeld = false
+      if (this.railMoving) this.waitForRail(this.railMoving)
+    },
+    passive: true,
+  }
+
+  /** The wheel (or two fingers on a trackpad) is the reader too. */
+  private readonly onRailWheel = {
+    handleEvent: (): void => {
+      this.railOursUntil = 0
+    },
+    passive: true,
+  }
+
+  private readonly onRailScroll = {
+    handleEvent: (ev: Event): void => {
+      const rail = ev.currentTarget as HTMLElement | null
+      if (!rail || nowMs() < this.railOursUntil) return
+      this.waitForRail(rail)
+    },
+    passive: true,
+  }
+
+  private waitForRail(rail: HTMLElement): void {
+    this.railMoving = rail
+    if (this.railTimer) clearTimeout(this.railTimer)
+    this.railTimer = setTimeout(() => {
+      this.railTimer = null
+      // Still under the finger: its release asks again.
+      if (this.railHeld) return
+      this.railMoving = null
+      this.railCameToRest(rail)
+    }, RAIL_REST_MS)
+  }
+
+  /** A row on its way to rest no longer counts. */
+  private forgetRail(): void {
+    if (this.railTimer) clearTimeout(this.railTimer)
+    this.railTimer = null
+    this.railMoving = null
+  }
+
+  private stopRail(): void {
+    this.forgetRail()
+    this.railHeld = false
+  }
+
+  /** The card a row stopped on: the one at its start; at the far end, where the last ones cannot get to the start, the last. */
+  private cardAtRest(rail: HTMLElement): HTMLElement | null {
+    const cards = Array.from(rail.querySelectorAll<HTMLElement>('.card[data-product]'))
+    if (!cards.length) return null
+    const room = rail.scrollWidth - rail.clientWidth
+    if (room > 0 && rail.scrollLeft >= room - 2) return cards[cards.length - 1]!
+    const start = rail.scrollLeft + 16
+    return cards.reduce((best, card) => (Math.abs(card.offsetLeft - start) < Math.abs(best.offsetLeft - start) ? card : best))
+  }
+
+  private railCameToRest(rail: HTMLElement): void {
+    const doc = this.doc
+    const index = Number(rail.closest<HTMLElement>('.surface')?.dataset.index)
+    // One below the other, only the video that is playing answers to its row — and not one that is
+    // on its way out, or whose bar the reader has in hand.
+    if (!doc || index !== this.active || !rail.isConnected || this.scrubbing || this.settling) return
+    const video = doc.videos[index]
+    const productId = Number(this.cardAtRest(rail)?.dataset.product)
+    if (!video || !Number.isFinite(productId) || productId === this.cueProductId) return
+    const at = productStartAt(video, productId)
+    if (at === null) return
+    this.reportTap('reel_product_scroll', { productId })
+    this.seekTo(at)
   }
 
   // ── From one video to the next ────────────────────────────────────────────
@@ -1925,7 +2152,9 @@ export class VioReel extends LitElement {
     d.lastY = e.clientY
     d.lastT = now
     d.dy = dy
-    this.setTrack(reelDragOffset(dy, d.h, this.active > 0, this.active < count - 1))
+    // A ring has no end to resist at: there is always a video above and one below.
+    if (dy) this.placeNeighbour(dy > 0 ? -1 : 1)
+    this.setTrack(reelDragOffset(dy, d.h, count > 1, count > 1))
   }
 
   private readonly onPointerUp = (): void => this.endDrag(false)
@@ -1939,12 +2168,13 @@ export class VioReel extends LitElement {
     const reduced = this.reducedMotion()
     // A finger that stopped before letting go is not a flick, however fast it came.
     const speed = nowMs() - d.lastT > 80 ? 0 : d.v
-    const result = cancelled ? 'cancel' : reelSettle(d.dy, speed, d.h, this.active > 0, this.active < count - 1)
+    const result = cancelled ? 'cancel' : reelSettle(d.dy, speed, d.h, count > 1, count > 1)
     if (result === 'cancel') {
       this.setTrack(0, reduced ? 0 : REEL_SETTLE_MS * 0.8)
       return
     }
-    const target = this.active + (result === 'next' ? 1 : -1)
+    const target = this.ringIndex(this.active + (result === 'next' ? 1 : -1), count)
+    this.reportTap(result === 'next' ? 'reel_swipe_next' : 'reel_swipe_prev')
     if (reduced) {
       void this.activate(target)
       return
@@ -1968,12 +2198,13 @@ export class VioReel extends LitElement {
   /** The ↑ ↓ buttons and the keyboard: in the feed the strip slides as under a finger; in the article the video just changes. */
   private go(delta: 1 | -1): void {
     const count = this.doc?.videos.length ?? 0
-    const target = this.active + delta
-    if (this.settling || target < 0 || target >= count) return
+    if (this.settling || count < 2) return
+    const target = this.ringIndex(this.active + delta, count)
     if (!this.expanded || this.reducedMotion()) {
       void this.activate(target)
       return
     }
+    this.placeNeighbour(delta)
     const h = this.surfaceHeight()
     this.settleTo(target, delta > 0 ? -h : h, REEL_SETTLE_MS)
   }
@@ -1984,14 +2215,62 @@ export class VioReel extends LitElement {
     if (target?.closest?.('input,textarea')) return
     if (e.key === 'Escape') {
       e.preventDefault()
+      this.reportTap('reel_close', { label: 'Escape' })
       this.expanded = false
     } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
       e.preventDefault()
+      if (this.canGo()) this.reportTap('reel_next', { label: e.key })
       this.go(1)
     } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
       e.preventDefault()
+      if (this.canGo()) this.reportTap('reel_prev', { label: e.key })
       this.go(-1)
     }
+  }
+
+  /** There is another video to go to, and the strip is at rest. */
+  private canGo(): boolean {
+    return !this.settling && (this.doc?.videos.length ?? 0) > 1
+  }
+
+  // ── What the reader taps (README «Button tracking») ───────────────────────
+
+  /**
+   * What every tap in the reel says besides its button: the reel and the
+   * revision the reader got, the video the button is in (the one on screen;
+   * one below the other, its own), the product of a card, and who gets the
+   * credit. Nothing in a preview.
+   */
+  private readonly tapContext: CtaContextFn = (_cta, button) => {
+    const doc = this.doc
+    if (!doc || this.quiet) return null
+    const at = Number((button?.closest?.('.surface') as HTMLElement | null)?.dataset.index)
+    const index = Number.isInteger(at) && doc.videos[at] ? at : this.active
+    const productId = Number((button?.closest?.('[data-product]') as HTMLElement | null)?.dataset.product)
+    let campaignId: unknown
+    try {
+      campaignId = (this.attribution(doc) as { campaignId?: unknown }).campaignId
+    } catch {
+      /* the experience's own */
+    }
+    return {
+      sponsorId: doc.sponsorId,
+      campaignId: typeof campaignId === 'number' ? campaignId : doc.campaignId,
+      ...(this.effectiveSlot ? { slot: this.effectiveSlot } : {}),
+      componentTemplateId: REEL_TEMPLATE_ID,
+      ...(this.vioContentId ? { contentId: this.vioContentId } : {}),
+      ...(this.vioContentTitle ? { contentTitle: this.vioContentTitle } : {}),
+      experienceId: doc.id,
+      experienceRevision: doc.revision,
+      videoId: doc.videos[index]?.id,
+      videoIndex: index,
+      ...(productId > 0 ? { productId } : {}),
+    }
+  }
+
+  /** A gesture that is no click on a button — a swipe, a key, the bar let go, the cards moved — reported like one. */
+  private reportTap(cta: string, extra: Partial<CtaInput> = {}): void {
+    emitCta(this, 'reel', cta, this.tapContext, extra)
   }
 
   // ── Products → the detail (and the cart, the analytics) ───────────────────
@@ -2252,7 +2531,6 @@ export class VioReel extends LitElement {
     const video = doc.videos[index]!
     const on = !stacked || index === this.active
     const many = doc.videos.length > 1 && !stacked
-    const identity = resolveSponsorIdentity(doc.sponsorId)
     const label = video.title || doc.title || 'Video'
     const playing = on && this.playing
     const failed = on && this.media === 'error'
@@ -2283,33 +2561,59 @@ export class VioReel extends LitElement {
                 (i) => this.renderMedia(doc.videos[i]!, i, label),
               )}
           ${!failed
-            ? html`<button class="tap" type="button" aria-label=${playing ? 'Pause video' : 'Spill av video'} @click=${() => this.tapVideo(index)}></button>`
+            ? html`<button
+                class="tap"
+                type="button"
+                data-vio-cta=${playing ? 'reel_pause' : 'reel_play'}
+                aria-label=${playing ? 'Pause video' : 'Spill av video'}
+                @click=${() => this.tapVideo(index)}
+              ></button>`
             : html`<div class="failed" role="alert" data-no-swipe>
                 ${video.media.posterUrl ? html`<img src=${video.media.posterUrl} alt="" />` : nothing}
                 ${ICON.alert}
                 <p>Videoen kunne ikke lastes.</p>
-                <button class="retry" type="button" @click=${() => this.retry()}>${ICON.retry} Prøv igjen</button>
+                <button class="retry" type="button" data-vio-cta="reel_retry" @click=${() => this.retry()}>${ICON.retry} Prøv igjen</button>
               </div>`}
           ${waiting ? html`<div class="wait" role="status" aria-label="Laster video"><i></i></div>` : nothing}
           ${!failed && !playing && !waiting ? html`<div class="play-hint" aria-hidden="true"><span>${ICON.play}</span></div>` : nothing}
           <div class="shade-top" aria-hidden="true"></div>
           <div class="blur-top" aria-hidden="true"></div>
           <div class="top">
-            ${this.renderHead(doc, video, identity)}
+            ${this.renderHead(doc, video)}
             <div class="controls" data-no-swipe>
               ${!failed
-                ? html`<button class="ctrl sound" type="button" @click=${() => this.toggleMute()} aria-label=${this.muted ? 'Slå på lyd' : 'Slå av lyd'} aria-pressed=${this.muted ? 'false' : 'true'}>
+                ? html`<button
+                    class="ctrl sound"
+                    type="button"
+                    data-vio-cta=${this.muted ? 'reel_sound_on' : 'reel_sound_off'}
+                    @click=${() => this.toggleMute()}
+                    aria-label=${this.muted ? 'Slå på lyd' : 'Slå av lyd'}
+                    aria-pressed=${this.muted ? 'false' : 'true'}
+                  >
                     ${this.muted ? ICON.soundOff : ICON.soundOn}
                   </button>`
                 : nothing}
               ${this.noShell
                 ? nothing
-                : html`<button class="ctrl cart" type="button" @click=${() => this.openCart()} aria-label=${`Åpne handlekurven (${this.cartCount} ${this.cartCount === 1 ? 'vare' : 'varer'})`}>
+                : html`<button
+                    class="ctrl cart"
+                    type="button"
+                    data-vio-cta="reel_cart"
+                    data-vio-cta-label="Åpne handlekurven"
+                    @click=${() => this.openCart()}
+                    aria-label=${`Åpne handlekurven (${this.cartCount} ${this.cartCount === 1 ? 'vare' : 'varer'})`}
+                  >
                     ${ICON.bag}
                     ${this.cartCount > 0 ? html`<span class="count" aria-hidden="true">${this.cartCount > 99 ? '99+' : this.cartCount}</span>` : nothing}
                   </button>`}
               ${this.fullscreenAllowed
-                ? html`<button class="ctrl expand" type="button" @click=${() => (this.expanded = !this.expanded)} aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}>
+                ? html`<button
+                    class="ctrl expand"
+                    type="button"
+                    data-vio-cta=${this.expanded ? 'reel_close' : 'reel_expand'}
+                    @click=${() => (this.expanded = !this.expanded)}
+                    aria-label=${this.expanded ? 'Lukk fullskjerm' : 'Åpne i fullskjerm'}
+                  >
                     ${this.expanded ? ICON.close : ICON.expand}
                   </button>`
                 : nothing}
@@ -2317,9 +2621,9 @@ export class VioReel extends LitElement {
           </div>
           ${many
             ? html`<div class="nav" data-no-swipe>
-                <button class="ctrl prev" type="button" @click=${() => this.go(-1)} aria-label="Forrige video" ?disabled=${index === 0}>${ICON.up}</button>
+                <button class="ctrl prev" type="button" data-vio-cta="reel_prev" @click=${() => this.go(-1)} aria-label="Forrige video">${ICON.up}</button>
                 <span class="pos" aria-live="polite"><span class="sr">Video </span>${index + 1}/${doc.videos.length}</span>
-                <button class="ctrl next" type="button" @click=${() => this.go(1)} aria-label="Neste video" ?disabled=${index >= doc.videos.length - 1}>${ICON.down}</button>
+                <button class="ctrl next" type="button" data-vio-cta="reel_next" @click=${() => this.go(1)} aria-label="Neste video">${ICON.down}</button>
               </div>`
             : nothing}
           <div class="bottom ${cards.length ? '' : 'bare'}">
@@ -2327,20 +2631,27 @@ export class VioReel extends LitElement {
             ${on && this.media === 'ready' && this.duration > 0
               ? html`<div class="seek" data-no-swipe>
                   <span aria-hidden="true">${formatReelTime(this.time)}</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max=${this.duration}
-                    step="0.1"
-                    .value=${String(Math.min(this.time, this.duration))}
-                    aria-label="Tidslinje for video"
-                    aria-valuetext=${`${formatReelTime(this.time)} av ${formatReelTime(this.duration)}`}
-                    @pointerdown=${() => (this.scrubbing = true)}
-                    @pointerup=${() => (this.scrubbing = false)}
-                    @pointercancel=${() => (this.scrubbing = false)}
-                    @blur=${() => (this.scrubbing = false)}
-                    @input=${(ev: Event) => this.onSeek(ev)}
-                  />
+                  <div class="bar" style=${`--_at:${(Math.min(this.time, this.duration) / this.duration).toFixed(4)}`}>
+                    <div class="line" aria-hidden="true"></div>
+                    <div class="marks" aria-hidden="true">
+                      ${this.marksOf(video, cards).map((at) => html`<i data-at=${at} style=${`--_m:${(at / this.duration).toFixed(4)}`}></i>`)}
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max=${this.duration}
+                      step="0.1"
+                      .value=${String(Math.min(this.time, this.duration))}
+                      aria-label="Tidslinje for video"
+                      aria-valuetext=${`${formatReelTime(this.time)} av ${formatReelTime(this.duration)}`}
+                      @pointerdown=${() => (this.scrubbing = true)}
+                      @pointerup=${() => (this.scrubbing = false)}
+                      @pointercancel=${() => (this.scrubbing = false)}
+                      @blur=${() => (this.scrubbing = false)}
+                      @input=${(ev: Event) => this.onSeek(ev)}
+                      @change=${(ev: Event) => this.onSeekDone(ev)}
+                    />
+                  </div>
                   <span aria-hidden="true">${formatReelTime(this.duration)}</span>
                 </div>`
               : nothing}
@@ -2357,12 +2668,13 @@ export class VioReel extends LitElement {
    */
   private renderMedia(video: ExperienceVideo, i: number, label: string, alone = false) {
     const isActive = i === this.active
+    const at = alone ? 0 : this.ringOffset(i, this.doc?.videos.length ?? 0)
     return html`
       <video
         class="media"
         data-index=${i}
-        data-slot=${isActive ? 'active' : alone ? 'rest' : i < this.active ? 'prev' : 'next'}
-        style=${`top:${alone ? 0 : (i - this.active) * 100}%`}
+        data-slot=${isActive ? 'active' : alone ? 'rest' : at < 0 ? 'prev' : 'next'}
+        style=${`top:${at * 100}%`}
         playsinline
         ?loop=${!this.advances}
         disablepictureinpicture
@@ -2387,18 +2699,89 @@ export class VioReel extends LitElement {
     `
   }
 
-  /** Whose video it is — the logo, else the name's first letters — and what it is called. */
-  private renderHead(doc: Experience, video: ExperienceVideo, identity: { name?: string; logoUrl?: string | null } | null) {
-    const brand = identity?.name?.trim() ?? ''
+  /**
+   * One of the reel's texts: what Vio says for this reel (`''` = not shown),
+   * else the page's attribute, else the reel's own.
+   */
+  private labelOf(key: keyof ExperienceLabels): string {
+    const fromVio = this.doc?.labels?.[key]
+    if (typeof fromVio === 'string') return fromVio.trim()
+    const own = { products: this.productsLabel, cue: this.cueLabel, sale: this.saleLabel, freeShipping: this.freeShippingLabel }[key]
+    return (own ?? '').trim()
+  }
+
+  /**
+   * Whose video it is: what the video says in Vio, else what the reel says,
+   * else the brand's own name and avatar in Vio (its profile, with the
+   * bootstrap) — so the brand's logo is the reel's avatar without anyone
+   * setting it, and a reel of several brands names each one.
+   */
+  private brandOf(doc: Experience, video: ExperienceVideo | null | undefined) {
+    return brandShown(doc, video, resolveSponsorIdentity(doc.sponsorId))
+  }
+
+  /** The brand's live promotion on a product (ADR-0044) and its prices, when the catalogue gave the product a price. */
+  private promotionOf(doc: Experience, productId: number, p: Product | undefined) {
+    const unit = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
+    if (!p || !(unit > 0)) return null
+    const compareAt = Number(p.price?.compare_at_incl_taxes ?? p.price?.compare_at)
+    try {
+      return productPromotionView({
+        sponsorId: doc.sponsorId,
+        productId,
+        unitPrice: unit,
+        compareAt: compareAt > 0 ? compareAt : null,
+        ...(p.price?.currency_code ? { currency: p.price.currency_code } : {}),
+        campaignId: [doc.campaignId, ...this.slotRegistration.campaignHint],
+      })
+    } catch {
+      return null
+    }
+  }
+
+  /** The cards are drawn again when one of the brand's promotions starts or ends, so a page left open is never a price behind. */
+  private watchPromotions(): void {
+    this.stopPromotions()
+    const doc = this.doc
+    const facade = Vio as unknown as { sponsorPromotions?: typeof Vio.sponsorPromotions }
+    if (!doc || typeof facade.sponsorPromotions !== 'function') return
+    let ms: number | null = null
+    try {
+      ms = msUntilAnyPromotionChange(facade.sponsorPromotions.call(Vio, doc.sponsorId, { campaignId: [doc.campaignId, ...this.slotRegistration.campaignHint] }))
+    } catch {
+      return
+    }
+    if (ms === null) return
+    // A little after the instant itself, so the check on render sees it passed.
+    this.promotionsTimer = setTimeout(() => {
+      this.promotionsTimer = undefined
+      this.requestUpdate()
+      this.watchPromotions()
+    }, ms + 50)
+  }
+
+  private stopPromotions(): void {
+    if (this.promotionsTimer !== undefined) clearTimeout(this.promotionsTimer)
+    this.promotionsTimer = undefined
+  }
+
+  /** Whose video it is — the avatar, else the name's first letters — and what it is called. */
+  private renderHead(doc: Experience, video: ExperienceVideo) {
+    const shown = this.brandOf(doc, video)
+    const brand = shown.name ?? ''
     const title = video.title || doc.title
-    const logo = identity?.logoUrl && !this.logoFailed ? identity.logoUrl : ''
+    const logo = shown.logoUrl && !this.failedLogos.has(shown.logoUrl) ? shown.logoUrl : ''
+    const failed = () => {
+      this.failedLogos.add(logo)
+      this.requestUpdate()
+    }
     if (!brand && !logo && !title) return html`<span></span>`
     return html`
       <div class="head">
         ${logo
-          ? html`<span class="logo"><img src=${logo} alt=${brand || 'Merke'} @error=${() => (this.logoFailed = true)} /></span>`
+          ? html`<span class="logo ${shown.logoKind === 'avatar' ? 'avatar' : ''}"><img src=${logo} alt=${brand || 'Merke'} @error=${failed} /></span>`
           : brand
-            ? html`<span class="logo initials" aria-hidden="true">${brand.slice(0, 2)}</span>`
+            ? html`<span class="logo initials" aria-hidden="true">${brandInitials(brand)}</span>`
             : nothing}
         <div class="names">
           ${brand ? html`<span class="brand-name">${brand}</span>` : nothing}
@@ -2408,6 +2791,18 @@ export class VioReel extends LitElement {
     `
   }
 
+  /**
+   * Where the bar is marked: the seconds the cues name, for the products that
+   * have a card (Angelo, 2026-12-09: «faltan las marcas donde salen los
+   * stamp»). Not the very start — the bar begins there — nor past the end of
+   * the video.
+   */
+  private marksOf(video: ExperienceVideo, cards: ExperienceProduct[]): number[] {
+    const shown = new Set(cards.map((ref) => ref.productId))
+    const marks = video.cues.filter((cue) => shown.has(cue.productId) && cue.at > 0 && cue.at < this.duration).map((cue) => cue.at)
+    return Array.from(new Set(marks))
+  }
+
   /** The products of a video that have a card: all of them while the catalogue answers, then the ones it knows (a product that did not load has nothing to show or to open). */
   private cardsOf(video: ExperienceVideo): ExperienceProduct[] {
     return this.productsReady ? video.products.filter((ref) => this.products.has(ref.productId)) : video.products
@@ -2415,19 +2810,37 @@ export class VioReel extends LitElement {
 
   private renderCarousel(video: ExperienceVideo, cards: ExperienceProduct[], on = true) {
     const count = cards.length
+    const heading = this.labelOf('products')
     return html`
       <div class="carousel" data-no-swipe>
-        <div class="carousel-head">
-          <span class="label">${this.productsLabel}</span>
-          ${count > 1
-            ? html`<div class="arrows">
-                <span class="how-many">${count} produkter</span>
-                <button class="arrow" type="button" aria-label="Forrige produkt" @click=${(ev: Event) => this.scrollCards(ev, -1)}>${ICON.left}</button>
-                <button class="arrow" type="button" aria-label="Neste produkt" @click=${(ev: Event) => this.scrollCards(ev, 1)}>${ICON.right}</button>
-              </div>`
-            : nothing}
+        ${heading || count > 1
+          ? html`<div class="carousel-head">
+              <span class="label">${heading}</span>
+              ${count > 1
+                ? html`<div class="arrows">
+                    <span class="how-many">${count} produkter</span>
+                    <button class="arrow" type="button" data-vio-cta="reel_products_prev" aria-label="Forrige produkt" @click=${(ev: Event) => this.scrollCards(ev, -1)}>
+                      ${ICON.left}
+                    </button>
+                    <button class="arrow" type="button" data-vio-cta="reel_products_next" aria-label="Neste produkt" @click=${(ev: Event) => this.scrollCards(ev, 1)}>
+                      ${ICON.right}
+                    </button>
+                  </div>`
+                : nothing}
+            </div>`
+          : nothing}
+        <div
+          class="rail"
+          role="group"
+          aria-label="Produkter i videoen"
+          @scroll=${this.onRailScroll}
+          @touchstart=${this.onRailTouch}
+          @touchend=${this.onRailRelease}
+          @touchcancel=${this.onRailRelease}
+          @wheel=${this.onRailWheel}
+        >
+          ${cards.map((ref) => this.renderCard(video, ref, on))}
         </div>
-        <div class="rail" role="group" aria-label="Produkter i videoen">${cards.map((ref) => this.renderCard(video, ref, on))}</div>
       </div>
     `
   }
@@ -2438,18 +2851,25 @@ export class VioReel extends LitElement {
     const img = this.imageOf(ref, p)
     const current = on && this.cueProductId === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
-    const brand = p?.brand?.trim() || (p ? (resolveSponsorIdentity(this.doc?.sponsorId)?.name ?? '') : '')
-    // The price before, when the catalogue has one above today's.
+    const doc = this.doc
+    const brand = p?.brand?.trim() || (p && doc ? (this.brandOf(doc, video).name ?? '') : '')
+    // The brand's promotion in Vio, live now: its title is the tag and its price the price.
+    const promo = doc ? this.promotionOf(doc, ref.productId, p) : null
+    // Else the price before, when the catalogue has one above today's.
     const amount = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
     const before = Number(p?.price?.compare_at_incl_taxes ?? p?.price?.compare_at)
-    const reduced = !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
-    const label = this.freeShippingLabel.trim()
+    const reduced = !promo && !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
+    const sale = reduced ? saleTagText(this.labelOf('sale'), amount, before) : ''
+    const label = this.labelOf('freeShipping')
     const free = !!p && !!label && this.shipsFree.has(ref.productId)
+    const cue = this.labelOf('cue')
     return html`
       <button
         class="card ${current ? 'current' : ''} ${!p && !this.productsReady ? 'loading' : ''}"
         type="button"
         data-product=${ref.productId}
+        data-vio-cta="reel_product"
+        data-vio-cta-label=""
         aria-current=${ifDefined(current ? 'true' : undefined)}
         aria-label=${p ? `${brand} ${p.title ?? ''}`.trim() : `Produkt ${ref.productId}`}
         @pointerenter=${() => this.readyProductPage(ref)}
@@ -2460,19 +2880,30 @@ export class VioReel extends LitElement {
         <span class="txt">
           ${brand ? html`<span class="b">${brand}</span>` : nothing}
           <span class="n">${p?.title ?? ''}</span>
-          ${p
-            ? html`<span class="prices">
-                <span class="p ${reduced ? 'reduced' : ''}">${displayPrice(p)}</span>
-                ${reduced ? html`<span class="was">${formatPrice(before, p.price.currency_code)}</span>` : nothing}
-              </span>`
-            : nothing}
-          ${reduced || free
+          ${!p
+            ? nothing
+            : promo
+              ? html`<span class="prices">
+                  <span class="p reduced"><span class="promo-vh">${DISCOUNT_TEXT.promotionPrice} </span>${formatPrice(promo.price, p.price.currency_code)}</span>
+                  <span class="was"><span class="promo-vh">${DISCOUNT_TEXT.listPrice} </span>${formatPrice(promo.before, p.price.currency_code)}</span>
+                </span>`
+              : html`<span class="prices">
+                  <span class="p ${reduced ? 'reduced' : ''}">${displayPrice(p)}</span>
+                  ${reduced ? html`<span class="was">${formatPrice(before, p.price.currency_code)}</span>` : nothing}
+                </span>`}
+          ${promo || sale || free
             ? html`<span class="tags">
-                ${reduced ? html`<span class="sale">Salg</span>` : nothing}
+                ${promo
+                  ? html`<span class="sale promo" data-promotion=${promo.promotion.id ?? ''} style=${badgeStyle(promo.promotion.badge)}
+                      ><span class="promo-vh">${DISCOUNT_TEXT.promotionBadge} </span>${promo.promotion.title}</span
+                    >`
+                  : sale
+                    ? html`<span class="sale">${sale}</span>`
+                    : nothing}
                 ${free ? html`<span class="free">${label}</span>` : nothing}
               </span>`
             : nothing}
-          ${current ? html`<span class="now"><i aria-hidden="true"></i>${this.cueLabel}</span>` : nothing}
+          ${current && cue ? html`<span class="now"><i aria-hidden="true"></i>${cue}</span>` : nothing}
         </span>
       </button>
     `

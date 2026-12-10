@@ -30,10 +30,36 @@ export interface StudioCue {
   at: number
 }
 
+/**
+ * Whose reel it is, over the video: a name and an avatar. What is not said
+ * (null) is the brand's own in Vio (its profile) — nothing to keep in step.
+ * Said for the reel, or for one video when that one is of another brand.
+ */
+export interface StudioBrand {
+  name: string | null
+  /** The avatar's image (https). */
+  logoUrl: string | null
+}
+
+/**
+ * The reel's texts. null = the player's own (Norwegian); '' = not shown.
+ * `sale` may carry `{percent}`, which readers see as the discount.
+ */
+export interface StudioLabels {
+  products: string | null
+  cue: string | null
+  sale: string | null
+  freeShipping: string | null
+}
+
+export type StudioLabelKey = keyof StudioLabels
+
 export interface StudioVideo {
   /** Stable id (`video_id` in analytics): lowercase letters, digits, `-`, `_`. */
   id: string
   title: string
+  /** This video's brand, when it is not the reel's; null (or absent) = the reel's. */
+  brand?: StudioBrand | null
   /** The video file of this entry (a `StudioMedia.id`); null = none yet. */
   mediaId: number | null
   products: StudioProductRef[]
@@ -61,11 +87,21 @@ export interface StudioDraft {
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
   player: StudioPlayer
+  brand: StudioBrand
+  labels: StudioLabels
   videos: StudioVideo[]
 }
 
-/** A draft as a host hands it to a save or a create: without `player` (or without `opens`), the default — full screen, opened when the page loads. */
-export type StudioDraftInput = Omit<StudioDraft, 'player'> & { player?: Partial<StudioPlayer> }
+/**
+ * A draft as a host hands it to a save or a create: without `player` (or
+ * without `opens`), the default — full screen, opened when the page loads;
+ * without `brand` or `labels`, the brand's own and the player's texts.
+ */
+export type StudioDraftInput = Omit<StudioDraft, 'player' | 'brand' | 'labels'> & {
+  player?: Partial<StudioPlayer>
+  brand?: Partial<StudioBrand> | null
+  labels?: Partial<StudioLabels> | null
+}
 
 export type StudioMediaStatus = 'pending' | 'ready' | 'error'
 

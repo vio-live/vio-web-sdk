@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  LABEL_KEYS,
+  PLAYER_TEXTS,
   STUDIO_LIMITS,
   THEME_TOKENS,
   activeCueProductId,
@@ -17,7 +19,9 @@ import {
   isThemeValue,
   localErrorPath,
   mediaUsedElsewhere,
+  fromBrand,
   fromDraft,
+  fromLabels,
   fromPlayer,
   playerMode,
   fromRevision,
@@ -114,10 +118,14 @@ describe('fromExperience', () => {
         theme: { '--vio-color-accent': '#f0f' },
         // This answer has no `player`: the default — full screen, opened when the page loads.
         player: { fullscreen: true, opens: 'load' },
+        // Nor `brand` or `labels`: nothing takes the place of the brand's own or of the player's texts.
+        brand: { name: null, logoUrl: null },
+        labels: { products: null, cue: null, sale: null, freeShipping: null },
         videos: [
           {
             id: 'influencer',
             title: 'Look 1',
+            brand: null,
             mediaId: 1,
             products: [{ productId: 416052, imageOverrideUrl: null, focal: null }],
             cues: [{ productId: 416052, at: 4.5 }],
@@ -162,9 +170,9 @@ describe('fromExperience', () => {
       videoCount: 0,
       mediaCount: 0,
       etag: null,
-      draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] },
+      draft: { schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, brand: { name: null, logoUrl: null }, labels: { products: null, cue: null, sale: null, freeShipping: null }, videos: [] },
     })
-    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] })
+    expect(fromExperience({ id: 3 })!.draft).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, brand: { name: null, logoUrl: null }, labels: { products: null, cue: null, sale: null, freeShipping: null }, videos: [] })
     expect(fromExperience(null)).toBeNull()
     expect(fromExperience('nope')).toBeNull()
   })
@@ -176,6 +184,7 @@ describe('fromExperience', () => {
     expect(fromExperience({ id: 1, draft: { videos: [{ id: 'a', title: null, mediaId: null }] } })!.draft.videos[0]).toEqual({
       id: 'a',
       title: '',
+      brand: null,
       mediaId: null,
       products: [],
       cues: [],
@@ -184,7 +193,7 @@ describe('fromExperience', () => {
 
   it('a video without products or cues gets empty lists, and a focal point that is not two numbers is dropped', () => {
     const exp = fromExperience({ id: 1, draft: { videos: [{ id: 'a', products: [{ productId: 1, focal: { x: 'no' } }] }] } })!
-    expect(exp.draft.videos[0]).toEqual({ id: 'a', title: '', mediaId: null, products: [{ productId: 1, imageOverrideUrl: null, focal: null }], cues: [] })
+    expect(exp.draft.videos[0]).toEqual({ id: 'a', title: '', brand: null, mediaId: null, products: [{ productId: 1, imageOverrideUrl: null, focal: null }], cues: [] })
   })
 
   it('a stable order: newest first, the same date by id', () => {
@@ -279,10 +288,13 @@ describe('the draft: normalise and check', () => {
       schemaVersion: 1,
       theme: { '--vio-color-accent': '#f0f' },
       player: { fullscreen: true, opens: 'load' },
+      brand: { name: null, logoUrl: null },
+      labels: { products: null, cue: null, sale: null, freeShipping: null },
       videos: [
         {
           id: 'look-1',
           title: 'Look 1',
+          brand: null,
           mediaId: 3,
           products: [
             { productId: 416052, imageOverrideUrl: null, focal: { x: 1, y: 0 } },
@@ -297,7 +309,7 @@ describe('the draft: normalise and check', () => {
       ],
     })
     expect(normalizeDraft({ videos: [video({ mediaId: '' as unknown as number })] }).videos[0]!.mediaId).toBeNull()
-    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, videos: [] })
+    expect(normalizeDraft(null)).toEqual({ schemaVersion: 1, theme: {}, player: { fullscreen: true, opens: 'load' }, brand: { name: null, logoUrl: null }, labels: { products: null, cue: null, sale: null, freeShipping: null }, videos: [] })
   })
 
   it('player: full screen is on unless it is turned off, in what is read and in what is saved; a revision says the one it had (ADR-0054)', () => {
@@ -488,5 +500,59 @@ describe('helpers of the view', () => {
     ]
     expect([...revisionMediaIds(revisions)].sort()).toEqual([1, 2])
     expect(revisionMediaIds(null).size).toBe(0)
+  })
+})
+
+describe('the brand and the texts of a reel (Angelo, 2026-12-10)', () => {
+  const none = { products: null, cue: null, sale: null, freeShipping: null }
+  const video = (over: Partial<StudioVideo> = {}): StudioVideo => ({ id: 'a', title: 'A', mediaId: 1, products: [], cues: [], ...over })
+
+  it('fromDraft: what the service does not say is null; an empty text stays empty («not shown»); a video names a brand only when it has one', () => {
+    const draft = fromDraft({
+      brand: { name: 'Vendela Kirsebom', logoUrl: null, colour: 'red' },
+      labels: { sale: '', cue: 'Vises nå', other: 'x' },
+      videos: [{ id: 'a', brand: { name: 'NUDE Beauty' } }, { id: 'b', brand: { name: null, logoUrl: null } }, { id: 'c' }],
+    })
+    expect(draft.brand).toEqual({ name: 'Vendela Kirsebom', logoUrl: null })
+    expect(draft.labels).toEqual({ ...none, sale: '', cue: 'Vises nå' })
+    expect(draft.videos.map((v) => v.brand)).toEqual([{ name: 'NUDE Beauty', logoUrl: null }, null, null])
+    expect(fromBrand('x')).toEqual({ name: null, logoUrl: null })
+    expect(fromLabels(null)).toEqual(none)
+  })
+
+  it('normalizeDraft: names and images trimmed, empty ones null; a text trimmed to one line, an empty one kept', () => {
+    const out = normalizeDraft({
+      theme: {},
+      brand: { name: '  Vendela Kirsebom ', logoUrl: '  ' },
+      labels: { products: '  Shop   the look ', sale: '', cue: undefined as unknown as null, freeShipping: null },
+      videos: [
+        video({ brand: { name: ' ', logoUrl: ' https://x/a.png ' } }),
+        video({ id: 'b', brand: { name: '', logoUrl: null } }),
+      ],
+    })
+    expect(out.brand).toEqual({ name: 'Vendela Kirsebom', logoUrl: null })
+    expect(out.labels).toEqual({ products: 'Shop the look', cue: null, sale: '', freeShipping: null })
+    expect(out.videos.map((v) => v.brand)).toEqual([{ name: null, logoUrl: 'https://x/a.png' }, null])
+  })
+
+  it('draftErrors: a name or a text too long, an avatar that is not https — for the reel and for a video', () => {
+    const errors = draftErrors({
+      theme: {},
+      brand: { name: 'x'.repeat(STUDIO_LIMITS.brandName + 1), logoUrl: 'http://x/a.png' },
+      labels: { ...none, sale: 'x'.repeat(STUDIO_LIMITS.label + 1), cue: 'x'.repeat(STUDIO_LIMITS.label) },
+      videos: [video({ brand: { name: 'NUDE Beauty', logoUrl: 'javascript:alert(1)' } })],
+    })
+    expect(errors.map((e) => [e.path, e.code])).toEqual([
+      ['brand.name', 'brand_name_long'],
+      ['brand.logoUrl', 'image_https'],
+      ['labels.sale', 'label_long'],
+      ['videos[0].brand.logoUrl', 'image_https'],
+    ])
+    expect(draftErrors({ theme: {}, brand: { name: 'Vendela Kirsebom', logoUrl: 'https://x/a.png' }, labels: { ...none, sale: '' }, videos: [] })).toEqual([])
+  })
+
+  it('the texts, in the order the editor lists them', () => {
+    expect(LABEL_KEYS).toEqual(['products', 'cue', 'sale', 'freeShipping'])
+    expect(Object.keys(PLAYER_TEXTS)).toEqual([...LABEL_KEYS])
   })
 })

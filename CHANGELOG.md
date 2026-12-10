@@ -51,6 +51,25 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
+- **Whose reel it is, what its texts say and what its tags show are decided in Vio.** Over the video the reel
+  shows the brand's own avatar and name from its Vio profile (the avatar fills the round mark; a brand with only
+  a logo gets it shown whole; one with neither, its initials — of its first two words now, «Vendela Kirsebom» → «VK», where it was the first two letters). The editor has two new sections: «Brand» — a
+  name and an avatar image for this reel, and for one video when it is of another brand (a shop that sells
+  several) — and «Texts» — the heading over the cards, the text on the product of the moment, the sale tag
+  (`{percent}` in it becomes the discount) and the free delivery tag, each with «Hide». What is left empty is the
+  brand's own, or the page's attribute, else the Norwegian default; the new `sale-label` attribute is the page's
+  text for the sale tag, which was fixed to «Salg». They are part of the draft (`draft.brand`, `draft.labels`,
+  `draft.videos[].brand`), saved, previewed and published like the rest. Needs a campaigns service that knows
+  them (an older one drops the fields).
+- **A product in one of the brand's promotions says so on its reel card**: the promotion's title as the tag, in
+  the brand's badge colours, the promotion's price and the list price struck out — live by the reader's clock, so
+  it appears and goes away by itself on a page left open. It takes the place of the sale tag. As everywhere, only
+  shown: the cart applies the promotion.
+- **Every tap in a reel is reported** (`cta_click`, `cta_location: reel`): play and pause, sound, full screen and
+  close, next and previous (buttons, keys, a swipe), the bar let go (with the second), a product card, the row of
+  cards moved to another product, its arrows, the cart, retry — each with the reel, the revision and the video
+  (`experience_id`, `experience_revision`, `video_id`, `video_index`, which `Vio.trackCta()` and `vio:cta-click`
+  now take too). README «Button tracking» lists the ids. A preview reports none.
 - **How a reel uses the screen is chosen in Vio, per reel — one of three.** The editor's «Player» section has:
   «Opens when the page loads» (the default: the reel covers the screen as soon as the page has it, the article
   under it), «Opens when the reader reaches it» (it plays in the article and covers the screen once the reader
@@ -64,9 +83,22 @@ and *when*, and links there.
   revision went out with what, and the reel's impression carries `fullscreen` (and `fullscreen_opens`) in its
   `props` next to the revision. Needs a campaigns service that knows `player` (an older one drops the field: the
   choice then goes back to the default after a save).
-- **In full screen the videos of a reel play as one**: a video that ends hands over to the next one by itself, the
-  last to the first. While the reader has a product, the cart or the checkout open it plays again instead. In the
-  article a video repeats, as before.
+- **In full screen the videos of a reel play as one**: a video that ends hands over to the next one by itself.
+  While the reader has a product, the cart or the checkout open it plays again instead. In the article a video
+  repeats, as before.
+- **The videos of a reel are a ring.** After the last one comes the first, and before the first the last: the
+  finger keeps going in the feed, the up/down arrows are never disabled, the arrow keys go round, and the video
+  after the last one slides in like any other. With two videos the other one is both the next and the previous.
+- **The reel's bar is marked where a product comes up**, at the seconds of the video's cues (a product without a
+  card has no mark, nor a cue at the very start). The bar is now drawn by the reel — a thin line, white up to the
+  second playing, the marks in the reel's accent colour, a round knob — so it looks the same in every browser; it
+  is still one native range control, with the same label and keys.
+- **Going to another card takes the video to that product.** The row of cards followed the video; now the video
+  follows the row too. When the reader moves the row — a finger, the wheel, the arrows over the cards — and it
+  comes to rest on another card, the video goes to the second that product first comes up and plays on from
+  there. A product no cue names moves nothing (the video's first product is the start). While a finger is on the
+  row the video does not pull the row from under it. One below the other, only the video that is playing answers
+  to its row.
 - **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
   in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
   cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does

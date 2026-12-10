@@ -14,11 +14,14 @@
  */
 
 import type {
+  StudioBrand,
   StudioCatalogProduct,
   StudioCue,
   StudioDraft,
   StudioDraftInput,
   StudioExperience,
+  StudioLabelKey,
+  StudioLabels,
   StudioMedia,
   StudioMediaStatus,
   StudioPlayer,
@@ -38,6 +41,10 @@ export const STUDIO_LIMITS = {
   cues: 60,
   /** Characters of the experience title and of a video title. */
   title: 120,
+  /** Characters of a brand's name over the video. */
+  brandName: 80,
+  /** Characters of one of the reel's texts. */
+  label: 40,
   themeTokens: 40,
   themeValue: 64,
   url: 2048,
@@ -110,11 +117,42 @@ export function fromMedia(raw: unknown): StudioMedia | null {
   }
 }
 
+/** The reel's texts, in the order the editor lists them. */
+export const LABEL_KEYS: readonly StudioLabelKey[] = ['products', 'cue', 'sale', 'freeShipping']
+
+/** What the player says when the reel says nothing (`<vio-reel>`'s own, Norwegian): the editor shows them as what an empty field means. */
+export const PLAYER_TEXTS: Readonly<Record<StudioLabelKey, string>> = {
+  products: 'Direkte kjøp',
+  cue: 'I videoen nå',
+  sale: 'Salg',
+  freeShipping: 'Fri frakt',
+}
+
+/** A brand as the service sends it: what it does not say is null. */
+export function fromBrand(raw: unknown): StudioBrand {
+  const b = isRecord(raw) ? raw : {}
+  return { name: textOrNull(b.name), logoUrl: textOrNull(b.logoUrl) }
+}
+
+/** The brand of a video: null when it says neither a name nor an avatar. */
+const fromVideoBrand = (raw: unknown): StudioBrand | null => {
+  const brand = fromBrand(raw)
+  return brand.name === null && brand.logoUrl === null ? null : brand
+}
+
+/** The texts as the service sends them: null = the player's own, '' = not shown. */
+export function fromLabels(raw: unknown): StudioLabels {
+  const l = isRecord(raw) ? raw : {}
+  const one = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+  return { products: one(l.products), cue: one(l.cue), sale: one(l.sale), freeShipping: one(l.freeShipping) }
+}
+
 function fromVideo(raw: unknown): StudioVideo {
   const v = isRecord(raw) ? raw : {}
   return {
     id: v.id == null ? '' : String(v.id),
     title: typeof v.title === 'string' ? v.title : '',
+    brand: fromVideoBrand(v.brand),
     mediaId: numOrNull(v.mediaId),
     products: list(v.products)
       .filter(isRecord)
@@ -143,6 +181,8 @@ export function fromDraft(raw: unknown): StudioDraft {
     schemaVersion: typeof d.schemaVersion === 'number' ? d.schemaVersion : 1,
     theme,
     player: fromPlayer(d.player),
+    brand: fromBrand(d.brand),
+    labels: fromLabels(d.labels),
     videos: list(d.videos).map(fromVideo),
   }
 }
@@ -285,13 +325,26 @@ export function normalizeDraft(draft: Partial<StudioDraftInput> | null | undefin
     const v = String(value ?? '').trim()
     if (v) theme[String(name).trim()] = v
   }
+  const brandOf = (raw: Partial<StudioBrand> | null | undefined): StudioBrand => ({
+    name: String(raw?.name ?? '').trim() || null,
+    logoUrl: String(raw?.logoUrl ?? '').trim() || null,
+  })
+  const labels = { products: null, cue: null, sale: null, freeShipping: null } as StudioLabels
+  // An empty text is kept: it is «do not show it», not «the player's own».
+  for (const key of LABEL_KEYS) {
+    const value = draft?.labels?.[key]
+    labels[key] = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : null
+  }
   return {
     schemaVersion: 1,
     theme,
     player: fromPlayer(draft?.player),
+    brand: brandOf(draft?.brand),
+    labels,
     videos: (draft?.videos ?? []).map((v) => ({
       id: String(v.id ?? '').trim(),
       title: String(v.title ?? '').trim(),
+      brand: ((brand) => (brand.name === null && brand.logoUrl === null ? null : brand))(brandOf(v.brand)),
       mediaId: v.mediaId == null || (v.mediaId as unknown) === '' ? null : Number(v.mediaId),
       products: (v.products ?? []).map((p) => ({
         productId: Number(p.productId),
@@ -310,6 +363,8 @@ export type DraftErrorCode =
   | 'video_id'
   | 'video_id_duplicate'
   | 'title_long'
+  | 'brand_name_long'
+  | 'label_long'
   | 'products_max'
   | 'product_invalid'
   | 'product_duplicate'
@@ -342,6 +397,19 @@ export function draftErrors(draft: Partial<StudioDraft> | null | undefined): Dra
   const errors: DraftError[] = []
   const push = (path: string, code: DraftErrorCode, message: string, extra: Partial<DraftError> = {}) =>
     errors.push({ path, code, message, ...extra })
+  const brandErrors = (brand: Partial<StudioBrand> | null | undefined, at: string): void => {
+    if (String(brand?.name ?? '').trim().length > STUDIO_LIMITS.brandName) {
+      push(`${at}.name`, 'brand_name_long', `Keep the name under ${STUDIO_LIMITS.brandName} characters.`)
+    }
+    const logo = String(brand?.logoUrl ?? '').trim()
+    if (logo && !isHttpsUrl(logo)) push(`${at}.logoUrl`, 'image_https', 'The image must be an https URL.')
+  }
+  brandErrors(draft?.brand, 'brand')
+  for (const key of LABEL_KEYS) {
+    if (String(draft?.labels?.[key] ?? '').trim().length > STUDIO_LIMITS.label) {
+      push(`labels.${key}`, 'label_long', `Keep the text under ${STUDIO_LIMITS.label} characters.`)
+    }
+  }
   const videos = draft?.videos ?? []
   if (videos.length > STUDIO_LIMITS.videos) push('videos', 'videos_max', `At most ${STUDIO_LIMITS.videos} videos.`)
   const ids = new Set<string>()
@@ -357,6 +425,7 @@ export function draftErrors(draft: Partial<StudioDraft> | null | undefined): Dra
     if (String(v.title ?? '').trim().length > STUDIO_LIMITS.title) {
       push(`${at}.title`, 'title_long', `Keep the title under ${STUDIO_LIMITS.title} characters.`)
     }
+    brandErrors(v.brand, `${at}.brand`)
     const products = v.products ?? []
     if (products.length > STUDIO_LIMITS.products) push(`${at}.products`, 'products_max', `At most ${STUDIO_LIMITS.products} products per video.`)
     const seen = new Set<number>()

@@ -19,7 +19,11 @@ export const REEL_FLICK_MIN_PX = 24
 /** How long the video takes to settle after the release. */
 export const REEL_SETTLE_MS = 300
 
-/** Where the video is drawn for a finger `dy` away from where it started; past the first or the last video it resists and stops. */
+/**
+ * Where the video is drawn for a finger `dy` away from where it started. With
+ * no video on that side it resists and stops — a reel's videos are a ring,
+ * so the element always has one on each side when there are several.
+ */
 export function reelDragOffset(dy: number, height: number, canPrev: boolean, canNext: boolean): number {
   if (!Number.isFinite(dy) || !(height > 0)) return 0
   const blocked = (dy > 0 && !canPrev) || (dy < 0 && !canNext)

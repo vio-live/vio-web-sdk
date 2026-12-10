@@ -168,7 +168,7 @@ describe('validation', () => {
   it('an unknown location is sent as host, with a warning', () => {
     expect(ctaContextOf({ cta: 'buy', location: 'sidebar' })?.ctaLocation).toBe('host')
     expect(warn).toHaveBeenCalledTimes(1)
-    for (const location of ['detail', 'cart', 'card', 'checkout', 'host', 'block']) {
+    for (const location of ['detail', 'cart', 'card', 'checkout', 'host', 'block', 'reel']) {
       expect(ctaContextOf({ cta: 'buy', location })?.ctaLocation).toBe(location)
     }
   })
@@ -249,6 +249,29 @@ describe('the pipeline rules of every event', () => {
     m.trackCta({ cta: 'open', location: 'card' })
     const [ev] = await ctaEvents(m)
     expect(ev!.client?.internal).toBe(true)
+  })
+
+  it('a tap in a reel says which reel, which revision and which video — each only as the collector takes it', async () => {
+    const m = new AnalyticsManager()
+    m.start()
+    m.trackCta({ cta: 'reel_sound_on', location: 'reel', experienceId: 7, experienceRevision: 3, videoId: 'look-1', videoIndex: 2, productId: 416052 })
+    // A preview has no revision; a video id or a place that is not one is left out, the tap still counts.
+    m.trackCta({ cta: 'reel_next', location: 'reel', experienceId: 7, experienceRevision: null, videoId: 'Look 1!', videoIndex: 300 })
+    // Without the reel itself, its video says nothing.
+    m.trackCta({ cta: 'reel_next', location: 'reel', videoId: 'look-1', videoIndex: 0 })
+    const evs = await ctaEvents(m)
+    expect(evs[0]!.context).toMatchObject({
+      cta: 'reel_sound_on',
+      cta_location: 'reel',
+      experience_id: 7,
+      experience_revision: 3,
+      video_id: 'look-1',
+      video_index: 2,
+      product_id: '416052',
+    })
+    expect(evs[1]!.context).toMatchObject({ cta: 'reel_next', cta_location: 'reel', experience_id: 7 })
+    for (const key of ['experience_revision', 'video_id', 'video_index']) expect(evs[1]!.context).not.toHaveProperty(key)
+    for (const key of ['experience_id', 'experience_revision', 'video_id', 'video_index']) expect(evs[2]!.context).not.toHaveProperty(key)
   })
 
   it('the contract caps: every cta field within 64', async () => {

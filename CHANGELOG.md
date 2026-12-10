@@ -28,6 +28,8 @@ and *when*, and links there.
 - **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
   deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
   network still shows the stored one.
+- An editor's text in `descriptions` made only of invisible characters (`\u200B`) draws no description line; it
+  drew an empty one before (it still hides the catalogue's text).
 - The product page no longer draws a picker for an option with a single value that is not a colour or a size (a
   «Season» that only says «26-4»). It is still chosen, so the variant added is the same. «Storlek» counts as a
   size (the size guide link and «Velg størrelse»).
@@ -56,6 +58,11 @@ and *when*, and links there.
   «Materiale» before «Beskrivelse» — in the page's language (nb, en, sv, da). Read from `review_rating`,
   `review_count` and `specs` on the product, asked with the products. A product without them looks as before.
   See [Reviews, fit and material](README.md#reviews-fit-and-material--what-the-shop-says-of-the-product).
+- **The editor's label on a card's image.** An editor's text in `descriptions` that starts with `[Bestseller]`
+  puts «Bestseller» on the card's image, where the promotion badge goes (under it when both), and the rest under
+  the name. 1–24 characters, otherwise the text shows as it is; the catalogue's description is never read this
+  way. `badge` on `<vio-product>` sets it directly; `--vio-card-label-{bg,color,radius}` style it. See
+  [Options of the detail and the product cards](README.md#options-of-the-detail-and-the-product-cards-032).
 
 ### ⚠️ Upgrade notes
 - **Reviews and specs need the gateway that has them** (`Product.review_rating`, `review_count`, `specs`). An

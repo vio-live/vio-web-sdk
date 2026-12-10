@@ -19,6 +19,7 @@
 
 import { imageSources, primaryImage } from '../../core/images.js'
 import { productReviewsOf } from '../../core/product-facts.js'
+import { editorLabelOf, visibleText } from '../editor-label.js'
 import { LitElement, css, html } from 'lit'
 import { property, query, state } from 'lit/decorators.js'
 import { Vio } from '../../core/client.js'
@@ -73,7 +74,10 @@ export class VioProductCarousel extends LitElement {
   /**
    * The editor's own text per product, over the catalogue's: `{ "<productId>": "text" }`
    * (attribute: the same as JSON). Shown even without `show-description`; `""`
-   * hides that product's description.
+   * (or only invisible characters, `\u200B`) hides that product's description.
+   * A text that starts with a label in brackets — `"[Bestseller] Myk ull"` —
+   * puts «Bestseller» on the card's image (`<vio-product badge>`, up to 24
+   * characters; an empty or longer one is no label) and the rest under the name.
    */
   @property({ type: Object }) descriptions: Record<string, string> = {}
   /** The cards' buy button: `icon` (default), `bar` or `hidden` — see `<vio-product>`. */
@@ -325,14 +329,25 @@ export class VioProductCarousel extends LitElement {
     return typeof own === 'string' ? own : undefined
   }
 
-  private descriptionFor(p: Product): string {
-    return this.overrideFor(p) ?? cardDescription(p.description)
+  /** The editor's text, split into its label (for the image) and its description; undefined without one. */
+  private editorTextFor(p: Product): { badge: string; description: string } | undefined {
+    const own = this.overrideFor(p)
+    return own !== undefined ? editorLabelOf(own) : undefined
   }
 
-  /** The editor's text always shows (unless empty); the catalogue's only with show-description. */
+  private descriptionFor(p: Product): string {
+    return this.editorTextFor(p)?.description ?? cardDescription(p.description)
+  }
+
+  /** The editor's text always shows (unless nothing of it would); the catalogue's only with show-description. */
   private showsDescription(p: Product): boolean {
-    const own = this.overrideFor(p)
-    return own !== undefined ? own.trim() !== '' : this.showDescription
+    const own = this.editorTextFor(p)
+    return own !== undefined ? visibleText(own.description) !== '' : this.showDescription
+  }
+
+  /** The label the editor's text puts on the card's image ('' without one). Never from the catalogue's. */
+  private badgeFor(p: Product): string {
+    return this.editorTextFor(p)?.badge ?? ''
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
@@ -648,6 +663,7 @@ export class VioProductCarousel extends LitElement {
             retailer=${retailer}
             description=${this.descriptionFor(p)}
             ?show-description=${this.showsDescription(p)}
+            badge=${this.badgeFor(p)}
             button-style=${this.buttonStyle}
             button-label=${this.buttonLabel}
             image-url=${img}

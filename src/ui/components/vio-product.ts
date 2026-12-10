@@ -17,6 +17,7 @@ import { PromotionTimer, productPromotionView, promotionPriceStyles, renderPromo
 import { priceDisplayView } from '../../core/price-display.js'
 import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
 import { cardReviewsView, ratingStyles, renderCardRating } from '../product-facts.js'
+import { visibleText } from '../editor-label.js'
 
 export class VioProduct extends LitElement {
   /** Brand label shown at the top (uppercase, gray, small). */
@@ -57,6 +58,13 @@ export class VioProduct extends LitElement {
   @property({ type: String }) description = ''
   /** Show `description` under the name. Off by default. */
   @property({ type: Boolean, attribute: 'show-description' }) showDescription = false
+  /**
+   * A label on the image, top left — «Bestseller», «Nyhet» — in the look of
+   * the promotion badge (`--vio-card-label-{bg,color,radius}`), under it when
+   * the product has one. The carousel sets it from the editor's `[Label]`
+   * (`descriptions`). Empty: none.
+   */
+  @property({ type: String }) badge = ''
   /**
    * The buy button, as in the Vev card: `icon` (the round bag on the image —
    * default), `bar` (a full-width button under the price) or `hidden`. Both
@@ -363,12 +371,37 @@ export class VioProduct extends LitElement {
     }
     .bar-btn:hover { opacity: 0.88; }
     .bar-btn.pop { animation: vio-add-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1); }
-    /* The brand's promotion: its badge over the image, top left. */
-    .image .promo-badge {
+    /* Over the image, top left: the brand's promotion badge, then the
+       editor's label under it — never over each other, never taller cards. */
+    .image .badges {
       position: absolute;
       top: var(--vio-card-badge-offset, 10px);
       left: var(--vio-card-badge-offset, 10px);
+      right: var(--vio-card-badge-offset, 10px);
       z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--vio-card-badge-gap, 4px);
+    }
+    /* The editor's label: the promotion badge's look by default. */
+    .card-label {
+      display: inline-block;
+      box-sizing: border-box;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 3px 8px;
+      border-radius: var(--vio-card-label-radius, var(--vio-promo-badge-radius, 2px));
+      background: var(--vio-card-label-bg, var(--vio-promo-badge-bg, var(--vio-color-accent, #c14a3b)));
+      color: var(--vio-card-label-color, var(--vio-promo-badge-color, #fff));
+      font-family: var(--vio-font-sans, inherit);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1.2;
+      text-transform: uppercase;
+      white-space: nowrap;
     }
   `]
 
@@ -601,6 +634,7 @@ export class VioProduct extends LitElement {
       ? `${promo.promotion.title} ${formatPrice(promo.price, promo.currency)}`
       : this.price
     const reviews = this.hideMeta ? null : cardReviewsView(this.reviewRating, this.reviewCount)
+    const label = visibleText(this.badge)
     return html`
       <div
         class="card"
@@ -610,10 +644,15 @@ export class VioProduct extends LitElement {
         @keydown=${this.onKeydown}
         role="button"
         tabindex="0"
-        aria-label=${`${this.brand} ${this.name} ${shownPrice}${reviews ? `, ${reviews.label}` : ''}`}
+        aria-label=${`${this.brand} ${this.name} ${shownPrice}${reviews ? `, ${reviews.label}` : ''}${label ? `, ${label}` : ''}`}
       >
         <div class="image">
-          ${promo ? renderPromotionBadge(promo) : ''}
+          ${promo || label
+            ? html`<div class="badges">
+                ${promo ? renderPromotionBadge(promo) : ''}
+                ${label ? html`<span class="card-label" part="card-label">${label}</span>` : ''}
+              </div>`
+            : ''}
           ${this.imageUrl
             ? html`<img
                 loading="lazy"
@@ -653,7 +692,7 @@ export class VioProduct extends LitElement {
           ${this.brand ? html`<div class="brand">${this.brand}</div>` : ''}
           ${this.name ? html`<div class="name">${this.name}</div>` : ''}
           ${renderCardRating(reviews)}
-          ${this.showDescription && this.description ? html`<p class="description">${this.description}</p>` : ''}
+          ${this.showDescription && visibleText(this.description) ? html`<p class="description">${this.description}</p>` : ''}
           ${display
             ? html`<div class="price price-display" part="price">${renderPriceDisplay(display.view, display.config, {
                 currency: this.priceCurrency || undefined,

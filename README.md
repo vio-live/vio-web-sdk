@@ -1369,9 +1369,11 @@ The sheet closes with a pull down from its top bar, or from anywhere while its c
 |---|---|---|---|
 | `layout` | `carouselLayout` | `carousel` (default) · `list` | `list`: one card under the other, as wide as the column (`--vio-carousel-list-max-width`, `480px`) |
 | `show-description` | — | boolean | Each card shows its product's description (`cardDescriptionLines`, `4`) |
-| `descriptions` | — | `{ "<productId>": "text" }` (JSON) | The editor's own text for a product, over the catalogue's — shown even without `show-description`; `""` hides that one |
+| `descriptions` | — | `{ "<productId>": "text" }` (JSON) | The editor's own text for a product, over the catalogue's — shown even without `show-description`; `""` (or only an invisible character, `\u200B`) hides that one. A text that starts with a label in brackets, `"[Bestseller] Myk ull"`, puts «Bestseller» on the card's image — top left, under the brand's promotion badge when there is one — and the rest under the name; `"[Bestseller]"` alone is the label with no text. A label is 1–24 characters, otherwise the text shows as it is. Only the editor's text: the catalogue's is never read this way |
 | `button-style` | — | `icon` (default) · `bar` · `hidden` | The buy button: the round bag on the image, a full-width «Kjøp» bar under the price (as the Vev card), or none. Both add to the cart, or open the product when it has sizes |
 | `button-label` | — | text, default `Kjøp` | The bar's text («Kjøp · 2» once two are in the cart) |
+
+A host drawing its own `<vio-product>` sets the label with `badge="Bestseller"` (empty: none).
 
 Card look, by theme key (custom property): `cardFont`, `cardBorder`, `cardImageAspect`,
 `cardImageFit`, `cardImageBg`, `cardImagePadding`, `cardMetaPadding`, `cardPriceFont`,
@@ -1380,7 +1382,9 @@ line above the name). CSS only: `--vio-card-border-hover-color`, `--vio-card-add
 `--vio-card-add-icon-size`, `--vio-card-brand-{size,tracking,weight,color,gap}`,
 `--vio-card-name-{font,size,weight,gap}`, `--vio-card-price-{size,weight,gap}`,
 `--vio-card-retailer-{display,size,tracking,weight,color,margin}`,
-`--vio-card-description-{size,color,gap}`, `--vio-card-accent-text`.
+`--vio-card-description-{size,color,gap}`, `--vio-card-accent-text`, `--vio-card-label-{bg,color,radius}`
+(the editor's label; the promotion badge's look by default), `--vio-card-badge-{offset,gap}` (where the
+badges sit and the space between them).
 
 ### Reviews, fit and material — what the shop says of the product
 

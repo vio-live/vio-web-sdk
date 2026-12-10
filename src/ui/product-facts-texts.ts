@@ -30,6 +30,8 @@ export interface ProductFactsTexts {
   fit: string
   /** «Materiale: 100 % bomull». */
   material: string
+  /** Before how the size runs in the details, when the product has no size picker: «Størrelse: Stor i størrelsen». */
+  size: string
 }
 
 const nb: ProductFactsTexts = {
@@ -38,6 +40,7 @@ const nb: ProductFactsTexts = {
   sizeInsight: { small: 'Liten i størrelsen', true: 'Normal i størrelsen', large: 'Stor i størrelsen' },
   fit: 'Passform',
   material: 'Materiale',
+  size: 'Størrelse',
 }
 
 const en: ProductFactsTexts = {
@@ -46,6 +49,7 @@ const en: ProductFactsTexts = {
   sizeInsight: { small: 'Runs small', true: 'True to size', large: 'Runs large' },
   fit: 'Fit',
   material: 'Material',
+  size: 'Size',
 }
 
 const sv: ProductFactsTexts = {
@@ -54,6 +58,7 @@ const sv: ProductFactsTexts = {
   sizeInsight: { small: 'Liten i storleken', true: 'Normal i storleken', large: 'Stor i storleken' },
   fit: 'Passform',
   material: 'Material',
+  size: 'Storlek',
 }
 
 const da: ProductFactsTexts = {
@@ -62,6 +67,7 @@ const da: ProductFactsTexts = {
   sizeInsight: { small: 'Lille i størrelsen', true: 'Normal i størrelsen', large: 'Stor i størrelsen' },
   fit: 'Pasform',
   material: 'Materiale',
+  size: 'Størrelse',
 }
 
 const TEXTS: Readonly<Record<ShopperLang, ProductFactsTexts>> = { nb, en, sv, da }

@@ -12,7 +12,7 @@
 
 import { css, html, nothing } from 'lit'
 import { HIGHLIGHT_ICONS } from './highlights.js'
-import { productReviewsOf, type ProductReviews, type ProductSpecs, type SizeInsight } from '../core/product-facts.js'
+import { productReviewsOf, wasCut, type ProductReviews, type ProductSpecs, type SizeInsight } from '../core/product-facts.js'
 import { formatCount, formatRating, productFactsTexts } from './product-facts-texts.js'
 
 /**
@@ -68,14 +68,22 @@ export function renderSizeInsight(insight: SizeInsight | undefined) {
   return html`<p class="size-insight" part="size-insight">${productFactsTexts().sizeInsight[insight]}</p>`
 }
 
-/** In the product's details: «Passform: …», «Materiale: …» — the ones it says. */
-export function renderProductFacts(specs: ProductSpecs | null) {
-  if (!specs?.fit && !specs?.material) return nothing
+/**
+ * In the product's details: «Passform: …», «Materiale: …» — the ones it says
+ * — and, with `sizeInsight` (a product without a size picker to put it
+ * under), «Størrelse: Stor i størrelsen». A material Products cut on import
+ * ends in «…».
+ */
+export function renderProductFacts(specs: ProductSpecs | null, opts: { sizeInsight?: boolean } = {}) {
+  const insight = opts.sizeInsight ? specs?.sizeInsight : undefined
+  if (!specs?.fit && !specs?.material && !insight) return nothing
   const texts = productFactsTexts()
+  const material = specs?.material ? `${specs.material}${wasCut(specs.material) ? '…' : ''}` : ''
   return html`<div class="product-facts" part="product-facts">
-    ${specs.fit ? html`<p class="fact fact-fit"><span class="fact-label">${texts.fit}:</span> ${specs.fit}</p>` : nothing}
-    ${specs.material
-      ? html`<p class="fact fact-material"><span class="fact-label">${texts.material}:</span> ${specs.material}</p>`
+    ${specs?.fit ? html`<p class="fact fact-fit"><span class="fact-label">${texts.fit}:</span> ${specs.fit}</p>` : nothing}
+    ${material ? html`<p class="fact fact-material"><span class="fact-label">${texts.material}:</span> ${material}</p>` : nothing}
+    ${insight
+      ? html`<p class="fact fact-size"><span class="fact-label">${texts.size}:</span> ${texts.sizeInsight[insight]}</p>`
       : nothing}
   </div>`
 }

@@ -58,6 +58,6 @@ describe('formatRating / formatCount', () => {
   it('counts grouped as the locale groups them', () => {
     expect(formatCount(133, 'nb-NO')).toBe('133')
     expect(formatCount(1234, 'en-GB')).toBe('1,234')
-    expect(formatCount(1234, 'nb-NO').replace(/ /g, ' ')).toBe('1 234')
+    expect(formatCount(1234, 'nb-NO').replace(/\u00a0/g, ' ')).toBe('1 234')
   })
 })

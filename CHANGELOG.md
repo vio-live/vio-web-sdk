@@ -31,8 +31,9 @@ and *when*, and links there.
 - An editor's text in `descriptions` made only of invisible characters (`\u200B`) draws no description line; it
   drew an empty one before (it still hides the catalogue's text).
 - The product page no longer draws a picker for an option with a single value that is not a colour or a size (a
-  «Season» that only says «26-4»). It is still chosen, so the variant added is the same. «Storlek» counts as a
-  size (the size guide link and «Velg størrelse»).
+  «Season» that only says «26-4»). It is still chosen, so the variant added is the same. «Storlek», «Taille»,
+  «Größe» and a size name with more words («Størrelse EU», «Size (EU)») count as a size (the size guide link and
+  «Velg størrelse»).
 
 ### Fixed
 - **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
@@ -55,12 +56,14 @@ and *when*, and links there.
 - **The shop's reviews, fit and material.** A product card says «★ 4,4 (133)» under the name (from 5 reviews;
   `review-rating` / `review-count` on `<vio-product>`); the product page shows five stars and «4,4 · 133
   anmeldelser» under the title, how the size runs under the size pills («Stor i størrelsen»…) and «Passform» /
-  «Materiale» before «Beskrivelse» — in the page's language (nb, en, sv, da). Read from `review_rating`,
+  «Materiale» before «Beskrivelse» (with the size note there when the product has no size picker) — in the
+  page's language (nb, en, sv, da). Read from `review_rating`,
   `review_count` and `specs` on the product, asked with the products. A product without them looks as before.
   See [Reviews, fit and material](README.md#reviews-fit-and-material--what-the-shop-says-of-the-product).
 - **The editor's label on a card's image.** An editor's text in `descriptions` that starts with `[Bestseller]`
   puts «Bestseller» on the card's image, where the promotion badge goes (under it when both), and the rest under
-  the name. 1–24 characters, otherwise the text shows as it is; the catalogue's description is never read this
+  the name. 1–24 characters, otherwise the text shows as it is (brackets with only an invisible character are
+  dropped); the catalogue's description is never read this
   way. `badge` on `<vio-product>` sets it directly; `--vio-card-label-{bg,color,radius}` style it. See
   [Options of the detail and the product cards](README.md#options-of-the-detail-and-the-product-cards-032).
 

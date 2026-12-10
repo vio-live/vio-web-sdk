@@ -3603,8 +3603,9 @@ export class VioProductDetail extends LitElement {
       case 'highlights':
         return this.renderHighlights()
       case 'description':
-        // «Passform» and «Materiale» first, always in view; then the description's fold.
-        return html`${renderProductFacts(productSpecsOf(p))}${p.description ? this.renderDescription(this.stripHtml(p.description)) : ''}`
+        // «Passform» and «Materiale» first, always in view (and how the size runs, without a size
+        // picker to put it under); then the description's fold.
+        return html`${renderProductFacts(productSpecsOf(p), { sizeInsight: !this.pickerOptions().some(isSizeOption) })}${p.description ? this.renderDescription(this.stripHtml(p.description)) : ''}`
       case 'shippingReturns':
         return this.renderShippingReturns()
       default:
@@ -3872,9 +3873,12 @@ export class VioProductDetail extends LitElement {
   }
 }
 
-/** The size option, by its name: «Størrelse», «Str.», «Size», «Storlek». */
+/**
+ * The size option, by its name: «Størrelse», «Str.», «Size», «Storlek»,
+ * «Taille», «Größe» — alone or first («Størrelse EU», «Size (EU)», «Str. 36–44»).
+ */
 function isSizeOption(option: ProductOption): boolean {
-  return /^(st(ø|o)rrelse|str\.?|size|storlek)$/.test(String(option.name ?? '').trim().toLowerCase())
+  return /^(st(ø|o)rrelse|str\.?|size|storlek|taille|gr(ö|oe)(ß|ss)e)(?=$|[\s(:/,-])/.test(String(option.name ?? '').trim().toLowerCase())
 }
 
 /** The colour option, by its name: «Farge», «Color», «Colour», «Färg», «Farve». */

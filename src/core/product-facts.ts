@@ -13,9 +13,11 @@
  *   specs           ProductSpecs { fit, material, size_insight: "small" | "true" | "large" }
  *                                        also sizeInsight; a JSON string of it too
  *
- * The CDN snapshot hands the products as the products service writes them,
- * hence both spellings. Missing, null or malformed: nothing — an API that
- * predates them sends none, and the product reads as before.
+ * The CDN snapshot (campaigns) writes the products with the gateway's own
+ * names — `review_rating`, `review_count`, `specs.size_insight` — so both
+ * sources read the same; camelCase is taken too, in case. Missing, null or
+ * malformed: nothing — an API that predates them sends none, and the product
+ * reads as before.
  *
  * Pure, no DOM.
  */
@@ -60,6 +62,18 @@ export const PRODUCT_FACTS_SELECTION = (indent: string): string =>
   ]
     .map((line) => `${indent}${line}`)
     .join('\n')
+
+/**
+ * Products cuts a material longer than this when it imports it, without
+ * saying so: one of exactly this length is very likely cut (`wasCut`).
+ */
+export const MATERIAL_MAX_LENGTH = 200
+
+/** Whether a text the shop wrote was cut at `max` on the way in: exactly that long (characters or UTF-16 units). */
+export function wasCut(text: string | undefined, max = MATERIAL_MAX_LENGTH): boolean {
+  if (!text) return false
+  return text.length === max || [...text].length === max
+}
 
 /** A number from a number or a numeric string (a DECIMAL column arrives as one); null otherwise. */
 function numberOf(value: unknown): number | null {

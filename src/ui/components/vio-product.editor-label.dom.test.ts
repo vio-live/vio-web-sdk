@@ -81,12 +81,18 @@ describe('the editor\'s [Label] in the carousel', () => {
   })
 
   it('an invisible character still draws nothing — no line, no label, and not the catalogue\'s text', async () => {
-    const [, card] = await carousel({ '102': '​' }, { showDescription: true })
+    const [, card] = await carousel({ '102': '\u200b' }, { showDescription: true })
     expect(description(card!)).toBeNull()
     expect(label(card!)).toBeNull()
-    const [, labelled] = await carousel({ '102': '[Nyhet]​' })
+    const [, labelled] = await carousel({ '102': '[Nyhet]\u200b' })
     expect(text(label(labelled!))).toBe('Nyhet')
     expect(description(labelled!)).toBeNull()
+  })
+
+  it('brackets with only an invisible character: no label, the text as if they were not there', async () => {
+    const [, card] = await carousel({ '102': '[\u200b] Myk ull' })
+    expect(label(card!)).toBeNull()
+    expect(text(description(card!))).toBe('Myk ull')
   })
 
   it('the catalogue\'s description in brackets is NOT a label: it shows as it is', async () => {
@@ -134,7 +140,7 @@ describe('<vio-product badge> beside the brand\'s promotion', () => {
     const el = await card({ ...ITEM, 'product-id': '556', badge: 'Nyhet' })
     expect(text(label(el))).toBe('Nyhet')
     expect(el.shadowRoot!.querySelector('.card')!.getAttribute('aria-label')).toBe('Merke Jakke 1 000 Kr, Nyhet')
-    for (const none of ['', '​']) {
+    for (const none of ['', '\u200b']) {
       el.setAttribute('badge', none)
       await settle(el)
       expect(el.shadowRoot!.querySelector('.image .badges'), JSON.stringify(none)).toBeNull()

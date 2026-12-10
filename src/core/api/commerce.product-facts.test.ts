@@ -23,7 +23,7 @@ vi.mock('graphql-request', () => ({
   },
 }))
 
-import { createCommerceClient, GET_PRODUCTS_BY_IDS, productsQueryWith } from './commerce.js'
+import { createCommerceClient, GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY, productsQueryWith } from './commerce.js'
 import { gatewayHas, resetGatewayFeatures } from './gateway-features.js'
 
 const products = (wantLowestPrice = false) =>
@@ -95,6 +95,18 @@ describe('the product query with the reviews and specs', () => {
     expect(state.queries.at(-1)).toBe(productsQueryWith({ imageSizes: true, lowestPrice: false, facts: false }))
     expect(gatewayHas('product_reviews_specs')).toBe(false)
     expect(gatewayHas('product_lowest_price')).toBe(false)
+  })
+
+  it('a gateway with neither the image sizes nor them: in the end the query as it was before both', async () => {
+    state.answer = (query) =>
+      query.includes('review_rating')
+        ? refusal('Cannot query field "review_rating" on type "Product".')
+        : query.includes('sizes')
+          ? refusal('Cannot query field "sizes" on type "Image".')
+          : ok
+    await expect(products().getByIds({ product_ids: [1], currency: 'NOK' })).resolves.toHaveLength(1)
+    expect(state.queries.at(-1)).toBe(GET_PRODUCTS_BY_IDS_LEGACY)
+    expect(GET_PRODUCTS_BY_IDS_LEGACY).not.toMatch(/sizes|review_|specs/)
   })
 
   it('any other failure is not repeated and reaches the caller', async () => {

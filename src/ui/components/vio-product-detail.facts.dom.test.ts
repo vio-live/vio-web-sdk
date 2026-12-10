@@ -175,15 +175,52 @@ describe('how the size runs, under the size picker', () => {
     expect(text(groups(el)[0]!.querySelector('.size-insight'))).toBe('Liten i størrelsen')
   })
 
-  it('a product without a size option: no note', async () => {
-    product = {
-      ...BASE,
-      options: [{ id: 2, name: 'Farge', order: 0, values: ['Brun', 'Blå'] }],
-      variants: [variant(301, 'Brun'), variant(302, 'Blå')],
-      specs: { size_insight: 'large' },
+  it('a size option named with more words — «Størrelse EU», «Size (EU)», «Str. 36–44» — or «Taille», «Größe»', async () => {
+    for (const name of ['Størrelse EU', 'Size (EU)', 'Str. 36–44', 'Taille', 'Größe', 'Groesse']) {
+      product = { ...BASE, options: [{ id: 1, name, order: 0, values: ['S', 'M'] }], variants: [variant(101, 'S'), variant(102, 'M')], specs: { size_insight: 'large' } }
+      const el = await open()
+      expect(text(groups(el)[0]!.querySelector('.size-insight')), name).toBe('Stor i størrelsen')
+      expect(root(el).querySelector('.product-facts'), name).toBeNull()
+      unmountAll()
     }
-    const el = await open()
-    expect(root(el).querySelector('.size-insight')).toBeNull()
+  })
+
+  it('…but not a word that only starts like one («Stripe», «Sizes»): no size there', async () => {
+    for (const name of ['Stripe', 'Sizes']) {
+      product = { ...BASE, options: [{ id: 1, name, order: 0, values: ['A', 'B'] }], variants: [variant(101, 'A'), variant(102, 'B')], specs: { size_insight: 'small' } }
+      const el = await open()
+      expect(root(el).querySelector('.option-group .size-insight'), name).toBeNull()
+      unmountAll()
+    }
+  })
+
+  it('no size picker — no size option, an unknown name, or a single variant without options: a line in the details', async () => {
+    const cases = [
+      { options: [{ id: 2, name: 'Farge', order: 0, values: ['Brun', 'Blå'] }], variants: [variant(301, 'Brun'), variant(302, 'Blå')] },
+      { options: [{ id: 4, name: 'Lengde', order: 0, values: ['Kort', 'Lang'] }], variants: [variant(311, 'Kort'), variant(312, 'Lang')] },
+      { options: [], variants: [variant(321, 'Default Title')] },
+    ]
+    for (const shape of cases) {
+      product = { ...BASE, ...shape, specs: { fit: 'Oversized', size_insight: 'large' } }
+      const el = await open()
+      expect(root(el).querySelector('.option-group .size-insight')).toBeNull()
+      expect([...root(el).querySelectorAll('.product-facts .fact')].map(text)).toEqual(['Passform: Oversized', 'Størrelse: Stor i størrelsen'])
+      unmountAll()
+    }
+  })
+
+  it('…in the page\'s language', async () => {
+    for (const [locale, shown] of [
+      ['en-GB', 'Size: Runs small'],
+      ['sv-SE', 'Storlek: Liten i storleken'],
+      ['da-DK', 'Størrelse: Lille i størrelsen'],
+    ] as const) {
+      g.__VIO_LOCALE__ = locale
+      product = { ...BASE, options: [], variants: [variant(321, 'Default Title')], specs: { size_insight: 'small' } }
+      const el = await open()
+      expect(text(root(el).querySelector('.product-facts .fact-size')), locale).toBe(shown)
+      unmountAll()
+    }
   })
 })
 
@@ -218,7 +255,17 @@ describe('«Passform» and «Materiale» in the details', () => {
     }
   })
 
-  it('only a size insight: no details block (it goes by the size)', async () => {
+  it('a material of exactly 200 characters was cut on import: it ends in «…»; 199 does not', async () => {
+    product = { ...BASE, specs: { material: 'm'.repeat(200) } }
+    const cut = await open()
+    expect(text(cut.shadowRoot!.querySelector('.fact-material'))).toBe(`Materiale: ${'m'.repeat(200)}…`)
+    unmountAll()
+    product = { ...BASE, specs: { material: 'm'.repeat(199) } }
+    const whole = await open()
+    expect(text(whole.shadowRoot!.querySelector('.fact-material'))).toBe(`Materiale: ${'m'.repeat(199)}`)
+  })
+
+  it('only a size insight, with a size picker: no details block (it goes by the size)', async () => {
     product = { ...BASE, specs: { size_insight: 'true' } }
     const el = await open()
     expect(root(el).querySelector('.product-facts')).toBeNull()

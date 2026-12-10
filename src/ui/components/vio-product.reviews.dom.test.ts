@@ -84,7 +84,7 @@ describe('<vio-product> with the shop\'s reviews', () => {
     ] as const) {
       g.__VIO_LOCALE__ = locale
       const el = await card({ ...SWEATER, 'review-rating': '4.4', 'review-count': '1234' })
-      expect(text(rating(el))?.replace(/[  ]/g, ' '), locale).toBe(shown)
+      expect(text(rating(el))?.replace(/[\u00a0\u202f]/g, ' '), locale).toBe(shown)
       unmountAll()
     }
   })

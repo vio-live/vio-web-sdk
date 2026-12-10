@@ -149,8 +149,8 @@ ${sizes('          ')}        }
 
 /** What the SDK asks first: the image sizes, and the reviews and specs. */
 export const GET_PRODUCTS_BY_IDS = productsByIdsQuery(true)
-/** What a gateway that predates `Image.sizes` gets. */
-export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false)
+/** What a gateway that predates `Image.sizes` gets in the end (it predates the reviews and specs too): as before them. */
+export const GET_PRODUCTS_BY_IDS_LEGACY = productsByIdsQuery(false, false, false)
 /** With the lowest price of the last 30 days (ADR-0046) — for a brand whose price display shows it. */
 export const GET_PRODUCTS_BY_IDS_WITH_LOWEST_PRICE = productsByIdsQuery(true, true)
 

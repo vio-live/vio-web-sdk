@@ -29,7 +29,7 @@ import { Configuration } from '../core/configuration.js'
 import { formatPrice, getGlobalCountryCode, type Product, type Sponsor, type SponsorPromotion } from '../core/types.js'
 import { livePromotionsOf, msUntilAnyPromotionChange, promotionPrices } from '../core/promotions.js'
 import { displayAmount, priceDisplayView } from '../core/price-display.js'
-import { DISCOUNT_TEXT, priceOffText } from './discount-texts.js'
+import { DISCOUNT_TEXT, priceOffText, priceWithPromotion } from './discount-texts.js'
 
 const CARD = '[data-vio-product-id][data-vio-sponsor-id]'
 const CAMPAIGN = '[data-vio-campaign]'
@@ -122,6 +122,11 @@ function span(className: string, text: string, style = ''): HTMLElement {
 
 const RED = 'color:var(--vio-promo-price-color,var(--vio-color-accent,#c14a3b))'
 
+/** After a price that is the promotion's: which one gives it («839 Kr med PROMO25»). */
+function withPromotion(promotion: SponsorPromotion): HTMLElement {
+  return span('vio-price-with', priceWithPromotion(promotion.title), `${RED};font-size:.75em;font-weight:600;white-space:nowrap`)
+}
+
 /** The price block for a card: the brand's before-and-after, or the promotion's price with the price before struck. */
 function priceNodes(
   sponsorId: number,
@@ -144,6 +149,10 @@ function priceNodes(
     })
     if (!view || (!view.reduced && !view.original && !view.lowest)) return null
     wrap.appendChild(span('vio-price-main', formatPrice(displayAmount(view, view.main), prices.currency), view.reduced ? RED : ''))
+    if (view.promotion && promotion?.title) {
+      wrap.append(' ')
+      wrap.appendChild(withPromotion(promotion))
+    }
     const line = (label: string, ref: NonNullable<typeof view.original>) => {
       const row = document.createElement('span')
       row.className = 'vio-price-ref'
@@ -167,6 +176,10 @@ function priceNodes(
   }
   if (!promo || !(promo.before > promo.price)) return null
   wrap.appendChild(span('vio-promo-price', formatPrice(promo.price, prices.currency), RED))
+  if (promotion?.title) {
+    wrap.append(' ')
+    wrap.appendChild(withPromotion(promotion))
+  }
   wrap.append(' ')
   const before = document.createElement('s')
   before.className = 'vio-promo-before'

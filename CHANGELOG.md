@@ -26,17 +26,6 @@ and *when*, and links there.
   default) or «When the reader reaches it» — and «Standard» (was «No full screen»): the reel in the article, its
   videos one below the other. The same three settings as before and the same `player` in the draft; a revision
   that went out without full screen reads «standard» in the history (was «full screen off»).
-- **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
-  earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its
-  place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
-  from under the reader — they touched the reel, it covers the screen, or its video has played 3 s — in which
-  case it waits for the next open, as before. Nothing is asked twice: the answer that brings the news is the one
-  shown. That check now always reaches the service (`cache: 'no-cache'`): a page on another origin cannot read the
-  `ETag`, so no `If-None-Match` went out and the browser's own cache answered for up to eleven minutes — whoever
-  looked at the article, published, and looked again saw the old reel. Unchanged still costs no body.
-- **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
-  deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
-  network still shows the stored one.
 - **The product page opens as one movement.** The panel came in with a curve that covered almost half the way in
   its first 50 ms, and its photo popped into a grey box while the panel was still moving: it read as jumps. It now
   rises from rest and settles softly (0.6 s; 0.45 s on a browser without `linear()` easing), the photos fade in
@@ -75,13 +64,6 @@ and *when*, and links there.
   tap in the reel allows the ones made since. A browser that refuses one all the same starts it silent and
   offers the sound again, as before. Nothing changes in the article, one video below the other, or in what is
   counted. Not checked on a real iPhone.
-- **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
-  two of each.** The reel adds the three at the first need on a page that has none. A host whose own elements
-  appeared only later (a component that renders once its setup is done) ended with both, and two product pages
-  answered one click. The ones the SDK added now go the moment the page's own appear — unless the reader has one
-  open right then; that one goes once it is closed.
-- The reel's impression, when it had not been sent yet, reported the experience the reel first loaded with after
-  another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
 - **A reel whose document changed while its first video was starting stayed paused.** When another document took
   the place of the one on screen before its video had begun — a new revision reaching a returning reader, a page
   setting `experience` again — the browser cut the pending start short (`AbortError`), and the reel read that as
@@ -159,14 +141,6 @@ and *when*, and links there.
   there. A product no cue names moves nothing (the video's first product is the start). While a finger is on the
   row the video does not pull the row from under it. One below the other, only the video that is playing answers
   to its row.
-- **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
-  in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
-  cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does
-  not count and unknown rates say nothing; a brand whose checkout picks the delivery (Kustom) shows none. Asked
-  after the first frame, in one request for all the products of the experience (none when the snapshot has the
-  rates), and only for a reel the reader is near. `free-shipping-label` changes the text; empty turns it off.
-- `commerce.channel.product.getShippingRatesByIds(ids, { currency?, country? })`: the shipping rates of several
-  products in one request (from the snapshot when it has them).
 - **The sound is offered in the middle of a reel that covers the screen.** A reel starts without sound because a
   browser starts a video by itself only that way, and the small button in the corner was the only way to turn it
   on. While the reel covers the screen and plays by itself, a large speaker mark with **«Trykk for lyd»**
@@ -209,8 +183,6 @@ and *when*, and links there.
   `vio.reel-hint.row`, `vio.reel-hint.product`: «shown», nothing about the reader). A host that listed the SDK's
   storage keys in its privacy notes adds them; a host that drew its own «swipe up» over the reel removes it, or
   the hints are turned off for that reel in Vio.
-- A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
-  reel's cards removes it; to show none, `free-shipping-label=""`.
 - **A reel now covers the screen by itself when the page loads, unless Vio published it otherwise.** That is what
   a reel reads as when its document does not say — every reel published before this version included. A host that
   wants the reel in the article first changes it in Vio («Opens when the reader reaches it», or «No full
@@ -224,6 +196,85 @@ and *when*, and links there.
 - The product page takes 0.6 s to open instead of 0.35 s, for every host and not only from a reel. A host that
   waits for it (a test, a script that acts once the page is in) waits for the panel's `transitionend`, not a
   fixed time.
+
+## 0.52.0 — 2026-12-10
+
+It carries everything since 0.48.1: 0.49.0, 0.50.0 and 0.51.0 were never published on their own. Same code as
+0.52.0-beta.1 (dist-tag `beta`).
+
+### Changed
+- **Cart, checkout summary and receipt as the brand's own cart, for a brand that shows its lowest price.** When
+  the brand's price display shows its lowest price of the last 30 days, the lines strike that price, the
+  promotion chip carries all the line saves, and the totals read Varer / Rabatt / Frakt / Totalt (no «Du sparer»;
+  «Dine rabatter» without amounts). Saved amounts round to the krone in shops of whole kroner; what is charged
+  stays exact. Other brands look as before. Cart lines keep the product's lowest price, and the page's products
+  fill it for lines that do not carry it.
+- **The receipt shows the shipping that was paid.** After a payment page it reads the checkout again at 3 s and
+  8 s: a first read could still answer with the delivery preselected before Vipps.
+- **Cards say which promotion gives their price:** «513 Kr med <promotion>».
+- **Low stock names the size:** «Kun 2 igjen i M» (it said «Få igjen — 2 stk»), only for 1–3 units of the chosen
+  variant as the feed reports them. A variant without a quantity, or a yes/no `available`, says nothing.
+- **What Vio publishes reaches a returning reader on the same visit.** A reader who had a reel's revision from an
+  earlier visit kept seeing it for one more visit after a new one was published. Now the new revision takes its
+  place as soon as the service answers (about 0.1 s later on a fast connection), unless that would take something
+  from under the reader — they touched the reel, it covers the screen, or its video has played 3 s — in which
+  case it waits for the next open, as before. Nothing is asked twice: the answer that brings the news is the one
+  shown. That check now always reaches the service (`cache: 'no-cache'`): a page on another origin cannot read the
+  `ETag`, so no `If-None-Match` went out and the browser's own cache answered for up to eleven minutes — whoever
+  looked at the article, published, and looked again saw the old reel. Unchanged still costs no body.
+- **A reel deleted in Vio stops showing.** A stored revision was shown for up to a week after its experience was
+  deleted. A 404 from the service now forgets it, and takes it down under the same rule; a failing service or
+  network still shows the stored one.
+- An editor's text in `descriptions` made only of invisible characters (`\u200B`) draws no description line; it
+  drew an empty one before (it still hides the catalogue's text).
+- The product page no longer draws a picker for an option with a single value that is not a colour or a size (a
+  «Season» that only says «26-4»). It is still chosen, so the variant added is the same. «Storlek», «Taille»,
+  «Größe» and a size name with more words («Størrelse EU», «Size (EU)») count as a size (the size guide link and
+  «Velg størrelse»).
+
+### Fixed
+- **A page that mounts its own product page, cart or checkout after the reel had added them is no longer left with
+  two of each.** The reel adds the three at the first need on a page that has none. A host whose own elements
+  appeared only later (a component that renders once its setup is done) ended with both, and two product pages
+  answered one click. The ones the SDK added now go the moment the page's own appear — unless the reader has one
+  open right then; that one goes once it is closed.
+- The reel's impression, when it had not been sent yet, reported the experience the reel first loaded with after
+  another one took its place (what the slot holds, a new `experience-id`). It reports the one on screen.
+
+### Added
+- **`size-guide-url` on the product page:** a «Størrelsesguide» link on the size line (https only; new tab;
+  `cta_click` `size_guide`). Without the attribute, or without a size, nothing changes.
+- **«Fri frakt» on the reel's cards**: the card of a product with a free delivery for the page's country says so,
+  in the same row as «Salg». Free means what the product page means by «Gratis frakt» before anything is in the
+  cart — a rate at 0, or the campaign's free shipping (ADR-0051) — except that collecting the order in a shop does
+  not count and unknown rates say nothing; a brand whose checkout picks the delivery (Kustom) shows none. Asked
+  after the first frame, in one request for all the products of the experience (none when the snapshot has the
+  rates), and only for a reel the reader is near. `free-shipping-label` changes the text; empty turns it off.
+- `commerce.channel.product.getShippingRatesByIds(ids, { currency?, country? })`: the shipping rates of several
+  products in one request (from the snapshot when it has them).
+- **The shop's reviews, fit and material.** A product card says «★ 4,4 (133)» under the name (from 5 reviews;
+  `review-rating` / `review-count` on `<vio-product>`); the product page shows five stars and «4,4 · 133
+  anmeldelser» under the title, how the size runs under the size pills («Stor i størrelsen»…) and «Passform» /
+  «Materiale» before «Beskrivelse» (with the size note there when the product has no size picker) — in the
+  page's language (nb, en, sv, da). Read from `review_rating`,
+  `review_count` and `specs` on the product, asked with the products. A product without them looks as before.
+  See [Reviews, fit and material](README.md#reviews-fit-and-material--what-the-shop-says-of-the-product).
+- **The editor's label on a card's image.** An editor's text in `descriptions` that starts with `[Bestseller]`
+  puts «Bestseller» on the card's image, where the promotion badge goes (under it when both), and the rest under
+  the name. 1–24 characters, otherwise the text shows as it is (brackets with only an invisible character are
+  dropped); the catalogue's description is never read this
+  way. `badge` on `<vio-product>` sets it directly; `--vio-card-label-{bg,color,radius}` style it. See
+  [Options of the detail and the product cards](README.md#options-of-the-detail-and-the-product-cards-032).
+
+### ⚠️ Upgrade notes
+- **An editor text in `descriptions` that starts with `[…]` is now a label.** `[Bestseller] Warm` paints
+  «Bestseller» over the card image and «Warm» as the description. A host whose texts start with brackets for another
+  reason changes how they look; texts without them look as before.
+- **Reviews and specs need the gateway that has them** (`Product.review_rating`, `review_count`, `specs`). An
+  older gateway refuses the products query with them: the SDK asks once more without them and remembers it for
+  the page — the products still come, one request later on the first load. Deploy the gateway first.
+- A reel's cards can now carry «Fri frakt» with no change on the page. A host that drew its own badge over the
+  reel's cards removes it; to show none, `free-shipping-label=""`.
 
 ## 0.51.0 — 2026-12-09
 

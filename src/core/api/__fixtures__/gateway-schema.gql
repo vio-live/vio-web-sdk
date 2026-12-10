@@ -2280,6 +2280,26 @@ type Product {
 
   """The lowest price of the last 30 days, taxes included (ADR-0046). Null when the brand keeps none."""
   lowest_price: Float
+
+  """The average of the product's reviews in its shop, 0–5. Null when it has none."""
+  review_rating: Float
+
+  """How many reviews that average is of. Null when unknown."""
+  review_count: Int
+
+  """Fit, material and how the size runs, as the shop says them. Null when it says none."""
+  specs: ProductSpecs
+}
+
+type ProductSpecs {
+  """The fit, as the shop words it («Regular fit»)."""
+  fit: String
+
+  """The material, as the shop words it («100 % bomull»)."""
+  material: String
+
+  """How the size runs: small, true or large."""
+  size_insight: String
 }
 
 type ProductEdge {

@@ -9,6 +9,15 @@
 
 import type { DiscountReason } from '../core/cart/discount-code.js'
 
+/**
+ * After a card's price when it is the promotion's: which one gives it — «839
+ * Kr med PROMO25» (Angelo, 2026-12-09: the final price with the code on the
+ * card). The promotion's title is the code the brand's own web names.
+ */
+export function priceWithPromotion(title: string): string {
+  return `med ${title}`
+}
+
 export const DISCOUNT_TEXT = {
   // ── Lines and totals ──────────────────────────────────────────────────────
   /** The price of a line the code gives away. */
@@ -17,6 +26,8 @@ export const DISCOUNT_TEXT = {
   listPrice: 'Ordinær pris',
   /** The row of what the code takes off, in the cart, the checkout's summary and the receipt («Rabatt (KODE)» when the code is known). */
   discountRow: 'Rabatt',
+  /** Over «Rabatt», for a brand that shows its lowest price: the lines at the prices struck through. */
+  goodsRow: 'Varer',
   /** The cart's total when the shipping is not known yet (worked out in the checkout). */
   totalBeforeShipping: 'Totalt uten frakt',
 

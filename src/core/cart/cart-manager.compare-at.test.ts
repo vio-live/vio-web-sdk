@@ -163,3 +163,34 @@ describe('what Commerce says of the cart', () => {
     expect(m.totalForSponsor(SPONSOR)).toBeCloseTo(287.88, 2)
   })
 })
+
+describe('the lowest price of the last 30 days (`Product.lowest_price`)', () => {
+  const LOWEST = (lowest: unknown) =>
+    ({ ...PRODUCT(price(CUT)), lowest_price: lowest }) as unknown as Product
+
+  it('the line keeps the one its product says, and Commerce’s answers do not take it away', async () => {
+    const m = new CartManager()
+    gql.addItem.mockResolvedValueOnce(serverCart(serverLine(price(CUT))))
+    const line = m.addProduct({ product: LOWEST(179.9), sponsorId: SPONSOR })
+    expect(line.lowestPrice).toBe(179.9)
+    await m.waitForCartMutations(SPONSOR)
+    expect(only(m).lowestPrice).toBe(179.9)
+    m.updateFromBackendCart(SPONSOR, serverCart(serverLine(price(CUT))))
+    expect(only(m).lowestPrice).toBe(179.9)
+    // It changes nothing of what the line costs, nor of its «før-pris».
+    expect(only(m).unitPrice).toBe(143.94)
+    expect(only(m).compareAtPrice).toBe(239.9)
+  })
+
+  it('a product without one, or with nothing usable: none on the line', async () => {
+    for (const lowest of [undefined, null, 0, -5, 'x']) {
+      ensureLocalStorage().clear()
+      const m = new CartManager()
+      gql.addItem.mockResolvedValueOnce(serverCart(serverLine(price(CUT))))
+      const line = m.addProduct({ product: LOWEST(lowest), sponsorId: SPONSOR })
+      expect('lowestPrice' in line).toBe(false)
+      await m.waitForCartMutations(SPONSOR)
+    }
+  })
+})
+

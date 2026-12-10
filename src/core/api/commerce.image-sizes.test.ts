@@ -22,11 +22,13 @@ vi.mock('graphql-request', () => ({
   },
 }))
 
-import { createCommerceClient, GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY } from './commerce.js'
+import { createCommerceClient, GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY, productsQueryWith } from './commerce.js'
 import { gatewayHas, resetGatewayFeatures } from './gateway-features.js'
 
 const products = () => createCommerceClient({ endpoint: 'https://graph-ql.example', apiKey: 'channel-key' }).channel.product
 const ok = { Channel: { GetProductsByIds: [{ id: 1, title: 'p1' }] } }
+/** Without the sizes — still with the reviews and specs, which a gateway that knows them answers. */
+const WITHOUT_SIZES = productsQueryWith({ imageSizes: false })
 /** What graphql-request throws for a validation error: nothing ran, no data, no path. */
 const unknownSizes = () =>
   Object.assign(new Error('Cannot query field "sizes" on type "Image".: {"response":{"errors":[{"message":"Cannot query field \\"sizes\\" on type \\"Image\\"."}],"status":400}}'), {
@@ -44,9 +46,10 @@ describe('the product query and Image.sizes', () => {
   it('asks the WebP size variants of every image, the product’s and each variant’s', () => {
     expect(GET_PRODUCTS_BY_IDS.match(/sizes \{\s+thumbnail_webp\s+medium_webp\s+large_webp\s+\}/g)).toHaveLength(2)
     expect(GET_PRODUCTS_BY_IDS_LEGACY).not.toContain('sizes')
+    expect(WITHOUT_SIZES).not.toContain('sizes')
     // Nothing else differs between the two.
     expect(GET_PRODUCTS_BY_IDS.replace(/\s*sizes \{[^}]+\}/g, '').replace(/\s+/g, ' ')).toBe(
-      GET_PRODUCTS_BY_IDS_LEGACY.replace(/\s+/g, ' '),
+      WITHOUT_SIZES.replace(/\s+/g, ' '),
     )
   })
 
@@ -59,7 +62,7 @@ describe('the product query and Image.sizes', () => {
     state.answer = (query) => (query.includes('sizes') ? unknownSizes() : ok)
 
     await expect(products().getByIds({ product_ids: [1], currency: 'NOK' })).resolves.toEqual(ok.Channel.GetProductsByIds)
-    expect(state.queries).toEqual([GET_PRODUCTS_BY_IDS, GET_PRODUCTS_BY_IDS_LEGACY])
+    expect(state.queries).toEqual([GET_PRODUCTS_BY_IDS, WITHOUT_SIZES])
     expect(gatewayHas('image_sizes')).toBe(false)
   })
 
@@ -69,7 +72,7 @@ describe('the product query and Image.sizes', () => {
     state.queries.length = 0
 
     await products().getByIds({ product_ids: [2], currency: 'NOK' })
-    expect(state.queries).toEqual([GET_PRODUCTS_BY_IDS_LEGACY])
+    expect(state.queries).toEqual([WITHOUT_SIZES])
   })
 
   it('any other failure is not repeated and reaches the caller', async () => {

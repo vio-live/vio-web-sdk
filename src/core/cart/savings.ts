@@ -24,6 +24,8 @@ import { lineListTotal, lineNetTotal, type DiscountedLine } from './discount.js'
 /** The part of a line these helpers read. */
 export interface SavingsLine extends DiscountedLine {
   compareAtPrice?: number
+  /** The product's lowest price of the last 30 days, one unit (ADR-0046); see `lineWithLowestPrice`. */
+  lowestPrice?: number
 }
 
 /** Two decimals: amounts are major units. */
@@ -73,4 +75,22 @@ export function lineSavings(line: SavingsLine | null | undefined): number {
 export function cartSavingsTotal(lines: ReadonlyArray<SavingsLine> | null | undefined): number {
   const total = (lines ?? []).reduce((sum, line) => sum + lineSavings(line), 0)
   return total > 0 ? cents(total) : 0
+}
+
+/**
+ * The line as a brand that shows its lowest price of the last 30 days
+ * («Siste laveste pris», ADR-0046) prices it in its own cart: the price
+ * struck through is that lowest price, not the «før-pris» — what the shopper
+ * saves is counted from it, as the brand's own cart does (Angelo,
+ * 2026-12-09). So `compareAtPrice` becomes the lowest price when it is above
+ * `unitPrice`, and goes when it is not (the product costs no less than it did
+ * in 30 days: no cut to show, only the discounts). `lowest` is the lowest
+ * price when the caller knows it; else the line's own. A line with neither
+ * comes back as it is (its «før-pris», as always).
+ */
+export function lineWithLowestPrice<T extends SavingsLine>(line: T, lowest?: number | null): T {
+  const known = cents(num(lowest ?? line?.lowestPrice))
+  if (!(known > 0)) return line
+  const { compareAtPrice: _before, ...rest } = line
+  return (known > cents(num(line.unitPrice)) ? { ...rest, compareAtPrice: known } : rest) as T
 }

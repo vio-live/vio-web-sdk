@@ -229,11 +229,17 @@ export function renderPromotionHint(
 /**
  * Under the name of a line the brand's promotion takes something off, as its
  * own cart shows it: a chip with a tag, the promotion's title and what it
- * saves on the line («PARTY25 −299,75 Kr»).
+ * saves on the line («PARTY25 −299,75 Kr»). `saving`: what the chip says in
+ * place of what the promotion takes off — a brand that shows its lowest
+ * price says all the line saves (lowest-price-cart.ts).
  */
-export function renderPromotionChip(title: string | undefined, line: { unitPrice: number; quantity: number; discount?: number; currency?: string }, fallbackCurrency?: string) {
-  const saving = lineDiscount(line)
-  if (!(saving > 0)) return ''
+export function renderPromotionChip(
+  title: string | undefined,
+  line: { unitPrice: number; quantity: number; discount?: number; currency?: string },
+  fallbackCurrency?: string,
+  saving: number = lineDiscount(line),
+) {
+  if (!(lineDiscount(line) > 0) || !(saving > 0)) return ''
   return html`<span class="promo-chip" part="promotion-chip"
     ><svg class="promo-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
       ><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg

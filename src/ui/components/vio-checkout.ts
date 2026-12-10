@@ -90,6 +90,7 @@ import { cartDiscountParts, promotionHintsToShow } from '../../core/promotions.j
 import { brandHasPromotions, brandPromotionById, marketRefusalContext } from '../promotion-price.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 import { receiptFromCheckout } from '../../core/checkout/checkout-receipt.js'
+import { lineSaving, lowestPriceTotals, showsLowestPrice, shownSaving, withLowestPrice, type LowestPriceTotals } from '../lowest-price-cart.js'
 import { checkoutSponsorOf, rememberedCheckoutSponsor, type CheckoutSponsor } from '../../core/sponsor-identity.js'
 import {
   renderSponsorMark,
@@ -2962,9 +2963,58 @@ export class VioCheckout extends LitElement {
         ...(read.shippingDiscount ? { shippingDiscount: read.shippingDiscount } : {}),
         ...(!o.email && read.email ? { email: read.email } : {}),
       }
+      void this.refreshReceiptCharges(checkoutId, sponsorId, !providerSaidTotal)
     } catch (err) {
       if (typeof console !== 'undefined') {
         console.warn('[VioCheckout] the receipt could not be read from the checkout:', err)
+      }
+    }
+  }
+
+  /** When a receipt read from its checkout is read again, after it was filled (see refreshReceiptCharges). */
+  private static readonly RECEIPT_REREAD_DELAYS_MS = [3000, 5000]
+
+  /**
+   * The shipping and the total of a receipt read from its checkout, read
+   * again 3 and 8 seconds later. Right after the payment a read can still
+   * answer the cart as it was before it — shopcart runs on several pods, and
+   * one of them may not have the cart the payment changed yet — and with
+   * Vipps Express the delivery is chosen in the Vipps app, so the cart before
+   * the payment carries the one that was preselected: the «Takk!» showed that
+   * one and its price, not the one that was paid (prod, 2026-12-09). A later
+   * read that says another shipping, another discount on it or another total
+   * puts what it says on the receipt; the total only when it came from the
+   * checkout (`totalFromCheckout`: a provider's own total stays). Stops if
+   * the shopper closed the drawer, another confirmation took its place or the
+   * element left the page; a read that fails, or that has other lines,
+   * changes nothing.
+   */
+  private async refreshReceiptCharges(checkoutId: string, sponsorId: number, totalFromCheckout: boolean): Promise<void> {
+    const stillShowing = () => this.isConnected && this.orderConfirmed && this.confirmedCheckoutId === checkoutId
+    for (const delayMs of VioCheckout.RECEIPT_REREAD_DELAYS_MS) {
+      await new Promise((r) => setTimeout(r, delayMs))
+      if (!stillShowing()) return
+      let read: ReturnType<typeof receiptFromCheckout> = null
+      try {
+        read = receiptFromCheckout(
+          await this.readOnReturn(() => Vio.checkout.getCheckout(checkoutId, sponsorId || undefined)),
+          sponsorId,
+        )
+      } catch {
+        continue
+      }
+      const o = this.confirmedOrder
+      if (!stillShowing() || !o || !read || read.items.length !== o.items.length) continue
+      const sameShipping = o.shipping?.name === read.shipping?.name && o.shipping?.price === read.shipping?.price
+      const sameOff = (o.shippingDiscount?.amount ?? 0) === (read.shippingDiscount?.amount ?? 0)
+      const sameTotal = !totalFromCheckout || o.total === read.total
+      if (sameShipping && sameOff && sameTotal) continue
+      const { shipping: _shipping, shippingDiscount: _off, ...rest } = o
+      this.confirmedOrder = {
+        ...rest,
+        ...(read.shipping ? { shipping: read.shipping } : {}),
+        ...(read.shippingDiscount ? { shippingDiscount: read.shippingDiscount } : {}),
+        ...(totalFromCheckout ? { total: read.total } : {}),
       }
     }
   }
@@ -3392,6 +3442,8 @@ export class VioCheckout extends LitElement {
     if (email) details.push(['Kvittering til', email])
     // Who the order is with: the checkout's sponsor (see checkoutSponsorIdentity).
     const sponsor = this.checkoutSponsorIdentity()
+    // A brand that shows its lowest price: the receipt as its cart (lowest-price-cart.ts).
+    const lowest = o ? this.lowestPriceLines(o.items, o.items[0]?.sponsorId) : null
     return html`
       <section class="confirmation" part="confirmation">
         ${usableLogo(sponsor)
@@ -3436,11 +3488,12 @@ export class VioCheckout extends LitElement {
                         <span>${it.name}</span>
                         <small>Antall: ${it.quantity}</small>
                       </span>
-                      <span class="confirm-line-price">${renderLinePrice(it)}</span>
+                      <span class="confirm-line-price">${renderLinePrice(lowest?.lines.get(it) ?? it)}</span>
                     </div>
                   `,
                 )}
-                ${o.discount && o.discount.amount > 0
+                ${lowest ? this.renderLowestPriceRows(lowest.totals, o.currency, 'confirm') : ''}
+                ${!lowest && o.discount && o.discount.amount > 0
                   ? html`
                       <div class="order-row discount" part="confirm-discount">
                         <span>${discountRow(o.discount.amount, o.currency, o.discount.code).label}</span>
@@ -3448,7 +3501,7 @@ export class VioCheckout extends LitElement {
                       </div>
                     `
                   : ''}
-                ${(o.promotions ?? []).map(
+                ${(lowest ? [] : o.promotions ?? []).map(
                   (promotion) => html`
                     <div class="order-row discount" part="confirm-discount confirm-promotion">
                       <span>${promotionRowLabel(promotion.title)}</span>
@@ -4592,6 +4645,8 @@ export class VioCheckout extends LitElement {
     // there is no choice to make: it is selected on opening
     // (autoSelectSoleMethod), so the form — or the widget — comes straight up.
     const needsOurForm = !!method && !collectsOwnAddress(method)
+    // A brand that shows its lowest price: the summary's lines priced from it (lowest-price-cart.ts).
+    const summaryLowest = this.lowestPriceSummary()
     return html`
           ${needsOurForm
             ? html`
@@ -4983,22 +5038,29 @@ export class VioCheckout extends LitElement {
                           <span>${item.brand}</span>
                           <b>${item.name}</b>
                           ${this.summaryPromotionTitle(item) !== null
-                            ? renderPromotionChip(this.summaryPromotionTitle(item) || undefined, item, this.checkoutState?.currency)
+                            ? renderPromotionChip(
+                                this.summaryPromotionTitle(item) || undefined,
+                                item,
+                                this.checkoutState?.currency,
+                                summaryLowest ? lineSaving(summaryLowest.lines.get(item) ?? item, summaryLowest.totals.whole) : undefined,
+                              )
                             : ''}
                           <span>×${item.quantity}</span>
                         </div>
                         <div class="order-line-price">${this.summaryPromotionTitle(item) !== null
-                          ? renderPromotionLinePrice(item, this.checkoutState?.currency)
-                          : renderLinePrice(item)}</div>
+                          ? renderPromotionLinePrice(summaryLowest?.lines.get(item) ?? item, this.checkoutState?.currency)
+                          : renderLinePrice(summaryLowest?.lines.get(item) ?? item)}</div>
                       </div>
                     `,
                   )}
                   ${this.renderSummaryPromotionHint()}
                   ${this.discountField.render()}
-                  <div class="order-row" style="margin-top: 16px;">
-                    <span>Sum</span><span>${this.orderTotal()}</span>
-                  </div>
-                  ${this.renderSummaryDiscount()}
+                  ${summaryLowest
+                    ? this.renderLowestPriceRows(summaryLowest.totals, this.checkoutState?.currency, 'summary')
+                    : html`<div class="order-row" style="margin-top: 16px;">
+                          <span>Sum</span><span>${this.orderTotal()}</span>
+                        </div>
+                        ${this.renderSummaryDiscount()}`}
                   <div class="order-row">
                     <span>Frakt${this.shippingInEffect() !== null && this.summaryShippingName() ? ` – ${this.summaryShippingName()}` : ''}</span>
                     <span>${this.shippingDiscounted()
@@ -5019,6 +5081,42 @@ export class VioCheckout extends LitElement {
         </div>
       </div>
     `
+  }
+
+  /**
+   * The summary's lines priced as a brand that shows its lowest price of the
+   * last 30 days prices them, and the rows under them (lowest-price-cart.ts);
+   * `null` for any other brand: the summary as always.
+   */
+  private lowestPriceSummary(): { lines: Map<object, CartLineItem>; totals: LowestPriceTotals } | null {
+    const sponsorId = this.checkoutState?.sponsorId
+    if (!sponsorId || this.items.length === 0) return null
+    const channelId = Vio.cart.getCart(sponsorId)?.channelId
+    return this.lowestPriceLines(this.items, sponsorId, channelId ? { channelId, retired: true } : {})
+  }
+
+  /** `lines` priced from their lowest prices, when the brand shows it; else `null`. */
+  private lowestPriceLines(
+    lines: ReadonlyArray<CartLineItem>,
+    sponsorId: number | undefined,
+    ctx: { channelId?: string; retired?: boolean } = {},
+  ): { lines: Map<object, CartLineItem>; totals: LowestPriceTotals } | null {
+    if (!sponsorId || lines.length === 0 || !showsLowestPrice(sponsorId, ctx)) return null
+    const priced = new Map<object, CartLineItem>()
+    for (const line of lines) priced.set(line, withLowestPrice(line, sponsorId, ctx))
+    return { lines: priced, totals: lowestPriceTotals([...priced.values()]) }
+  }
+
+  /** «Varer» and «Rabatt», for a brand that shows its lowest price: in the summary, or on the receipt. */
+  private renderLowestPriceRows(totals: LowestPriceTotals, currency: string | undefined, where: 'summary' | 'confirm') {
+    return html`<div class="order-row" style=${where === 'summary' ? 'margin-top: 16px;' : ''}>
+        <span>${DISCOUNT_TEXT.goodsRow}</span><span>${formatPrice(totals.goods, currency)}</span>
+      </div>
+      ${totals.discount > 0
+        ? html`<div class="order-row discount" part=${`${where}-discount`}>
+            <span>${DISCOUNT_TEXT.discountRow}</span><span>−${formatPrice(shownSaving(totals.discount, totals.whole), currency)}</span>
+          </div>`
+        : ''}`
   }
 
   /**

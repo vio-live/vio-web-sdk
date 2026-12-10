@@ -212,9 +212,12 @@ describe('vio-reel-editor — editing and saving', () => {
           draft: {
             schemaVersion: 1,
             theme: {},
+            player: { fullscreen: true, opens: 'load' },
+            brand: { name: null, logoUrl: null },
+            labels: { products: null, cue: null, sale: null, freeShipping: null },
             videos: [
-              { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
-              { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
+              { id: 'look-1', title: 'Look 1', brand: null, mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
+              { id: 'look-2', title: 'Look 2', brand: null, mediaId: 2, products: [], cues: [] },
             ],
           },
         },
@@ -304,7 +307,7 @@ describe('vio-reel-editor — editing and saving', () => {
     // The id follows the title until it is edited by hand.
     expect(text(videoRows(el)[2]!.querySelector('[data-video-id]'))).toBe('party-look')
     await click(el, button(el, 'save'))
-    expect((draftPuts()[0]!.body as any).draft.videos[2]).toEqual({ id: 'party-look', title: 'Party look', mediaId: 9, products: [], cues: [] })
+    expect((draftPuts()[0]!.body as any).draft.videos[2]).toEqual({ id: 'party-look', title: 'Party look', brand: null, mediaId: 9, products: [], cues: [] })
   })
 
   it('a pasted file is copied into Vio\'s streaming: it is followed like an upload until it is ready', async () => {
@@ -700,6 +703,57 @@ describe('vio-reel-editor — publish, restore, delete', () => {
     expect(eventsOf('vio-studio-published')).toHaveLength(1)
     expect(eventsOf('vio-studio-published')[0]).toMatchObject({ experienceId: 5, revision: 2, restored: false, experience: { version: 4 } })
     expect($$(el, '[data-revision]').map((r) => r.dataset.revision)).toEqual(['2', '1'])
+  })
+
+  it('player: one choice of three — full screen when the page loads, when the reader reaches the reel, or none — saved with the draft, published, and the history says which revision had what (ADR-0054)', async () => {
+    const el = await mountEditor()
+    const choice = (mode: string) => need(el, `[data-player-mode="${mode}"]`) as HTMLInputElement
+    const chosen = () => ['load', 'view', 'off'].filter((mode) => choice(mode).checked)
+    const choose = async (mode: string) => {
+      choice(mode).checked = true
+      choice(mode).dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+    }
+    const saved = () => (draftPuts().at(-1)!.body as { draft: { player: unknown } }).draft.player
+    expect(chosen()).toEqual(['load'])
+    const settings = text(need(el, '[data-player-settings]'))
+    // «Full screen», with when it opens, or «Standard» — and no A/B test in an editor the host did not allow them in.
+    expect(settings).toContain('Full screen')
+    expect(settings).toContain('On load')
+    expect(settings).toContain('When the reader reaches it')
+    expect(settings).toContain('Standard')
+    expect(settings).not.toContain('A/B test')
+    expect($(el, '[data-player-choice="split"]')).toBeNull()
+    expect(need<HTMLInputElement>(el, '[data-player-choice="fullscreen"]').checked).toBe(true)
+    // What is already published went out as the default.
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
+
+    await choose('view')
+    expect(chosen()).toEqual(['view'])
+    expect(text($(el, '[data-unsaved]'))).toBe('Unsaved')
+    await click(el, button(el, 'save'))
+    expect(saved()).toEqual({ fullscreen: true, opens: 'view' })
+    expect($(el, '[data-unsaved]')).toBeNull()
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen when reached')
+
+    // Off keeps which of the two it was.
+    await choose('off')
+    await click(el, button(el, 'save'))
+    expect(saved()).toEqual({ fullscreen: false, opens: 'view' })
+    expect(chosen()).toEqual(['off'])
+    await click(el, button(el, 'publish'))
+    await confirm(el)
+    expect(text(need(el, '[data-revision="3"]'))).toContain('standard')
+    expect(need<HTMLInputElement>(el, '[data-player-choice="fullscreen"]').checked).toBe(false)
+    expect(text(need(el, '[data-revision="2"]'))).toContain('full screen when reached')
+    expect(text(need(el, '[data-revision="1"]'))).toContain('full screen on load')
+    expect(text(button(el, 'publish'))).toBe('Published')
+
+    await choose('load')
+    await click(el, button(el, 'save'))
+    expect(saved()).toEqual({ fullscreen: true, opens: 'load' })
   })
 
   it('once published there is nothing to publish: the button is off and says so, until a change is saved', async () => {
@@ -1260,5 +1314,139 @@ describe('vio-reel-editor — language and host changes', () => {
     await settled(el)
     expect(titleInput(el).value).toBe('Summer looks')
     expect(backend.sent('GET', '/8')).toHaveLength(1)
+  })
+})
+
+describe('vio-reel-editor — whose reel it is and what its texts say (Angelo, 2026-12-10)', () => {
+  const saved = () => (draftPuts().at(-1)!.body as { draft: { brand: unknown; labels: unknown; videos: Array<{ id: string; brand: unknown }> } }).draft
+  const field = (el: HTMLElement, selector: string) => need<HTMLInputElement>(el, selector)
+  const check = async (el: VioReelEditor, input: HTMLInputElement, on: boolean) => {
+    input.checked = on
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await el.updateComplete
+  }
+
+  it('brand: empty is the brand’s own from its Vio profile; a name and an avatar are saved with the draft and published with it', async () => {
+    const el = await mountEditor()
+    const name = () => field(el, '[data-brand] [data-brand-name]')
+    const avatar = () => field(el, '[data-brand] [data-brand-avatar]')
+    expect(text(need(el, '[data-brand]'))).toContain('Leave them empty to use the brand’s own name and logo from its Vio profile')
+    expect(name().value).toBe('')
+    expect(name().placeholder).toBe('From the brand’s Vio profile')
+    expect(avatar().value).toBe('')
+    expect($(el, '[data-brand] [data-avatar-preview]')).toBeNull()
+
+    await type(el, name(), ' Vendela Kirsebom ')
+    await type(el, avatar(), 'https://cdn.x/vk.png')
+    expect(text($(el, '[data-unsaved]'))).toBe('Unsaved')
+    // The image is shown as readers will see it, round.
+    expect(need(el, '[data-brand] [data-avatar-preview] img').getAttribute('src')).toBe('https://cdn.x/vk.png')
+    await click(el, button(el, 'save'))
+    expect(saved().brand).toEqual({ name: 'Vendela Kirsebom', logoUrl: 'https://cdn.x/vk.png' })
+    expect($(el, '[data-unsaved]')).toBeNull()
+    expect(name().value).toBe('Vendela Kirsebom')
+
+    // Emptied again: nothing is said, the brand's own comes back.
+    await type(el, name(), '')
+    await type(el, avatar(), '')
+    await click(el, button(el, 'save'))
+    expect(saved().brand).toEqual({ name: null, logoUrl: null })
+  })
+
+  it('brand: an avatar that is not https is said next to its field and nothing is sent', async () => {
+    const el = await mountEditor()
+    await type(el, field(el, '[data-brand] [data-brand-avatar]'), 'http://cdn.x/vk.png')
+    expect(text(need(el, '[data-brand] .field-error'))).toBe('The image must be an https URL.')
+    expect($(el, '[data-brand] [data-avatar-preview]')).toBeNull()
+    await click(el, button(el, 'save'))
+    expect(draftPuts()).toHaveLength(0)
+  })
+
+  it('a video of another brand says its own; emptied, it is the reel’s again', async () => {
+    const el = await mountEditor()
+    const fold = () => need<HTMLDetailsElement>(el, '[data-video-brand]')
+    expect(fold().open).toBe(false)
+    expect(text(fold())).toContain('This video is of another brand')
+    await type(el, labelled<HTMLInputElement>(el, 'Brand name of Look 1'), 'NUDE Beauty')
+    await click(el, button(el, 'save'))
+    expect(saved().videos.map((v) => [v.id, v.brand])).toEqual([
+      ['look-1', { name: 'NUDE Beauty', logoUrl: null }],
+      ['look-2', null],
+    ])
+    // Said: the fold stays open on it.
+    expect(fold().open).toBe(true)
+    expect(labelled<HTMLInputElement>(el, 'Brand name of Look 1').value).toBe('NUDE Beauty')
+
+    await type(el, labelled<HTMLInputElement>(el, 'Brand name of Look 1'), '')
+    await click(el, button(el, 'save'))
+    expect(saved().videos.map((v) => v.brand)).toEqual([null, null])
+  })
+
+  it('texts: an empty field is the player’s own text, shown as what it would say; a text is saved as written', async () => {
+    const el = await mountEditor()
+    const input = (key: string) => field(el, `[data-texts] [data-text="${key}"]`)
+    expect(['products', 'cue', 'sale', 'freeShipping'].map((key) => input(key).placeholder)).toEqual(['Direkte kjøp', 'I videoen nå', 'Salg', 'Fri frakt'])
+    expect(['products', 'cue', 'sale', 'freeShipping'].map((key) => input(key).value)).toEqual(['', '', '', ''])
+    expect(text(need(el, '[data-texts]'))).toContain('Write {percent} where the discount goes')
+
+    await type(el, input('sale'), ' −{percent} % ')
+    await type(el, input('products'), 'Shop the look')
+    await click(el, button(el, 'save'))
+    expect(saved().labels).toEqual({ products: 'Shop the look', cue: null, sale: '−{percent} %', freeShipping: null })
+
+    await type(el, input('products'), '')
+    await click(el, button(el, 'save'))
+    expect(saved().labels).toEqual({ products: null, cue: null, sale: '−{percent} %', freeShipping: null })
+  })
+
+  it('texts: «Hide» is a text that is not shown — saved as empty, its field off; unticked, the player’s own again', async () => {
+    const el = await mountEditor()
+    const input = () => field(el, '[data-texts] [data-text="freeShipping"]')
+    const hide = () => field(el, '[data-texts] [data-text-hide="freeShipping"]')
+    expect(hide().checked).toBe(false)
+    expect(hide().getAttribute('aria-label')).toBe('Hide: Free shipping tag')
+    await check(el, hide(), true)
+    expect(input().disabled).toBe(true)
+    expect(input().placeholder).toBe('')
+    await click(el, button(el, 'save'))
+    expect(saved().labels).toEqual({ products: null, cue: null, sale: null, freeShipping: '' })
+    expect(hide().checked).toBe(true)
+
+    await check(el, hide(), false)
+    expect(input().disabled).toBe(false)
+    expect(input().placeholder).toBe('Fri frakt')
+    await click(el, button(el, 'save'))
+    expect(saved().labels).toEqual({ products: null, cue: null, sale: null, freeShipping: null })
+  })
+
+  it('opens with what the draft already says', async () => {
+    const raw = rawExperience()
+    raw.draft.brand = { name: 'Vendela Kirsebom', logoUrl: 'https://cdn.x/vk.png' }
+    raw.draft.labels = { products: null, cue: 'Vises nå', sale: '', freeShipping: null }
+    raw.draft.videos[0].brand = { name: 'NUDE Beauty', logoUrl: null }
+    backend = new FakeBackend(raw)
+    const el = await mountEditor()
+    expect(field(el, '[data-brand] [data-brand-name]').value).toBe('Vendela Kirsebom')
+    expect(field(el, '[data-brand] [data-brand-avatar]').value).toBe('https://cdn.x/vk.png')
+    expect(field(el, '[data-texts] [data-text="cue"]').value).toBe('Vises nå')
+    expect(field(el, '[data-texts] [data-text-hide="sale"]').checked).toBe(true)
+    expect(need<HTMLDetailsElement>(el, '[data-video-brand]').open).toBe(true)
+    expect(labelled<HTMLInputElement>(el, 'Brand name of Look 1').value).toBe('NUDE Beauty')
+    // Nothing was touched: nothing to save.
+    expect($(el, '[data-unsaved]')).toBeNull()
+  })
+
+  it('the texts the editor shows for an empty field are the ones the reel says by itself', async () => {
+    const { PLAYER_TEXTS } = await import('../draft.js')
+    await import('../../ui/components/vio-reel.js')
+    const reel = document.createElement('vio-reel') as HTMLElement & Record<string, string>
+    expect(PLAYER_TEXTS).toEqual({ products: reel.productsLabel, cue: reel.cueLabel, sale: reel.saleLabel, freeShipping: reel.freeShippingLabel })
+  })
+
+  it('in Norwegian', async () => {
+    const el = await mountEditor({ lang: 'nb' })
+    expect(text(need(el, '[data-brand] summary'))).toBe('Merke')
+    expect(text(need(el, '[data-texts] summary'))).toBe('Tekster')
+    expect(need(el, '[data-texts] [data-text-hide="sale"]').getAttribute('aria-label')).toBe('Skjul: Salgsmerke')
   })
 })

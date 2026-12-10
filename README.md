@@ -712,14 +712,15 @@ before that nothing is queued. A host with `autoTrack: false` hears the DOM even
 | field | what |
 |---|---|
 | `cta` | the button id, `[a-z0-9_.:-]`, 1–64 chars (lists below) |
-| `cta_location` | `detail` · `cart` · `card` · `checkout` · `host` · `block` |
+| `cta_location` | `detail` · `cart` · `card` · `checkout` · `host` · `block` · `reel` |
 | `cta_label` | the visible text of the button, trimmed, ≤ 64 (`Kjøp nå med Vipps`, `Til kassen`) |
 | `cta_variant` | the host's name of the button option it is testing, `[A-Za-z0-9._:-]`, ≤ 64 (`bar-kjop`, `outline-velg`). The SDK's own buttons send none |
 | `option_value` | the option value chosen, ≤ 64 (`size`: `M`, `42`) |
 | `product_id` | the product (string) |
 | `product_variant_id` | the **product** variant, when known (every option chosen, or a single variant) |
-| `layout_id` · `layout_revision` · `experiment_id` · `variant_id` | the `<vio-product-detail>` layout shown — only a non-default one, as on `view_item`. **`variant_id` is the layout's experiment variant**, never the product's: that one is `product_variant_id` |
+| `layout_id` · `layout_revision` · `experiment_id` · `variant_id` | the `<vio-product-detail>` layout shown — only a non-default one, as on `view_item`. **`variant_id` is the layout's experiment variant**, never the product's: that one is `product_variant_id`. In a `<vio-reel>` that runs an [A/B test of its player](#ab-test-of-the-player--two-halves-of-the-readers-each-with-its-own), with no layout: the reel's test and the reader's half |
 | `component_template_id` | `product-detail` / `product-card` (or the carousel's) for the SDK's elements |
+| `experience_id` · `experience_revision` · `video_id` · `video_index` | in a `<vio-reel>`: the reel, the revision the reader got and the video the button is in |
 
 No PII: ids, the button's own text and the option value. With
 `start({ privateContent: true })` `cta_label` and `option_value` stay on the device
@@ -737,7 +738,13 @@ event. A browser marked as internal sends `client.internal: true`.
 | `<vio-product>` card (`card`) | `open` (a tap — or Enter — on the card or its image) · `add` (the bag or bar button) |
 | `<vio-checkout>` (`checkout`) | `select_<method>` (a method of the list: `select_vipps`, `select_stripe`, `select_klarna`, `select_apple_pay`, `select_kustom`, `select_qliro`, `select_walley`, `select_nexi`, `select_adyen`) · `pay_<method>` (the pay button of the chosen method: `pay_vipps`, `pay_stripe`, `pay_klarna`, `pay_apple_pay`, `pay_adyen`, `pay_kustom`…) · `pay_stripe_confirm` («Betal» under Stripe's own payment form) · `close` (×, the backdrop, the handle, «Lukk» / «Fortsett å handle» on the receipt) · `discount_apply` · `discount_remove` (the summary's «Rabattkode» field) |
 
-A detail's buttons carry the open product (`product_id`, `product_variant_id`), its
+| `<vio-reel>` (`reel`) | `reel_play` · `reel_pause` (a tap on the video) · `reel_unmute` (a tap on the video while the sound is offered in its middle) · `reel_sound_on` · `reel_sound_off` (the corner button) · `reel_expand` · `reel_close` (the full screen button; Escape closes too, with `cta_label` `Escape`) · `reel_next` · `reel_prev` (the ↑ ↓ buttons, or the arrow keys) · `reel_swipe_next` · `reel_swipe_prev` (a finger moved the feed) · `reel_seek` (the bar let go; `option_value` is the second) · `reel_product` (a product card; `product_id`, no label) · `reel_product_scroll` (the reader moved the row to another card and the video went to that product; `product_id`) · `reel_products_next` · `reel_products_prev` (the arrows of the row) · `reel_cart` · `reel_retry` |
+
+A reel's taps carry the reel, the revision and the video (`experience_id`,
+`experience_revision`, `video_id`, `video_index`) next to its sponsor, slot,
+campaign and article, so the dashboard's Video card can say where readers tap,
+per reel. A video that ends and hands over by itself is no tap; a preview
+reports none. A detail's buttons carry the open product (`product_id`, `product_variant_id`), its
 sponsor, slot, campaign and article; a cart line's carry its product, variant,
 sponsor and where its units came from; the cart's and the checkout's footer
 buttons carry the sponsor they pay.
@@ -746,7 +753,8 @@ buttons carry the sponsor they pay.
 (`bubbles`, `composed`) from the element, so a host can mirror it to its own
 analytics. `detail` is the `Vio.trackCta` shape: `{ cta, location, label?,
 optionValue?, productId?, productVariantId?, sponsorId?, campaignId?, slot?,
-contentId?, contentTitle?, componentTemplateId?, layout? }`. React: `onCtaClick` on
+contentId?, contentTitle?, componentTemplateId?, layout?, experienceId?,
+experienceRevision?, videoId?, videoIndex? }`. React: `onCtaClick` on
 `VioProduct`, `VioProductDetail`, `VioCart` and `VioCheckout`.
 
 ```js
@@ -836,30 +844,202 @@ slot is empty.
 screen's height, centred) with one video: muted autoplay while it is on screen
 and the tab is the one being looked at, loop, tap to pause or play (a play
 mark shows while it is paused; a reader's pause stays until they play again).
-Over the video: the brand (its logo, or its initials) and the video's title;
+Over the video: whose it is — an avatar and a name — and the video's title;
 sound, the cart with its count, and the button that makes the reel cover the
-screen; with more than one video, up/down arrows and «1/3». At the bottom the
+screen; with more than one video, up/down arrows and «1/3» (after the last
+video the arrow goes on to the first). At the bottom the
 products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
 produkter», arrows, and one white card per product (image, brand, name, price;
-a lower price shows the one before struck out and «Salg»; a product with a
-free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
-shows where the video is and moves it. The product of the current second
+a product in one of the brand's live promotions shows the promotion's title
+as its tag and the promotion's price, the list price struck out; else a lower
+price shows the one before struck out and **«Salg»**, `sale-label`; a product
+with a free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
+shows where the video is and moves it, marked at the seconds a cue brings a
+product up. The product of the current second
 carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
 cards moves to it by itself: the first product from the start, then whatever
-each cue names. The page's scroll is the page's: no swipe changes the video
-here.
+each cue names. It works the other way too: a reader who takes the row to
+another card — a finger, the wheel, the arrows over the cards — takes the video
+to the second that product comes up, and it goes on playing from there (a
+product no cue names moves nothing; the first product is the start). The page's
+scroll is the page's: no swipe changes the video here.
 
-**Covering the screen** (the expand button, or the `expanded` attribute) the
-same reel becomes a vertical feed: the finger moves from one video to the
-next — it follows the finger, changes past a fifth of the screen or on a quick
-flick, and goes back otherwise — with the next video already downloaded and
-taking over where it was. Arrow keys and Page Up/Down do the same; Escape or
-the close button bring the reel back to the article, at the same second. It is
+**Covering the screen** (by itself when Vio says so — see below — the expand
+button, or the `expanded` attribute) the same reel becomes a vertical feed, all
+its videos as one: the finger moves from one video to the next — it follows the
+finger, changes past a fifth of the screen or on a quick flick, and goes back
+otherwise — with the next video already downloaded and taking over where it
+was, and a video that ends hands over to the next one by itself (not while the
+reader has a product, the cart or the checkout open — there it plays again).
+The videos are a ring: after the last comes the first, and before the first the
+last, so a reader who keeps going never reaches an end. Arrow keys and Page
+Up/Down do the same; Escape or the close button bring the reel back to the
+article, at the same second. It is
 not the browser's fullscreen (which an iPhone does not give to a page, and
 which would hide the cart): the reel's view is laid over the page as a layer
 at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
+
+**The sound** is off when a reel starts — a browser starts a video by itself
+only that way — and the corner button turns it on. While the reel covers the
+screen and plays by itself it is also offered in the middle: a large speaker
+mark with **«Trykk for lyd»** (`unmute-label`; empty: the mark alone) for six
+seconds, during which a tap anywhere on the video gives the sound instead of
+pausing — inside the tap itself, as a phone asks — for that video and the ones
+after it. The mark is a drawing; the button is the video under it, named «Slå
+på lyd» for a keyboard and a screen reader. It ends with the reader's answer —
+that tap, the corner button (a sound they turned off is never offered again),
+a product or the cart opened — or its six seconds, and comes back each time
+the reel takes the screen while the reader has not answered, and when a
+browser takes back a sound the reader had (a phone that starts the next video
+only without it): one tap brings it back. Never in the article, in a
+`preview`, over the play mark (`no-autoplay`, less motion, a browser that
+refused to start the video, a pause) or under a product, the cart or the
+checkout. The phone's volume buttons cannot turn it on: a web page is told
+nothing about them (an iPhone reports no volume to a page, and Chrome on
+Android keeps the volume keys to itself); only an app can.
+
+**The sound stays from one video to the next.** An iPhone lets a video be
+heard only if a tap allowed that very `<video>` element, and a swipe is not a
+tap. So a reel that covers the screen draws its feed with three elements that
+stay — the one a video leaves is given the video that enters — and the tap
+that turns the sound on allows the three of them (the two that are not on
+screen are at rest or silent while it happens: nothing else is heard). Any
+later tap in the reel does the same for elements made since, when the reel
+left the screen and took it again. A browser that refuses one all the same
+starts that video silent and offers the sound again, as above. In the article,
+and one video below the other, every video keeps an element of its own.
+
+**A first-time reader on a phone is shown how it works, once**, when the sound
+mark is gone (never together with it): a finger that slides up over the video
+with **«Sveip opp for neste video»** (`swipe-hint-label`; only a reel of
+several videos), then a finger that slides sideways along the row of products
+with **«Sveip for flere produkter»** (`row-hint-label`; only a video with
+more cards than its row shows — towards the cards out of sight: forward, or
+back along a row the video has taken to its last cards), then a finger that
+presses a product card — the one the row is at: where the reader left the
+row, or where the video took it (the product of the current second) — with
+**«Trykk for å se produktet»** (`product-hint-label`; only a video with
+products) — 3.5 s each after a short pause, one at a time. An empty text
+leaves the finger alone. Each is shown once per browser — a mark in
+`localStorage` (`vio.reel-hint.swipe`, `vio.reel-hint.row`,
+`vio.reel-hint.product`: «shown», nothing about the reader); where the
+storage is blocked, once per page view — and not at all to a reader who
+already did it: moved to another video by themselves (a swipe, the arrows; a
+video that ends and hands over does not count), slid the row of products (a
+finger, its arrows; the row the video moves to the product of the second does
+not count), opened a product. The hints are drawings (`pointer-events:
+none`): a touch on one reaches what is under it, the reader's first touch
+anywhere takes the one on screen away, none is a `cta_click`, and nothing
+moves but the drawing — the finger along the row does not slide the row, nor
+send the video to another product's moment. Only where a finger points
+(`pointer: coarse` — with a mouse the arrows are in sight); never in the
+article, in a `preview`, in a reel whose videos stand one below the other,
+over a pause or the wait for a video, or under a product, the cart or the
+checkout. A reader who asked for less motion gets them drawn still. **Vio
+turns them off per reel**: a reel whose document says `player.hints: false`
+shows none (the sound mark is not one of them), and what it did not show is
+not remembered as seen.
+
+**How a reel uses the screen is decided in Vio, per reel**, not on the page:
+the editor's «Player» section has one choice — «Full screen», with when it
+opens, or «Standard» — and the published reel carries it (`player`):
+
+| In the editor | `player` | What the reader gets |
+|---|---|---|
+| Full screen · On load (the default) | `{ fullscreen: true, opens: 'load' }` | The reel covers the screen as soon as the page has it, wherever it sits in the article; the article is under it. |
+| Full screen · When the reader reaches it | `{ fullscreen: true, opens: 'view' }` | The reel plays in the article and covers the screen once most of it is on screen and the page has been at rest for a moment — a reader who only scrolls past is left alone. |
+| Standard | `{ fullscreen: false }` | No expand button, also when the page sets `expanded`. A reel with several videos shows them one below the other, each with its own products and no arrows: the page's scroll moves between them and the one the reader sees most of plays. |
+
+It opens by itself once per visit to the page: closed, it stays in the
+article — one video with its arrows — and the expand button opens it again. It
+never opens by itself in the editor's preview, on a page that set
+`no-autoplay`, for a reader who asked for less motion, or over another reel
+that is open. A document that does not say (`player` missing, or without
+`opens`) is the default. A configuration is tried by changing it in Vio and
+publishing; no page is edited. Each published revision keeps the setting it
+went out with, and every event of the reel says which revision the reader got
+(`experience_revision`; the impression also carries `fullscreen` and, with it
+on, `fullscreen_opens` in its `props`), so the results of two configurations
+are read revision by revision.
+
+The same `player` says whether a reader gets the **first-time hints** — the
+finger that shows, once, how to swipe to the next video, move through the
+products and open one: `"hints": false` turns them off (the editor's
+«First-time hints» switch, on by default). Absent or `true` = shown; Vio keeps
+only `false`, so a player with hints does not carry the key.
+
+#### A/B test of the player — two halves of the readers, each with its own
+
+Instead of one player for everyone, a reel can **split its readers in two
+halves**, each with one of the three players above, so the two are compared on
+the same article over the same days. It is set in Vio (the editor's third
+choice, «A/B test», shown only where the host allows it — see
+[Studio](#studio--the-editor-of-vio-reel-experiences)); the page does nothing
+and reads nothing from the URL. The published reel carries it next to
+`player`:
+
+```jsonc
+"player": { "fullscreen": true, "opens": "load" },
+"experiment": {
+  "id": "ab-20261210-k3f9x2",          // new for every new test: results never mix
+  "variants": [
+    { "id": "a", "weight": 50, "player": { "fullscreen": true,  "opens": "load" } },
+    { "id": "b", "weight": 50, "player": { "fullscreen": false, "opens": "load" } }
+  ]
+}
+```
+
+- **Every reader of the reel is in the test**, from the revision that carries
+  it until one that does not. `experiment: null` (or none) = one player, the
+  document's own.
+- **A half is chosen once per browser and test, and kept**: before the reel
+  draws anything or takes the screen, so nobody sees the other half's player
+  first. It is stored as `localStorage['vio.ab.<test id>']` = the variant id,
+  nothing else. A browser without storage — or a page that started the
+  analytics with `requireConsent` and has no consent yet
+  (`Vio.analytics.mayPersist` is `false`) — keeps it for that page only and
+  draws again on the next; `setConsent(false)` removes every `vio.ab.*`.
+  A new test (another `id`) is a new draw.
+- **The reader gets their half's `player`** instead of the document's own. The
+  document's own is what the editor's preview shows (a preview splits nobody)
+  and what readers get again when the test ends. The first-time hints are the
+  exception: `hints: false` on the document's player holds in both halves (a
+  half says how the reel uses the screen); a half's own `hints: false` turns
+  them off for that half only.
+- **A test that is not whole is no test**: no id, fewer than two variants, a
+  repeated or malformed variant id, a weight that is not a positive number —
+  everyone gets the document's own player and nothing of a test is reported.
+  Ids are lowercase letters, digits and hyphens (test ≤ 40, variant ≤ 16).
+- **Every event of the reel says the half**: `experiment_id` and `variant_id`
+  in the `context` of its `component_impression`, `view_item_list`, `video_*`,
+  the `select_item` of its cards and every `cta_click` with
+  `cta_location: reel` — next to `experience_id` and `experience_revision`. A
+  reel without a test sends neither.
+- **`experiment_exposure`** is sent once per page view and reel as soon as the
+  half is chosen — before the reel is on screen, so the two halves are counted
+  from the same moment whether or not the reel was ever seen. It carries
+  `experience_id`, `experience_revision`, `experiment_id`, `variant_id` and
+  the reel's campaign and sponsor. A newer revision of the same test arriving
+  during the page view does not send it again; another test does.
+- The product page opened from the reel keeps its own
+  [layout experiment](#section-order-and-layout-tracking-034): its events say
+  the layout's `experiment_id` / `variant_id`, the reel's say the reel's, and
+  no event says both (a `cta_click` that names a detail layout leaves the
+  reel's test out). Cart and purchase events do not carry the reel's test:
+  they are read against the half through the session of its exposure.
+- A page on an SDK from before this ignores `experiment`: all its readers get
+  the document's own player and report no test.
+
+A card's `vio:product-click` and the reel's `vio:cta-click` carry the half as
+`experimentId` and **`experimentVariantId`** (`variantId` in those details is
+the product's variant). A host with its own player hands the same two to
+`Vio.trackCta({ experienceId, experimentId, experimentVariantId, … })` and to
+the detail of its own `vio:product-click`, and names them in the `context` of
+the events it tracks itself (`experimentId`, `variantId`). From code:
+`placeReader(experiment, player)` (`@vio-live/web-sdk`) returns the player and
+the half for this browser by the same rule and the same storage.
 
 **«Fri frakt»** is on the card of a product that has a free delivery for the
 page's country before anything is in the cart: one of its rates costs nothing,
@@ -898,13 +1078,48 @@ elements and the cart button — to the page.
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
-`products-label` («Direkte kjøp»); `free-shipping-label` («Fri frakt»; empty:
-none); `expanded` (covers the screen; reflected,
-so the page can read and set it); `no-shell`; `preview` (an editor's preview:
+`products-label` («Direkte kjøp»); `sale-label` («Salg»; `{percent}` in it
+becomes the discount); `free-shipping-label` («Fri frakt»; empty:
+none) — each of the four is what Vio says for the reel when it says it, see
+below; `unmute-label` («Trykk for lyd», under the sound mark in the middle
+of a reel that covers the screen), `swipe-hint-label` («Sveip opp for neste
+video»), `row-hint-label` («Sveip for flere produkter») and
+`product-hint-label` («Trykk for å se produktet»; the three hints a
+first-time reader on a phone gets) — these four texts are the page's; Vio
+does not set them, it only turns the hints on or off;
+`expanded` (covers the screen; reflected,
+so the page can read and set it; stays false for a reel Vio published with
+full screen off); `no-shell`; `preview` (an editor's preview:
 no slot is declared and nothing is reported; the product page, the cart and
 the checkout open as for a reader, unless `no-shell`). The `experience`
 **property** takes the API's JSON directly (an editor's preview) and skips the
 fetch; giving it another one plays that one.
+
+**Whose reel it is, its texts and its tags are decided in Vio**, not on the
+page:
+
+- **The avatar and the name** are the brand's own from its Vio profile — its
+  avatar (it fills the round mark), else its logo (shown whole), else its
+  initials («Vendela Kirsebom» → «VK», «Faves» → «FA») — so a change there reaches every reel without
+  publishing. A reel can say another name and avatar (the editor's «Brand»,
+  `brand: { name, logoUrl }` in the document), and so can one of its videos
+  when it is of another brand (`videos[].brand`). What a level does not say is
+  the next one's; a name without an image gets its initials, never the
+  avatar of someone else.
+- **The video's title** is the video's own in the editor, else the reel's.
+- **The texts** — over the cards, on the product of the moment, the sale tag
+  and the free delivery tag — are the editor's «Texts» (`labels: { products,
+  cue, sale, freeShipping }` in the document): `null` is the attribute of the
+  page (else the Norwegian default), an empty text is one that is not shown.
+  `{percent}` in the sale tag becomes the discount («−{percent} %» → «−25 %»).
+- **The discount tag of a product in a promotion** is the promotion itself:
+  its title in the brand's badge colours, and its price, live by this
+  browser's clock — it shows up and goes away by itself on a page left open,
+  as on `<vio-product>`.
+
+All of it travels with the published revision (a change reaches readers on
+publish), except the brand's own profile and its promotions, which come with
+the bootstrap.
 
 **The video goes first.** Measured on a 4G phone profile (1.6 Mbps, 150 ms,
 slow CPU), first visit, the first frame went from 5.0 s to 3.7 s (0.6 s on a
@@ -921,6 +1136,25 @@ repeat visit), with the poster on screen at 1.9 s:
   other;
 - a reel more than a screen away from the reader downloads no video until
   they get near;
+- covering the screen, the next video is ready before the reader gets to it.
+  Once the one on screen shows frames, the next one's start is downloaded:
+  where `hls.js` plays, its first piece (about 4 s, 0.3–0.6 MB) and no more;
+  where the browser's own player does (Safari, every iPhone), the video is
+  started in silence below the screen and put back to rest at its first frame
+  — that player decodes nothing ahead otherwise, and how much it downloads is
+  its own decision. The video after that one gets the first pieces of its
+  stream into the browser's cache (`hls.js` only), and a video the reader left
+  downloads nothing more. After a step back it is the one before that is
+  readied: the neighbour on the side the reader last moved to, one at a time
+  (the video they came from is still there with its frames); a video that
+  ends by itself heads on again. After the swipe, to the first moving frame: Apple's
+  engine (WebKit on a Mac, iPhone profile) from 0.55 s with the wait mark to
+  0.11 s without it; Chrome on the 4G profile, a reader who gives each video
+  one second, six videos in a row: from 15.3 s of waiting to 11.1 s (the worst
+  one from 7.2 s to 3.6 s). None of it for a reader saving data
+  (`Save-Data`), with less motion, with `no-autoplay` or in a `preview`; one
+  video below the other, the next block's video gets its start and no more.
+  Not checked on a real iPhone;
 - `video_start` says how long each reader waited (`props.startup_ms`).
 
 Rules it keeps, so a page published once never needs republishing:
@@ -1009,6 +1243,10 @@ A product card of a host's player that emits `vio:product-click` with
 `experienceId`, `revision`, `videoId` and `videoIndex` in its detail gets them
 on its `select_item`, as `<vio-reel>`'s cards do.
 
+A reel that runs an [A/B test of its player](#ab-test-of-the-player--two-halves-of-the-readers-each-with-its-own)
+adds `experimentId` and `variantId` to every one of these, and sends
+`experiment_exposure` once per page view when the reader's half is chosen.
+
 React: `import { VioReel } from '@vio-live/web-sdk/react/reel'` (its own entry,
 so an app without a reel does not carry it; `onProductClick`,
 `onReelExpanded`).
@@ -1025,7 +1263,10 @@ it goes straight to the video provider, with progress — or paste an https
 URL; rename, reorder, remove); per video, the products from the sponsor's
 catalogue (search by name or SKU, up to 12, reorder, an optional replacement
 image with a focal point) and the cues («this product is on screen from second
-N», added at the player's current time, up to 60); a few theme tokens; save
+N», added at the player's current time, up to 60); how the reel uses the
+screen («Player»: full screen, opened on load or when the reader reaches it,
+or standard — and, where the host allows it, an A/B test of two of them — and
+whether a reader gets the first-time hints); a few theme tokens; save
 the draft (the button or Ctrl/⌘ S); preview it in the real `<vio-reel>`;
 publish; restore an earlier revision; delete.
 
@@ -1086,7 +1327,33 @@ own, mount `<vio-reel-editor experience-id="7">` with the same `transport`.
 | `experience-id` | the experience that is open (0 = the list) | the experience to edit |
 | `slots` (property) | handed to the editor | `[{ id, name, displayName }]`: shows a **Placement** selector that sets the experience's slot. Absent: no placement at all |
 | `lang` | `en` (default) or `nb` | same |
+| `allow-experiments` | handed to the editor | «Player» offers a third choice, **«A/B test»**. Absent (a publisher's CMS): «Full screen» and «Standard» only |
 | `no-close` | — | hides Back |
+
+**`allow-experiments`** is for Vio's own dashboard: tests are set by the Vio
+team. With it, «A/B test» splits the reel's readers 50/50 in two halves, each
+set to «Full screen (on load)», «Full screen (when reached)» or «Standard»
+(a new test starts with A = full screen on load, B = standard). It is part of
+the draft (`draft.experiment`), saved and published like the rest, and a
+revision's line in the history says what each half got. The split has no
+control: `weight` is always 50 and 50. Changing what a half gets starts
+**another test, with a new id** (`ab-<date>-<six characters>`), so the
+results of two comparisons never mix; going back to the saved halves is the
+saved test again. Choosing «Full screen» or «Standard» ends the test. The
+preview of a draft that runs a test shows one half at a time (buttons «Half
+A» / «Half B»). An editor **without** the attribute leaves a running test as
+it is — it says that one is running and saving keeps it. Needs a campaigns
+service that knows `experiment` (an older one drops the field: the test is
+not saved and the editor shows «Full screen» again after the save). **The
+service takes a test only from a Vio-team account**: a draft saved with a
+publisher's or a brand's account, a management key or an editor session keeps
+the test it had — it cannot add, change or remove one, and saving the draft it
+read, test included, never fails.
+
+**«First-time hints»**, a switch under those choices in every editor
+(`draft.player.hints`): on by default; off, the reel shows a reader no finger
+hints. It is one setting for the whole reel — in an A/B test, for both halves
+— and changing it neither ends a test nor starts another.
 
 The **preview** is the real `<vio-reel>` with the draft the service resolved,
 so it needs the SDK on the page: `Vio.init({ apiKey })` with the surface's

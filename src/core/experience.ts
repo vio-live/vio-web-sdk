@@ -77,13 +77,241 @@ export interface ExperienceCue {
   at: number
 }
 
+/**
+ * Whose reel it is, as the reader sees it over the video: a name and an
+ * avatar. What is not said (`null`) is the brand's own in Vio — its profile,
+ * which reaches the reel with the bootstrap, so a change there needs no
+ * publish. What is said here takes its place: for the whole reel, or for one
+ * of its videos when that one is of another brand (a shop that sells several).
+ */
+export interface ExperienceBrand {
+  name: string | null
+  /** The avatar's image (https). */
+  logoUrl: string | null
+}
+
+/**
+ * The reel's texts that are decided in Vio, per reel, and published with it.
+ * `null` = the reel's own (its attribute on the page, else Norwegian);
+ * `''` = not shown.
+ */
+export interface ExperienceLabels {
+  /** Over the product cards («Direkte kjøp»). */
+  products: string | null
+  /** On the card of the product the current second names («I videoen nå»). */
+  cue: string | null
+  /** The tag of a lowered price («Salg»). `{percent}` becomes the discount. */
+  sale: string | null
+  /** The tag of a free delivery («Fri frakt»). */
+  freeShipping: string | null
+}
+
+/** The longest name and label the reel takes (the service's own limits). */
+export const EXPERIENCE_BRAND_NAME_MAX = 80
+export const EXPERIENCE_LABEL_MAX = 40
+
 export interface ExperienceVideo {
   /** Stable id (`video_id` in analytics). */
   id: string
   title: string | null
+  /** This video's brand, when it is not the reel's; `null` = the reel's. */
+  brand: ExperienceBrand | null
   media: ExperienceMedia
   products: ExperienceProduct[]
   cues: ExperienceCue[]
+}
+
+/**
+ * How the player behaves. Decided in Vio, per experience and published with
+ * it (ADR-0054) — not on the page: a publisher's code is not touched to try
+ * another configuration, and each revision carries the one it was read with.
+ */
+export interface ExperiencePlayer {
+  /**
+   * The reel can cover the whole screen, its videos a feed. Off: it stays in
+   * the article, its videos one below the other.
+   */
+  fullscreen: boolean
+  /**
+   * With `fullscreen` on, when the reel covers the screen by itself:
+   *   - `load`: as soon as the page has it — the reel comes first, the
+   *     article is under it;
+   *   - `view`: when the reader gets to it in the article.
+   * Once per visit to the page either way: closed, it stays in the article
+   * and its button opens it again.
+   */
+  opens: ExperienceOpens
+  /**
+   * The first-time hints: the finger that shows a reader, once, how to swipe
+   * to the next video, move through the products and open one. Absent or
+   * `true` = shown; `false` = none. Decided in Vio like the rest (the
+   * editor's «First-time hints»). Only `false` is ever carried: a player that
+   * says nothing has them.
+   */
+  hints?: boolean
+}
+
+export type ExperienceOpens = 'load' | 'view'
+
+/** What a document that does not say reads as. */
+export const DEFAULT_PLAYER: ExperiencePlayer = { fullscreen: true, opens: 'load' }
+
+/** A `player` as it came (a document, a draft, a page's own object) → a complete one. */
+export function readPlayer(raw: unknown): ExperiencePlayer {
+  const given = isRecord(raw) ? raw : {}
+  return {
+    // Only an explicit `false` turns it off.
+    fullscreen: given.fullscreen !== false,
+    opens: given.opens === 'view' ? 'view' : DEFAULT_PLAYER.opens,
+    // The same for the first-time hints — and nothing else is said of them.
+    ...(given.hints === false ? { hints: false as const } : {}),
+  }
+}
+
+/** One half of an A/B test: its share of the readers (`weight`, of the sum of both) and the `player` they get instead of the document's. */
+export interface ExperienceExperimentVariant {
+  id: string
+  weight: number
+  player: ExperiencePlayer
+}
+
+/**
+ * An A/B test of the player, decided in Vio and published with the experience
+ * like the rest of its configuration: every reader is split between its
+ * variants (`./experiment.ts` chooses, once per browser and test) and every
+ * event the reel sends for them says which test and which half
+ * (`experiment_id` / `variant_id`). The id is new for every test, so the
+ * numbers of two tests never mix.
+ */
+export interface ExperienceExperiment {
+  id: string
+  variants: ExperienceExperimentVariant[]
+}
+
+/** A test's id (`[a-z0-9-]`, 40 at most) and a variant's (16 at most): both fit the wire's `experiment_id` / `variant_id`. */
+const EXPERIMENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const EXPERIMENT_VARIANT_ID = /^[a-z0-9][a-z0-9-]{0,15}$/
+
+/**
+ * An `experiment` as it came → a whole one, or `null`: no test. A test that
+ * is not whole — no id, fewer than two variants, a repeated variant, a weight
+ * that is no positive number — is no test at all, and every reader gets the
+ * document's own `player`: half a test would count readers it did not split.
+ */
+export function readExperiment(raw: unknown): ExperienceExperiment | null {
+  if (!isRecord(raw) || !Array.isArray(raw.variants)) return null
+  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  if (!EXPERIMENT_ID.test(id)) return null
+  const variants: ExperienceExperimentVariant[] = []
+  for (const item of raw.variants) {
+    if (!isRecord(item)) return null
+    const variantId = typeof item.id === 'string' ? item.id.trim() : ''
+    const weight = item.weight
+    if (!EXPERIMENT_VARIANT_ID.test(variantId) || variants.some((v) => v.id === variantId)) return null
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) return null
+    variants.push({ id: variantId, weight, player: readPlayer(item.player) })
+  }
+  return variants.length >= 2 ? { id, variants } : null
+}
+
+/** An https address, as it came; anything else is no image. */
+function httpsUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const value = raw.trim()
+  if (!value || value.length > 2048) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && url.hostname ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** A `brand` as it came → a complete one: a name (trimmed, cut to its limit) and an https avatar, each `null` when not said. */
+export function readBrand(raw: unknown): ExperienceBrand {
+  const given = isRecord(raw) ? raw : {}
+  const name = typeof given.name === 'string' ? given.name.trim().slice(0, EXPERIENCE_BRAND_NAME_MAX) : ''
+  return { name: name || null, logoUrl: httpsUrl(given.logoUrl) }
+}
+
+/** One of the reel's texts as it came: a string is kept (trimmed, one line, cut to its limit — `''` means «not shown»), anything else is `null`. */
+function readLabel(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, EXPERIENCE_LABEL_MAX)
+}
+
+/** `labels` as they came → complete ones. */
+export function readLabels(raw: unknown): ExperienceLabels {
+  const given = isRecord(raw) ? raw : {}
+  return {
+    products: readLabel(given.products),
+    cue: readLabel(given.cue),
+    sale: readLabel(given.sale),
+    freeShipping: readLabel(given.freeShipping),
+  }
+}
+
+/** Who a video is shown as, and what its image is: one made for a round mark (`avatar`, it fills it) or the brand's wide logo (`logo`, shown whole). */
+export interface ExperienceBrandShown extends ExperienceBrand {
+  logoKind: 'avatar' | 'logo' | null
+}
+
+/**
+ * Who a video is shown as: what the video says, else what the reel says, else
+ * the brand in Vio (`sponsor`). A level that gives a name and no avatar is
+ * another brand without an image — the avatar of the level below is not put
+ * next to its name.
+ */
+export function brandShown(
+  doc: { brand?: ExperienceBrand | null },
+  video: { brand?: ExperienceBrand | null } | null | undefined,
+  sponsor: { name?: string | null; logoUrl?: string | null; avatarUrl?: string | null } | null | undefined,
+): ExperienceBrandShown {
+  const own = (value: string | null | undefined): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
+  const sponsorAvatar = own(sponsor?.avatarUrl)
+  const levels: ExperienceBrandShown[] = [
+    { name: own(video?.brand?.name), logoUrl: own(video?.brand?.logoUrl), logoKind: 'avatar' },
+    { name: own(doc.brand?.name), logoUrl: own(doc.brand?.logoUrl), logoKind: 'avatar' },
+    // The brand's avatar is made for a round mark; its logo is the next best.
+    { name: own(sponsor?.name), logoUrl: sponsorAvatar ?? own(sponsor?.logoUrl), logoKind: sponsorAvatar ? 'avatar' : 'logo' },
+  ]
+  const shown: ExperienceBrandShown = { name: null, logoUrl: null, logoKind: null }
+  let named = false
+  for (const level of levels) {
+    if (shown.logoUrl === null && !named && level.logoUrl !== null) {
+      shown.logoUrl = level.logoUrl
+      shown.logoKind = level.logoKind
+    }
+    if (shown.name === null) shown.name = level.name
+    if (level.name !== null) named = true
+  }
+  return shown
+}
+
+/**
+ * The text of the sale tag for a price lowered from `before` to `price`:
+ * `{percent}` in it becomes the discount in whole per cent («−{percent} %» →
+ * «−25 %»). `''` when the text is empty, or when it asks for a per cent that
+ * rounds to nothing.
+ */
+/**
+ * What stands in the round mark of a brand that has no image: the first
+ * letter of its first two words («Vendela Kirsebom» → «VK»), or the first
+ * two letters of a one-word name («Faves» → «Fa»).
+ */
+export function brandInitials(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return ''
+  const first = (word: string, n: number) => Array.from(word).slice(0, n).join('')
+  return words.length === 1 ? first(words[0]!, 2) : first(words[0]!, 1) + first(words[1]!, 1)
+}
+
+export function saleTagText(template: string | null | undefined, price: number, before: number): string {
+  const label = (template ?? '').trim()
+  if (!label || !label.includes('{percent}')) return label
+  const percent = before > 0 && price >= 0 && before > price ? Math.round(((before - price) / before) * 100) : 0
+  return percent > 0 ? label.split('{percent}').join(String(percent)) : ''
 }
 
 /** `GET /v2/experiences/:id` — the published revision (or a preview, `revision: null`). */
@@ -99,6 +327,14 @@ export interface Experience {
   binding: { slot: string | null }
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
+  /** A document that does not say reads as the default: full screen, opened when the page loads. */
+  player: ExperiencePlayer
+  /** The A/B test of the player this revision runs; `null` (or not said) = none, every reader gets `player`. */
+  experiment?: ExperienceExperiment | null
+  /** Who the reel is shown as, when not the brand's own name and avatar in Vio. */
+  brand: ExperienceBrand
+  /** The reel's texts decided in Vio. */
+  labels: ExperienceLabels
   videos: ExperienceVideo[]
   /** Only on a preview of the draft (editors). */
   preview?: boolean
@@ -160,6 +396,7 @@ export function parseExperience(raw: unknown): Experience | null {
     videos.push({
       id: videoId,
       title: text(v.title),
+      brand: ((brand) => (brand.name === null && brand.logoUrl === null ? null : brand))(readBrand(v.brand)),
       media: {
         mediaId: positiveInt(v.media.mediaId) ?? 0,
         provider: text(v.media.provider) ?? 'url',
@@ -175,6 +412,7 @@ export function parseExperience(raw: unknown): Experience | null {
     })
   }
 
+  const experiment = readExperiment(raw.experiment)
   return {
     schemaVersion,
     id,
@@ -186,6 +424,11 @@ export function parseExperience(raw: unknown): Experience | null {
     title: text(raw.title) ?? '',
     binding: { slot: isRecord(raw.binding) ? text(raw.binding.slot) : null },
     theme,
+    player: readPlayer(raw.player),
+    // Only a document that runs a test carries one.
+    ...(experiment ? { experiment } : {}),
+    brand: readBrand(raw.brand),
+    labels: readLabels(raw.labels),
     videos,
     ...(raw.preview === true ? { preview: true } : {}),
   }
@@ -222,6 +465,18 @@ export function cueProductAt(cues: readonly ExperienceCue[], seconds: number): n
 export function activeProductAt(video: Pick<ExperienceVideo, 'products' | 'cues'>, seconds: number): number | null {
   const at = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
   return cueProductAt(video.cues, at) ?? video.products[0]?.productId ?? null
+}
+
+/**
+ * The second a product comes up — where the reel takes the video when the
+ * reader goes to its card: its first cue; without one, the start for the
+ * video's first product (the one shown from there, see `activeProductAt`);
+ * null for any other product the video never marks.
+ */
+export function productStartAt(video: Pick<ExperienceVideo, 'products' | 'cues'>, productId: number): number | null {
+  const cue = video.cues.find((c) => c.productId === productId)
+  if (cue) return cue.at
+  return video.products[0]?.productId === productId ? 0 : null
 }
 
 /**

@@ -14,12 +14,20 @@
  */
 
 import type {
+  StudioBrand,
   StudioCatalogProduct,
   StudioCue,
   StudioDraft,
+  StudioDraftInput,
   StudioExperience,
+  StudioLabelKey,
+  StudioLabels,
   StudioMedia,
   StudioMediaStatus,
+  StudioExperiment,
+  StudioExperimentVariant,
+  StudioPlayer,
+  StudioPlayerMode,
   StudioProductRef,
   StudioRevision,
   StudioVideo,
@@ -35,6 +43,10 @@ export const STUDIO_LIMITS = {
   cues: 60,
   /** Characters of the experience title and of a video title. */
   title: 120,
+  /** Characters of a brand's name over the video. */
+  brandName: 80,
+  /** Characters of one of the reel's texts. */
+  label: 40,
   themeTokens: 40,
   themeValue: 64,
   url: 2048,
@@ -107,11 +119,42 @@ export function fromMedia(raw: unknown): StudioMedia | null {
   }
 }
 
+/** The reel's texts, in the order the editor lists them. */
+export const LABEL_KEYS: readonly StudioLabelKey[] = ['products', 'cue', 'sale', 'freeShipping']
+
+/** What the player says when the reel says nothing (`<vio-reel>`'s own, Norwegian): the editor shows them as what an empty field means. */
+export const PLAYER_TEXTS: Readonly<Record<StudioLabelKey, string>> = {
+  products: 'Direkte kjøp',
+  cue: 'I videoen nå',
+  sale: 'Salg',
+  freeShipping: 'Fri frakt',
+}
+
+/** A brand as the service sends it: what it does not say is null. */
+export function fromBrand(raw: unknown): StudioBrand {
+  const b = isRecord(raw) ? raw : {}
+  return { name: textOrNull(b.name), logoUrl: textOrNull(b.logoUrl) }
+}
+
+/** The brand of a video: null when it says neither a name nor an avatar. */
+const fromVideoBrand = (raw: unknown): StudioBrand | null => {
+  const brand = fromBrand(raw)
+  return brand.name === null && brand.logoUrl === null ? null : brand
+}
+
+/** The texts as the service sends them: null = the player's own, '' = not shown. */
+export function fromLabels(raw: unknown): StudioLabels {
+  const l = isRecord(raw) ? raw : {}
+  const one = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+  return { products: one(l.products), cue: one(l.cue), sale: one(l.sale), freeShipping: one(l.freeShipping) }
+}
+
 function fromVideo(raw: unknown): StudioVideo {
   const v = isRecord(raw) ? raw : {}
   return {
     id: v.id == null ? '' : String(v.id),
     title: typeof v.title === 'string' ? v.title : '',
+    brand: fromVideoBrand(v.brand),
     mediaId: numOrNull(v.mediaId),
     products: list(v.products)
       .filter(isRecord)
@@ -136,20 +179,107 @@ export function fromDraft(raw: unknown): StudioDraft {
   const d = isRecord(raw) ? raw : {}
   const theme: Record<string, string> = {}
   if (isRecord(d.theme)) for (const [k, v] of Object.entries(d.theme)) theme[k] = String(v ?? '')
+  const experiment = fromExperiment(d.experiment)
   return {
     schemaVersion: typeof d.schemaVersion === 'number' ? d.schemaVersion : 1,
     theme,
+    player: fromPlayer(d.player),
+    // Only a draft that runs a test carries one.
+    ...(experiment ? { experiment } : {}),
+    brand: fromBrand(d.brand),
+    labels: fromLabels(d.labels),
     videos: list(d.videos).map(fromVideo),
+  }
+}
+
+/**
+ * Only an explicit `false` turns full screen off, and only `view` moves its
+ * opening to when the reader gets to the reel: a draft that does not say is
+ * the default — full screen, opened when the page loads.
+ */
+export function fromPlayer(raw: unknown): StudioPlayer {
+  const given = isRecord(raw) ? raw : {}
+  return {
+    fullscreen: given.fullscreen !== false,
+    opens: given.opens === 'view' ? 'view' : 'load',
+    // The first-time hints are on unless they are turned off: only that is said.
+    ...(given.hints === false ? { hints: false } : {}),
+  }
+}
+
+/** The one choice the editor shows for a player, and back. */
+export const playerMode = (player: StudioPlayer): StudioPlayerMode => (player.fullscreen ? player.opens : 'off')
+export const playerOfMode = (mode: StudioPlayerMode): StudioPlayer =>
+  mode === 'off' ? { fullscreen: false, opens: 'load' } : { fullscreen: true, opens: mode }
+
+// ── The A/B test of the player ──────────────────────────────────────────────
+
+/** An `experiment` as the service sends it; null when there is none (or it is not one). */
+export function fromExperiment(raw: unknown): StudioExperiment | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || !Array.isArray(raw.variants)) return null
+  return {
+    id: raw.id,
+    variants: raw.variants.filter(isRecord).map(
+      (v): StudioExperimentVariant => ({ id: String(v.id ?? ''), weight: Number(v.weight) || 0, player: fromPlayer(v.player) }),
+    ),
+  }
+}
+
+/** What each half of a new test gets until the editor says otherwise: A the full screen opened on load, B the reel in the article. */
+export const EXPERIMENT_DEFAULT_MODES: readonly [StudioPlayerMode, StudioPlayerMode] = ['load', 'off']
+
+/**
+ * An id for a NEW test: `ab-<date>-<six random characters>` (`ab-20261210-k3f9x2`).
+ * Lowercase letters, digits and hyphens, well within the service's 40 — and
+ * within what the analytics keep (`[A-Za-z0-9._:-]`, 64).
+ */
+export function newExperimentId(now: Date = new Date(), random: () => number = Math.random): string {
+  const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`
+  let tail = ''
+  for (let i = 0; i < 6; i++) tail += '0123456789abcdefghijklmnopqrstuvwxyz'[Math.min(35, Math.max(0, Math.floor(random() * 36)))]
+  return `ab-${day}-${tail}`
+}
+
+/** What the two halves of a test get, as the editor shows them; `null` for a test that is not two halves. */
+export function experimentModes(experiment: StudioExperiment | null | undefined): [StudioPlayerMode, StudioPlayerMode] | null {
+  const [a, b] = experiment?.variants ?? []
+  return a && b && experiment!.variants.length === 2 ? [playerMode(a.player), playerMode(b.player)] : null
+}
+
+/**
+ * The test for those two halves, split 50/50. While they are what the SAVED
+ * test has, it is that test — same id: going back to it is no change. As soon
+ * as a half gets something else it is another test, with a new id: the
+ * results of two different comparisons never end up under one.
+ */
+export function experimentFor(
+  a: StudioPlayerMode,
+  b: StudioPlayerMode,
+  saved: StudioExperiment | null | undefined,
+  newId: () => string = newExperimentId,
+): StudioExperiment {
+  const savedModes = experimentModes(saved)
+  if (saved && savedModes && savedModes[0] === a && savedModes[1] === b) return JSON.parse(JSON.stringify(saved)) as StudioExperiment
+  return {
+    id: newId(),
+    variants: [
+      { id: 'a', weight: 50, player: playerOfMode(a) },
+      { id: 'b', weight: 50, player: playerOfMode(b) },
+    ],
   }
 }
 
 export function fromRevision(raw: unknown): StudioRevision {
   const r = isRecord(raw) ? raw : {}
+  const experiment = fromExperiment(r.experiment)
   return {
     number: Number(r.number),
     publishedBy: textOrNull(r.publishedBy),
     publishedAt: textOrNull(r.publishedAt),
     videos: numOrNull(r.videos),
+    player: isRecord(r.player) ? fromPlayer(r.player) : null,
+    // Only a revision that went out with a test says one.
+    ...(experiment ? { experiment } : {}),
     document: r.document ?? null,
   }
 }
@@ -261,18 +391,36 @@ export const titleFromFileName = (name: unknown): string =>
     .slice(0, STUDIO_LIMITS.title)
 
 /** What travels in a save: no UI fields, numbers as numbers, cues by time. */
-export function normalizeDraft(draft: Partial<StudioDraft> | null | undefined): StudioDraft {
+export function normalizeDraft(draft: Partial<StudioDraftInput> | null | undefined): StudioDraft {
   const theme: Record<string, string> = {}
   for (const [name, value] of Object.entries(draft?.theme ?? {})) {
     const v = String(value ?? '').trim()
     if (v) theme[String(name).trim()] = v
   }
+  const brandOf = (raw: Partial<StudioBrand> | null | undefined): StudioBrand => ({
+    name: String(raw?.name ?? '').trim() || null,
+    logoUrl: String(raw?.logoUrl ?? '').trim() || null,
+  })
+  const labels = { products: null, cue: null, sale: null, freeShipping: null } as StudioLabels
+  // An empty text is kept: it is «do not show it», not «the player's own».
+  for (const key of LABEL_KEYS) {
+    const value = draft?.labels?.[key]
+    labels[key] = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : null
+  }
+  const test = fromExperiment(draft?.experiment)
+  const experiment = test && { id: test.id.trim(), variants: test.variants.map((v) => ({ ...v, id: v.id.trim() })) }
   return {
     schemaVersion: 1,
     theme,
+    player: fromPlayer(draft?.player),
+    // A draft without a test says nothing of one: the service reads that as none.
+    ...(experiment ? { experiment } : {}),
+    brand: brandOf(draft?.brand),
+    labels,
     videos: (draft?.videos ?? []).map((v) => ({
       id: String(v.id ?? '').trim(),
       title: String(v.title ?? '').trim(),
+      brand: ((brand) => (brand.name === null && brand.logoUrl === null ? null : brand))(brandOf(v.brand)),
       mediaId: v.mediaId == null || (v.mediaId as unknown) === '' ? null : Number(v.mediaId),
       products: (v.products ?? []).map((p) => ({
         productId: Number(p.productId),
@@ -291,6 +439,8 @@ export type DraftErrorCode =
   | 'video_id'
   | 'video_id_duplicate'
   | 'title_long'
+  | 'brand_name_long'
+  | 'label_long'
   | 'products_max'
   | 'product_invalid'
   | 'product_duplicate'
@@ -323,6 +473,19 @@ export function draftErrors(draft: Partial<StudioDraft> | null | undefined): Dra
   const errors: DraftError[] = []
   const push = (path: string, code: DraftErrorCode, message: string, extra: Partial<DraftError> = {}) =>
     errors.push({ path, code, message, ...extra })
+  const brandErrors = (brand: Partial<StudioBrand> | null | undefined, at: string): void => {
+    if (String(brand?.name ?? '').trim().length > STUDIO_LIMITS.brandName) {
+      push(`${at}.name`, 'brand_name_long', `Keep the name under ${STUDIO_LIMITS.brandName} characters.`)
+    }
+    const logo = String(brand?.logoUrl ?? '').trim()
+    if (logo && !isHttpsUrl(logo)) push(`${at}.logoUrl`, 'image_https', 'The image must be an https URL.')
+  }
+  brandErrors(draft?.brand, 'brand')
+  for (const key of LABEL_KEYS) {
+    if (String(draft?.labels?.[key] ?? '').trim().length > STUDIO_LIMITS.label) {
+      push(`labels.${key}`, 'label_long', `Keep the text under ${STUDIO_LIMITS.label} characters.`)
+    }
+  }
   const videos = draft?.videos ?? []
   if (videos.length > STUDIO_LIMITS.videos) push('videos', 'videos_max', `At most ${STUDIO_LIMITS.videos} videos.`)
   const ids = new Set<string>()
@@ -338,6 +501,7 @@ export function draftErrors(draft: Partial<StudioDraft> | null | undefined): Dra
     if (String(v.title ?? '').trim().length > STUDIO_LIMITS.title) {
       push(`${at}.title`, 'title_long', `Keep the title under ${STUDIO_LIMITS.title} characters.`)
     }
+    brandErrors(v.brand, `${at}.brand`)
     const products = v.products ?? []
     if (products.length > STUDIO_LIMITS.products) push(`${at}.products`, 'products_max', `At most ${STUDIO_LIMITS.products} products per video.`)
     const seen = new Set<number>()

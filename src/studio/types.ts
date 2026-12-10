@@ -30,21 +30,104 @@ export interface StudioCue {
   at: number
 }
 
+/**
+ * Whose reel it is, over the video: a name and an avatar. What is not said
+ * (null) is the brand's own in Vio (its profile) — nothing to keep in step.
+ * Said for the reel, or for one video when that one is of another brand.
+ */
+export interface StudioBrand {
+  name: string | null
+  /** The avatar's image (https). */
+  logoUrl: string | null
+}
+
+/**
+ * The reel's texts. null = the player's own (Norwegian); '' = not shown.
+ * `sale` may carry `{percent}`, which readers see as the discount.
+ */
+export interface StudioLabels {
+  products: string | null
+  cue: string | null
+  sale: string | null
+  freeShipping: string | null
+}
+
+export type StudioLabelKey = keyof StudioLabels
+
 export interface StudioVideo {
   /** Stable id (`video_id` in analytics): lowercase letters, digits, `-`, `_`. */
   id: string
   title: string
+  /** This video's brand, when it is not the reel's; null (or absent) = the reel's. */
+  brand?: StudioBrand | null
   /** The video file of this entry (a `StudioMedia.id`); null = none yet. */
   mediaId: number | null
   products: StudioProductRef[]
   cues: StudioCue[]
 }
 
+/**
+ * How the player behaves for readers. Decided here, in Vio, and published with
+ * the experience: the publisher's page is not changed to try another
+ * configuration, and each revision keeps the one it went out with (ADR-0054).
+ */
+export interface StudioPlayer {
+  /** The reel can cover the whole screen, its videos a feed. Off: it stays in the article, its videos one below the other. */
+  fullscreen: boolean
+  /** With full screen on, when the reel covers the screen by itself: when the page loads, or when the reader gets to it. */
+  opens: StudioOpens
+  /**
+   * The first-time hints — the finger that shows a reader, once, how to swipe
+   * to the next video, move through the products and open one. On unless
+   * this is `false`; a player that has them does not carry the key.
+   */
+  hints?: boolean
+}
+
+export type StudioOpens = 'load' | 'view'
+/** The three settings a player can have, as one value: full screen opened on load, full screen opened when reached, or none («Standard»). */
+export type StudioPlayerMode = StudioOpens | 'off'
+
+/** One half of an A/B test: its share of the readers (of 100) and the player they get. */
+export interface StudioExperimentVariant {
+  id: string
+  weight: number
+  player: StudioPlayer
+}
+
+/**
+ * An A/B test of the player: while a draft has one, every reader of the
+ * published reel is split between its two halves and gets their half's
+ * player instead of the draft's own — and the results say each half apart.
+ * Its `id` is new for every new test (`newExperimentId`), so the results of
+ * two tests never mix.
+ */
+export interface StudioExperiment {
+  id: string
+  variants: StudioExperimentVariant[]
+}
+
 export interface StudioDraft {
   schemaVersion: number
   /** `--vio-*` tokens the reel applies on itself. */
   theme: Record<string, string>
+  player: StudioPlayer
+  /** The A/B test of the player; null (or absent) = none: one fixed player, the draft's. */
+  experiment?: StudioExperiment | null
+  brand: StudioBrand
+  labels: StudioLabels
   videos: StudioVideo[]
+}
+
+/**
+ * A draft as a host hands it to a save or a create: without `player` (or
+ * without `opens`), the default — full screen, opened when the page loads;
+ * without `brand` or `labels`, the brand's own and the player's texts.
+ */
+export type StudioDraftInput = Omit<StudioDraft, 'player' | 'brand' | 'labels'> & {
+  player?: Partial<StudioPlayer>
+  brand?: Partial<StudioBrand> | null
+  labels?: Partial<StudioLabels> | null
 }
 
 export type StudioMediaStatus = 'pending' | 'ready' | 'error'
@@ -80,6 +163,10 @@ export interface StudioRevision {
   publishedAt: string | null
   /** How many videos the revision has. */
   videos: number | null
+  /** The configuration the revision went out with; null when the service did not say. */
+  player: StudioPlayer | null
+  /** The A/B test the revision went out with; absent when it had none. */
+  experiment?: StudioExperiment | null
   /** The published document; only `GET /:id/revisions` brings it. */
   document: unknown
 }
@@ -139,7 +226,7 @@ export interface StudioDraftPatch {
   sponsorId?: number
   /** null lets go of the slot. */
   slotId?: number | null
-  draft?: StudioDraft
+  draft?: StudioDraftInput
 }
 
 export interface StudioCreateInput {
@@ -147,5 +234,5 @@ export interface StudioCreateInput {
   title: string
   sponsorId?: number
   slotId?: number | null
-  draft?: StudioDraft
+  draft?: StudioDraftInput
 }

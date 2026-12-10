@@ -8,6 +8,8 @@ import {
   isAppleEngine,
   prefetchHlsStart,
   resetHlsPrefetch,
+  savesData,
+  START_ONLY_SECONDS,
   startBandwidthEstimate,
   wantsHlsJs,
   type HlsConstructor,
@@ -37,7 +39,14 @@ const safari = () => browser({ vendor: 'Apple Computer, Inc.', nativeHls: true, 
 const iphone = () => browser({ vendor: 'Apple Computer, Inc.', nativeHls: true, mse: false })
 
 function fakeHls(supported = true) {
-  const made: Array<{ config: Record<string, unknown>; loadSource: ReturnType<typeof vi.fn>; attachMedia: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }> = []
+  const made: Array<{
+    config: Record<string, unknown>
+    loadSource: ReturnType<typeof vi.fn>
+    attachMedia: ReturnType<typeof vi.fn>
+    destroy: ReturnType<typeof vi.fn>
+    stopLoad: ReturnType<typeof vi.fn>
+    startLoad: ReturnType<typeof vi.fn>
+  }> = []
   class Hls {
     static isSupported() {
       return supported
@@ -45,6 +54,8 @@ function fakeHls(supported = true) {
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
+    stopLoad = vi.fn()
+    startLoad = vi.fn()
     constructor(readonly config: Record<string, unknown> = {}) {
       made.push(this)
     }
@@ -117,6 +128,100 @@ describe('which player', () => {
     const b = document.createElement('video')
     await attachSource(b, HLS, { load: async () => fakeHls(false).Hls })
     expect(b.getAttribute('src')).toBe(HLS)
+  })
+})
+
+describe('how far ahead a video downloads (Angelo, 2026-12-10: the next video is ready)', () => {
+  it('a neighbour played by hls.js is held to its first piece before anything is asked for, and let go when it is the one on screen', async () => {
+    chrome({ downlink: 10 })
+    const { Hls, made } = fakeHls()
+    // What hls.js would keep ahead by itself: `hlsConfig` says 12 s at least, and its own ceiling is far above.
+    const ahead: Array<Record<string, unknown>> = []
+    const video = document.createElement('video')
+    const load = async () => {
+      const Wrapped = function (this: unknown, config: Record<string, unknown>) {
+        const hls = new (Hls as unknown as new (c: Record<string, unknown>) => { config: Record<string, unknown>; loadSource: ReturnType<typeof vi.fn> })({ ...config, maxMaxBufferLength: 600 })
+        // At the moment the manifest is asked for the limit is already there: no piece is downloaded before it.
+        hls.loadSource.mockImplementation(() => ahead.push({ ...hls.config }))
+        return hls
+      } as unknown as HlsConstructor
+      ;(Wrapped as unknown as { isSupported: () => boolean }).isSupported = () => true
+      return Wrapped
+    }
+    const attached = await attachSource(video, HLS, { load, buffer: 'start' })
+    expect(attached.player).toBe('hls.js')
+    expect(START_ONLY_SECONDS).toBeLessThan(4)
+    expect(ahead).toHaveLength(1)
+    expect(ahead[0]).toMatchObject({ maxBufferLength: START_ONLY_SECONDS, maxMaxBufferLength: START_ONLY_SECONDS })
+    // The one on screen: back to what the player wants.
+    attached.buffer('all')
+    expect(made[0]!.config).toMatchObject({ maxBufferLength: 12, maxMaxBufferLength: 600 })
+    // The reader moved on: it keeps what it has and asks for no more.
+    attached.buffer('start')
+    expect(made[0]!.config).toMatchObject({ maxBufferLength: START_ONLY_SECONDS, maxMaxBufferLength: START_ONLY_SECONDS })
+  })
+
+  it('the video on screen is attached with no limit of ours', async () => {
+    chrome({ downlink: 10 })
+    const { Hls, made } = fakeHls()
+    const attached = await attachSource(document.createElement('video'), HLS, { load: async () => Hls })
+    expect(made[0]!.config.maxBufferLength).toBe(12)
+    expect(made[0]!.config.maxMaxBufferLength).toBeUndefined()
+    // Held and let go again, nothing of ours is left behind.
+    attached.buffer('start')
+    attached.buffer('all')
+    expect(made[0]!.config.maxBufferLength).toBe(12)
+    expect('maxMaxBufferLength' in made[0]!.config).toBe(false)
+  })
+
+  it('a video the reader left asks for nothing more — what was on its way included — and goes on from where it is when it is wanted again', async () => {
+    chrome({ downlink: 10 })
+    const { Hls, made } = fakeHls()
+    const video = document.createElement('video')
+    let ready = 0
+    Object.defineProperty(video, 'readyState', { configurable: true, get: () => ready })
+    const attached = await attachSource(video, HLS, { load: async () => Hls })
+    const hls = made[0]!
+    // A stream stopped before the player knows it never comes back: till then it is only held to its start.
+    attached.buffer('none')
+    expect(hls.stopLoad).not.toHaveBeenCalled()
+    expect(hls.config.maxBufferLength).toBe(START_ONLY_SECONDS)
+
+    ready = 1
+    attached.buffer('none')
+    attached.buffer('none')
+    expect(hls.stopLoad).toHaveBeenCalledTimes(1)
+    expect(hls.startLoad).not.toHaveBeenCalled()
+
+    // The next one again: on to its start. Then the one on screen: as far as the player wants. Asked to go on once.
+    attached.buffer('start')
+    expect(hls.startLoad.mock.calls).toEqual([[-1]])
+    expect(hls.config.maxBufferLength).toBe(START_ONLY_SECONDS)
+    attached.buffer('all')
+    attached.buffer('all')
+    expect(hls.startLoad).toHaveBeenCalledTimes(1)
+    expect(hls.config.maxBufferLength).toBe(12)
+    expect(hls.stopLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it("the browser's own player is not ours to hold: the handle says who plays, and holding it changes nothing", async () => {
+    iphone()
+    const video = document.createElement('video')
+    const attached = await attachSource(video, HLS, { load: vi.fn(), buffer: 'start' })
+    expect(attached.player).toBe('browser')
+    expect(() => attached.buffer('start')).not.toThrow()
+    expect(() => attached.buffer('none')).not.toThrow()
+    expect(() => attached.buffer('all')).not.toThrow()
+    expect(video.getAttribute('src')).toBe(HLS)
+  })
+
+  it('Save-Data is read from the browser, and is «no» where the browser does not say', () => {
+    chrome({ downlink: 10, saveData: true })
+    expect(savesData()).toBe(true)
+    chrome({ downlink: 10 })
+    expect(savesData()).toBe(false)
+    safari()
+    expect(savesData()).toBe(false)
   })
 })
 

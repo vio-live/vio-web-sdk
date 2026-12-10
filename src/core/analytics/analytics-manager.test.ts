@@ -303,6 +303,51 @@ describe('UI auto-instrumentation', () => {
     expect(commerce.items[0]!.price).toBe(300)
     m.stop()
   })
+
+  it('a product click from a reel that runs an A/B test says the test and the half — `experimentVariantId`, the product’s variant is another thing', async () => {
+    initVio()
+    const m = new AnalyticsManager()
+    m.start({ host: 'custom' })
+    const win = (globalThis as Record<string, unknown> as { window: Window }).window
+    const click = (detail: Record<string, unknown>) =>
+      win.dispatchEvent(new CustomEvent('vio:product-click', { detail: { productId: 408948, sponsorId: 9, ...detail } }) as unknown as Event)
+    const reel = { experienceId: 7, revision: 3, videoId: 'look-1', videoIndex: 0 }
+    click({ ...reel, experimentId: 'fullscreen-2026-12', experimentVariantId: 'b' })
+    // A reel without a test; half a pair; a card that is in no reel; a product variant that is no half.
+    click(reel)
+    click({ ...reel, experimentId: 'fullscreen-2026-12' })
+    click({ experimentId: 'fullscreen-2026-12', experimentVariantId: 'b' })
+    click({ ...reel, experimentId: 'fullscreen-2026-12', variantId: 12345 })
+    await m.flush()
+    const clicks = flushedBatches.flatMap((b) => b.events).filter((e) => e.name === 'select_item').map((e) => e.context as Record<string, unknown>)
+    expect(clicks).toHaveLength(5)
+    expect(clicks[0]).toMatchObject({ experience_id: 7, experience_revision: 3, video_id: 'look-1', experiment_id: 'fullscreen-2026-12', variant_id: 'b' })
+    for (const context of clicks.slice(1)) {
+      expect(context).not.toHaveProperty('experiment_id')
+      expect(context).not.toHaveProperty('variant_id')
+    }
+    m.stop()
+  })
+
+  it('`experiment_exposure` is an event of the SDK’s own list, with the test and the half in its context', async () => {
+    initVio()
+    const m = new AnalyticsManager()
+    m.start({ host: 'custom' })
+    m.track('experiment_exposure', {
+      context: { campaignId: 12, sponsorId: 9, experienceId: 7, experienceRevision: 3, experimentId: 'fullscreen-2026-12', variantId: 'a' },
+    })
+    await m.flush()
+    const exposure = flushedBatches.flatMap((b) => b.events).find((e) => e.name === 'experiment_exposure') as Record<string, unknown>
+    expect(exposure.context).toMatchObject({
+      campaign_id: 12,
+      sponsor_id: 9,
+      experience_id: 7,
+      experience_revision: 3,
+      experiment_id: 'fullscreen-2026-12',
+      variant_id: 'a',
+    })
+    m.stop()
+  })
 })
 
 describe('host attribution', () => {
@@ -407,6 +452,39 @@ describe('consentimiento (ePrivacy) y diagnósticos', () => {
 
     expect(ls().getItem('vio.anon.v1')).toBeNull()
     expect(ls().getItem('vio.session.v1')).toBeNull()
+    m.stop()
+  })
+
+  it('`mayPersist`: what an element of the SDK asks before it keeps something for a reader — and a withdrawn consent takes the A/B halves too', () => {
+    initVio()
+    // In a browser `localStorage` is `window.localStorage`; this fake window only has the second.
+    const stored = new Map<string, string>([
+      ['vio.ab.fullscreen-2026-12', 'b'],
+      ['cms.theme', 'dark'],
+    ])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+      removeItem: (k: string) => void stored.delete(k),
+      key: (i: number) => Array.from(stored.keys())[i] ?? null,
+      get length() {
+        return stored.size
+      },
+    })
+
+    const open = new AnalyticsManager()
+    open.start({ host: 'custom' })
+    expect(open.mayPersist).toBe(true)
+    open.stop()
+
+    const m = new AnalyticsManager()
+    m.start({ host: 'custom', requireConsent: true })
+    expect(m.mayPersist).toBe(false)
+    m.setConsent(true)
+    expect(m.mayPersist).toBe(true)
+    m.setConsent(false)
+    expect(m.mayPersist).toBe(false)
+    expect(Array.from(stored.keys())).toEqual(['cms.theme'])
     m.stop()
   })
 

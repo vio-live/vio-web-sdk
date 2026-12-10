@@ -103,6 +103,18 @@ export {
   type ExperienceMedia,
   type CachedExperience,
 } from './experience.js'
+// A/B tests of a reel's player (an experience's `experiment`): the half a reader gets, kept per browser and test.
+export { readExperiment, type ExperienceExperiment, type ExperienceExperimentVariant } from './experience.js'
+export {
+  placeReader,
+  pickVariant,
+  rememberedVariant,
+  forgetVariant,
+  experimentStorageKey,
+  EXPERIMENT_STORAGE_PREFIX,
+  type ExperimentAssignment,
+  type ExperimentPlacement,
+} from './experiment.js'
 export { CommerceClient, createCommerceClient } from './api/commerce.js'
 
 // Server-side cart / checkout GraphQL (Vio Commerce)

@@ -85,11 +85,38 @@ export const studioStyles = css`
   label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--_muted); min-width: 0; }
   label.field > span:first-child { font-weight: 600; }
   .field-error { color: var(--_danger); font-size: 12px; margin-top: 2px; }
+  label.check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  label.check input { margin: 3px 0 0; flex: none; }
+  label.check > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  label.check .check-title { font-weight: 600; }
+  label.check .muted { font-size: 12px; }
+  .choices { display: grid; gap: 12px; }
+  /* What a choice opens into: when full screen opens, the two halves of an A/B test. */
+  .choice { display: grid; gap: 10px; min-width: 0; }
+  .choices.sub { margin-left: 26px; gap: 8px; }
+  .choices.sub .row.halves { align-items: flex-end; }
+  .choices.sub .row.halves label.field { flex: 1 1 180px; }
+  [data-preview-halves] { margin: 0 0 10px; align-items: center; }
+  /* A switch under the choices of a section, apart from them. */
+  label.check.hints { margin-top: var(--_gap); padding-top: var(--_gap); border-top: 1px solid var(--_border); }
+  [data-preview-halves] .btn[aria-pressed='true'] { border-color: var(--_text); font-weight: 600; }
 
   /* ── Sections ── */
   .section { border: 1px solid var(--_border); border-radius: var(--_radius); background: var(--_surface); padding: var(--_gap); min-width: 0; }
   .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--_gap-sm); flex-wrap: wrap; margin-bottom: 4px; }
   .section-blurb { color: var(--_muted); font-size: 12px; margin-bottom: 12px; }
+  /* A text of the reel: its field, and «Hide» beside it. */
+  .text-row { display: flex; align-items: flex-end; gap: 12px; min-width: 0; }
+  .text-row label.field { flex: 1; }
+  .text-row label.hide { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 8px; font-size: 12px; color: var(--_muted); white-space: nowrap; cursor: pointer; }
+  .text-row label.hide input { margin: 0; }
+  .brand-row { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+  .brand-row .theme-grid { flex: 1; min-width: 0; }
+  .avatar-preview { flex: none; width: 44px; height: 44px; margin-top: 18px; border-radius: 50%; overflow: hidden; background: var(--_line, #e5e5e5); }
+  .avatar-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  details.video-brand { margin-top: 12px; }
+  details.video-brand > summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+  details.video-brand .section-blurb { margin: 8px 0; }
   details.section > summary { cursor: pointer; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
   details.section[open] > summary { margin-bottom: 12px; }
 

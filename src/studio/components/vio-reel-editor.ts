@@ -47,18 +47,27 @@ import { repeat } from 'lit/directives/repeat.js'
 import { attachSource, type AttachedSource } from '../../ui/hls.js'
 import { StudioClient, type StudioTransport } from '../client.js'
 import {
+  LABEL_KEYS,
+  PLAYER_TEXTS,
   STUDIO_LIMITS,
   THEME_TOKENS,
   activeCueProductId,
   cueTime,
   draftErrors,
   errorAt,
+  EXPERIMENT_DEFAULT_MODES,
+  experimentFor,
+  experimentModes,
+  fromExperiment,
+  fromPlayer,
   furtherMedia,
   isDefaultVideoTitle,
   isHttpsUrl,
   isThemeValue,
   localErrorPath,
   mediaUsedElsewhere,
+  playerMode,
+  playerOfMode,
   priceLabel,
   revisionMediaIds,
   searchCatalog,
@@ -72,11 +81,17 @@ import { dateTimeText, errorText, studioStrings, type StudioStrings } from '../i
 import { pageSdk } from '../sdk.js'
 import { studioStyles } from '../styles.js'
 import type {
+  StudioBrand,
   StudioCatalogProduct,
   StudioCreatedMedia,
   StudioDraft,
   StudioExperience,
+  StudioExperiment,
+  StudioLabelKey,
   StudioMedia,
+  StudioOpens,
+  StudioPlayer,
+  StudioPlayerMode,
   StudioProductRef,
   StudioRevision,
   StudioSlot,
@@ -160,10 +175,25 @@ type PreviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; doc: Record<string, unknown>; campaign: string | undefined }
 
-const emptyForm = (): EditorForm => ({ title: '', slotId: null, draft: { schemaVersion: 1, theme: {}, videos: [] } })
+const emptyForm = (): EditorForm => ({
+  title: '',
+  slotId: null,
+  draft: {
+    schemaVersion: 1,
+    theme: {},
+    player: { fullscreen: true, opens: 'load' },
+    brand: { name: null, logoUrl: null },
+    labels: { products: null, cue: null, sale: null, freeShipping: null },
+    videos: [],
+  },
+})
 const toForm = (exp: StudioExperience): EditorForm =>
   JSON.parse(JSON.stringify({ title: exp.title, slotId: exp.slotId, draft: exp.draft })) as EditorForm
-const snapshot = (form: EditorForm): string => JSON.stringify({ title: form.title, slotId: form.slotId, draft: form.draft })
+/** The A/B test goes apart: «none» is the same whether the draft has no `experiment` or a null one, wherever the key sits. */
+const snapshot = (form: EditorForm): string => {
+  const { experiment, ...draft } = form.draft
+  return JSON.stringify({ title: form.title, slotId: form.slotId, draft, experiment: experiment ?? null })
+}
 
 const isHlsManifest = (url: string): boolean => /\.m3u8(\?|#|$)/i.test(url)
 
@@ -189,6 +219,13 @@ export class VioReelEditor extends LitElement {
   @property({ type: String }) override lang = 'en'
   /** Hide the Back button (a host with its own way out). */
   @property({ type: Boolean, attribute: 'no-close' }) noClose = false
+  /**
+   * Offer «A/B test» in Player: readers split in two halves, each with its
+   * own player. Off by default — tests are set by the Vio team, whose
+   * dashboard turns this on; an editor without it shows «Full screen» and
+   * «Standard» only, and leaves a test that is running as it is.
+   */
+  @property({ type: Boolean, attribute: 'allow-experiments' }) allowExperiments = false
 
   @state() private phase: Phase = 'idle'
   @state() private exp: StudioExperience | null = null
@@ -205,6 +242,8 @@ export class VioReelEditor extends LitElement {
   @state() private dialog: DialogSpec | null = null
   @state() private dialogBusy = false
   @state() private preview: PreviewState | null = null
+  /** Which half of an A/B test the preview shows (`a`, `b`). */
+  @state() private previewHalf = 'a'
   @state() private catalog: StudioCatalogProduct[] | null = null
   @state() private catalogError: StudioErrorInfo | null = null
   @state() private query = ''
@@ -221,6 +260,10 @@ export class VioReelEditor extends LitElement {
   /** The form as the service has it, as a snapshot. */
   private baseline = snapshot(emptyForm())
   private baselineTitle = ''
+  /** The A/B test of the draft as the service has it: going back to its halves is going back to it, same id. */
+  private savedExperiment: StudioExperiment | null = null
+  /** The draft's own player as the service has it, next to that test. */
+  private savedPlayer: StudioPlayer | null = null
   private dirty = false
   private localErrors: DraftError[] = []
   /** What the service refused in the last save, by field. */
@@ -328,6 +371,8 @@ export class VioReelEditor extends LitElement {
   private setBaseline(form: EditorForm): void {
     this.baseline = snapshot(form)
     this.baselineTitle = form.title
+    this.savedExperiment = fromExperiment(JSON.parse(JSON.stringify(form.draft.experiment ?? null)))
+    this.savedPlayer = { ...form.draft.player }
   }
 
   private focusIn(selector: string): void {
@@ -755,6 +800,68 @@ export class VioReelEditor extends LitElement {
     this.touch()
   }
 
+  /**
+   * One fixed player for every reader: part of the draft, so it is saved and
+   * published like the rest (ADR-0054). In an editor that sets A/B tests,
+   * choosing it ends the test of the draft; in one that does not, a test that
+   * is running is not this editor's to end.
+   */
+  private setPlayer(change: Partial<StudioPlayer>): void {
+    this.form.draft.player = { ...this.form.draft.player, ...change }
+    if (this.allowExperiments) delete this.form.draft.experiment
+    this.touch()
+  }
+
+  /**
+   * The first-time hints, for every reader of the reel — whatever the player,
+   * and in both halves of an A/B test (it does not end one). On is the
+   * default and is not said: the draft carries `hints` only to turn them off.
+   */
+  private setHints(on: boolean): void {
+    const { hints: _was, ...player } = this.form.draft.player
+    this.form.draft.player = on ? player : { ...player, hints: false }
+    this.touch()
+  }
+
+  /**
+   * The A/B test: every reader split 50/50 between two halves. Turned on, it
+   * is the saved test again if the draft had one, else a new one — half A
+   * the full screen opened on load, half B the reel in the article. A half
+   * that gets something else makes it another test, with a new id
+   * (`experimentFor`), so two comparisons never share results.
+   */
+  private setSplit(half?: 0 | 1, mode?: StudioPlayerMode): void {
+    const draft = this.form.draft
+    const modes = experimentModes(draft.experiment) ?? experimentModes(this.savedExperiment) ?? [...EXPERIMENT_DEFAULT_MODES]
+    if (half !== undefined && mode) modes[half] = mode
+    // Back to the test the draft was saved with (a look at «Standard», then «A/B test» again): the saved draft, nothing changed.
+    // (How the reel uses the screen, that is: the first-time hints are a setting of their own and stay as they are now.)
+    else if (!draft.experiment && this.savedExperiment && this.savedPlayer) {
+      draft.player = { ...draft.player, fullscreen: this.savedPlayer.fullscreen, opens: this.savedPlayer.opens }
+    }
+    draft.experiment = experimentFor(modes[0], modes[1], this.savedExperiment)
+    this.touch()
+  }
+
+  /** Who the reel is of, when not the brand's own name and avatar: part of the draft, published with it. An empty field is «not said». */
+  private setBrand(change: Partial<StudioBrand>): void {
+    this.form.draft.brand = { ...this.form.draft.brand, ...change }
+    this.touch()
+  }
+
+  /** The brand of one video; with neither a name nor an avatar it is the reel's again. */
+  private setVideoBrand(video: StudioVideo, change: Partial<StudioBrand>): void {
+    const brand = { name: null, logoUrl: null, ...(video.brand ?? {}), ...change }
+    video.brand = brand.name || brand.logoUrl ? brand : null
+    this.touch()
+  }
+
+  /** One of the reel's texts: null = the player's own, '' = not shown. */
+  private setLabel(key: StudioLabelKey, value: string | null): void {
+    this.form.draft.labels = { ...this.form.draft.labels, [key]: value }
+    this.touch()
+  }
+
   private setTheme(name: string, value: string): void {
     const theme = this.form.draft.theme
     if (value.trim() === '') delete theme[name]
@@ -850,6 +957,11 @@ export class VioReelEditor extends LitElement {
     this.form.slotId = server.slotId
     this.form.draft.schemaVersion = server.draft.schemaVersion
     this.form.draft.theme = server.draft.theme
+    this.form.draft.player = server.draft.player
+    if (server.draft.experiment) this.form.draft.experiment = server.draft.experiment
+    else delete this.form.draft.experiment
+    this.form.draft.brand = server.draft.brand
+    this.form.draft.labels = server.draft.labels
     const mine = this.form.draft.videos
     const theirs = server.draft.videos
     if (mine.length !== theirs.length) {
@@ -861,6 +973,7 @@ export class VioReelEditor extends LitElement {
       const from = theirs[i]!
       video.id = from.id
       video.title = from.title
+      video.brand = from.brand ?? null
       video.mediaId = from.mediaId
       video.cues = from.cues
       if (video.products.length === from.products.length) video.products.forEach((p, j) => Object.assign(p, from.products[j]))
@@ -1149,6 +1262,51 @@ export class VioReelEditor extends LitElement {
     return undefined
   }
 
+  /**
+   * A draft that runs an A/B test has no one player to preview: readers get
+   * one of its two halves. The preview shows a half — A first — and the
+   * buttons above it switch. (The reel in a preview splits nobody: it shows
+   * the player of the document it is given.)
+   */
+  private previewDocument(doc: Record<string, unknown>): Record<string, unknown> {
+    const test = fromExperiment(doc.experiment)
+    const variant = test && experimentModes(test) ? (test.variants.find((v) => v.id === this.previewHalf) ?? test.variants[0]!) : null
+    if (!variant) return doc
+    // The same object for the same half: the reel loads again only when what it is given changes.
+    if (this.previewShown?.doc !== doc || this.previewShown.half !== variant.id) {
+      // As for a reader: the half's player, and the draft's own word on the first-time hints.
+      const off = fromPlayer(doc.player).hints === false && variant.player.hints !== false
+      this.previewShown = { doc, half: variant.id, shown: { ...doc, player: off ? { ...variant.player, hints: false } : variant.player } }
+    }
+    return this.previewShown.shown
+  }
+  private previewShown: { doc: Record<string, unknown>; half: string; shown: Record<string, unknown> } | null = null
+
+  private renderPreviewHalves(): TemplateResult | typeof nothing {
+    const preview = this.preview
+    if (preview?.status !== 'ready') return nothing
+    const test = fromExperiment(preview.doc.experiment)
+    if (!test || !experimentModes(test)) return nothing
+    const t = this.t
+    const shown = test.variants.some((v) => v.id === this.previewHalf) ? this.previewHalf : test.variants[0]!.id
+    return html`
+      <div class="row" role="group" aria-label=${t.previewHalfLabel} data-preview-halves>
+        <span class="muted">${t.previewSplit}</span>
+        ${test.variants.map(
+          (v) => html`<button
+            type="button"
+            class="btn small"
+            data-preview-half=${v.id}
+            aria-pressed=${v.id === shown ? 'true' : 'false'}
+            @click=${() => (this.previewHalf = v.id)}
+          >
+            ${t.splitHalf(v.id.toUpperCase())}
+          </button>`,
+        )}
+      </div>
+    `
+  }
+
   private closePreview(): void {
     this.previewToken++
     this.preview = null
@@ -1220,7 +1378,7 @@ export class VioReelEditor extends LitElement {
           <div class="root" part="editor" role="group" aria-label=${t.editorLabel}>
             ${this.renderHeader()} ${this.renderNotices()} ${this.renderPlacement()}
             <div class="cols">${this.renderVideos()} ${this.renderSelected()}</div>
-            ${this.renderTheme()} ${this.renderHistory()}
+            ${this.renderBrand()} ${this.renderTexts()} ${this.renderPlayer()} ${this.renderTheme()} ${this.renderHistory()}
             <div class="danger-zone">
               <button type="button" class="btn danger" data-action="delete" @click=${() => this.askDelete()}>${t.deleteExperience}</button>
             </div>
@@ -1567,7 +1725,137 @@ export class VioReelEditor extends LitElement {
           </div>
           <div class="side">${this.renderProducts(video, index, activeId)} ${this.renderCues(video, index)}</div>
         </div>
+        ${this.renderVideoBrand(video, index, name)}
       </section>
+    `
+  }
+
+  /** The two fields of a brand: its name and its avatar's image, with the image beside them once it is an https one. */
+  private renderBrandFields(
+    brand: StudioBrand | null | undefined,
+    path: string,
+    set: (change: Partial<StudioBrand>) => void,
+    labels: { name?: string; avatar?: string } = {},
+  ): TemplateResult {
+    const t = this.t
+    const name = brand?.name ?? ''
+    const logo = brand?.logoUrl ?? ''
+    const nameError = this.errorFor(`${path}.name`)
+    const logoError = this.errorFor(`${path}.logoUrl`) ?? (logo.trim() && !isHttpsUrl(logo.trim()) ? t.validation.image_https() : null)
+    return html`
+      <div class="brand-row">
+        <div class="theme-grid">
+          <label class="field">
+            <span>${t.brandName}</span>
+            <input
+              type="text"
+              data-brand-name
+              maxlength=${STUDIO_LIMITS.brandName}
+              aria-label=${ifDefined(labels.name)}
+              aria-invalid=${nameError ? 'true' : 'false'}
+              placeholder=${t.brandFromProfile}
+              .value=${live(name)}
+              @input=${(e: Event) => set({ name: (e.target as HTMLInputElement).value || null })}
+            />
+            ${nameError ? html`<span class="field-error" role="alert">${nameError}</span>` : nothing}
+          </label>
+          <label class="field">
+            <span>${t.brandAvatar}</span>
+            <input
+              type="url"
+              class="mono"
+              data-brand-avatar
+              aria-label=${ifDefined(labels.avatar)}
+              aria-invalid=${logoError ? 'true' : 'false'}
+              placeholder=${t.brandAvatarPlaceholder}
+              .value=${live(logo)}
+              @input=${(e: Event) => set({ logoUrl: (e.target as HTMLInputElement).value || null })}
+            />
+            ${logoError ? html`<span class="field-error" role="alert">${logoError}</span>` : html`<span class="hint">${t.brandAvatarHint}</span>`}
+          </label>
+        </div>
+        ${logo.trim() && !logoError ? html`<span class="avatar-preview" data-avatar-preview><img src=${logo.trim()} alt="" /></span>` : nothing}
+      </div>
+    `
+  }
+
+  /** Whose reel it is: nothing said is the brand's own name and logo in Vio. */
+  private renderBrand(): TemplateResult {
+    const t = this.t
+    return html`
+      <details class="section" data-brand>
+        <summary>${t.brand}</summary>
+        <p class="section-blurb">${t.brandBlurb}</p>
+        ${this.renderBrandFields(this.form.draft.brand, 'brand', (change) => this.setBrand(change))}
+      </details>
+    `
+  }
+
+  /** A video of another brand than the reel's (a shop that sells several). */
+  private renderVideoBrand(video: StudioVideo, index: number, name: string): TemplateResult {
+    const t = this.t
+    const said = !!(video.brand?.name || video.brand?.logoUrl)
+    return html`
+      <details class="video-brand" data-video-brand ?open=${said}>
+        <summary>${t.videoBrand}</summary>
+        <p class="section-blurb">${t.videoBrandBlurb}</p>
+        ${this.renderBrandFields(video.brand, `videos[${index}].brand`, (change) => this.setVideoBrand(video, change), {
+          name: t.videoBrandNameLabel(name),
+          avatar: t.videoBrandAvatarLabel(name),
+        })}
+      </details>
+    `
+  }
+
+  /**
+   * The reel's texts. An empty field is the player's own text (shown as the
+   * placeholder); «Hide» is a text that is not shown at all.
+   */
+  private renderTexts(): TemplateResult {
+    const t = this.t
+    const labels = this.form.draft.labels
+    return html`
+      <details class="section" data-texts>
+        <summary>${t.texts}</summary>
+        <p class="section-blurb">${t.textsBlurb}</p>
+        <div class="theme-grid">
+          ${LABEL_KEYS.map((key) => {
+            const value = labels[key]
+            const hidden = value === ''
+            const error = this.errorFor(`labels.${key}`)
+            return html`<div class="text-row">
+              <label class="field">
+                <span>${t.textLabels[key]}</span>
+                <input
+                  type="text"
+                  data-text=${key}
+                  maxlength=${STUDIO_LIMITS.label}
+                  aria-invalid=${error ? 'true' : 'false'}
+                  placeholder=${hidden ? '' : PLAYER_TEXTS[key]}
+                  ?disabled=${hidden}
+                  .value=${live(value ?? '')}
+                  @input=${(e: Event) => this.setLabel(key, (e.target as HTMLInputElement).value || null)}
+                />
+                ${error
+                  ? html`<span class="field-error" role="alert">${error}</span>`
+                  : key === 'sale'
+                    ? html`<span class="hint">${t.textSaleHint}</span>`
+                    : nothing}
+              </label>
+              <label class="hide">
+                <input
+                  type="checkbox"
+                  data-text-hide=${key}
+                  aria-label=${t.textHideLabel(t.textLabels[key])}
+                  .checked=${hidden}
+                  @change=${(e: Event) => this.setLabel(key, (e.target as HTMLInputElement).checked ? '' : null)}
+                />
+                ${t.textHide}
+              </label>
+            </div>`
+          })}
+        </div>
+      </details>
     `
   }
 
@@ -1893,6 +2181,128 @@ export class VioReelEditor extends LitElement {
     `
   }
 
+  /**
+   * One choice: «Full screen» — with when it opens, as the page loads or when
+   * the reader gets to the reel —, «Standard» (the reel in the article, its
+   * videos one below the other) or, in an editor that sets them, «A/B test»:
+   * readers split in two halves, each with one of those players. «Standard»
+   * keeps which opening it was, so «Full screen» goes back to it.
+   */
+  private renderPlayer(): TemplateResult {
+    const t = this.t
+    const draft = this.form.draft
+    const split = this.allowExperiments ? experimentModes(draft.experiment) : null
+    const mode = playerMode(draft.player)
+    const fixed = (value: StudioPlayerMode): boolean => !split && mode === value
+    const opening = (value: StudioOpens, title: string, text: string) => html`
+      <label class="check">
+        <input type="radio" name="player-opens" data-player-mode=${value} .checked=${fixed(value)} @change=${() => this.setPlayer(playerOfMode(value))} />
+        <span>
+          <span class="check-title">${title}</span>
+          <span class="muted">${text}</span>
+        </span>
+      </label>
+    `
+    const half = (index: 0 | 1, letter: string) => html`
+      <label class="field">
+        <span>${t.splitHalf(letter)}</span>
+        <select
+          data-split-half=${letter.toLowerCase()}
+          aria-label=${t.splitHalfLabel(letter)}
+          @change=${(e: Event) => this.setSplit(index, (e.target as HTMLSelectElement).value as StudioPlayerMode)}
+        >
+          ${(['load', 'view', 'off'] as const).map(
+            (value) => html`<option value=${value} ?selected=${split?.[index] === value}>${{ load: t.splitFullscreenLoad, view: t.splitFullscreenView, off: t.splitStandard }[value]}</option>`,
+          )}
+        </select>
+      </label>
+    `
+    return html`
+      <details class="section" data-player-settings open>
+        <summary>${t.player}</summary>
+        <p class="section-blurb">${t.playerBlurb}</p>
+        <div class="choices" role="radiogroup" aria-label=${t.player}>
+          <div class="choice">
+            <label class="check">
+              <input
+                type="radio"
+                name="player-choice"
+                data-player-choice="fullscreen"
+                .checked=${!split && mode !== 'off'}
+                @change=${() => this.setPlayer({ fullscreen: true })}
+              />
+              <span>
+                <span class="check-title">${t.playerFullscreen}</span>
+                <span class="muted">${t.playerFullscreenText}</span>
+              </span>
+            </label>
+            <div class="choices sub" role="radiogroup" aria-label=${t.playerOpens}>
+              ${opening('load', t.playerOpensLoad, t.playerOpensLoadText)} ${opening('view', t.playerOpensView, t.playerOpensViewText)}
+            </div>
+          </div>
+          <label class="check">
+            <input
+              type="radio"
+              name="player-choice"
+              data-player-choice="standard"
+              data-player-mode="off"
+              .checked=${fixed('off')}
+              @change=${() => this.setPlayer({ fullscreen: false })}
+            />
+            <span>
+              <span class="check-title">${t.playerFullscreenNone}</span>
+              <span class="muted">${t.playerFullscreenNoneText}</span>
+            </span>
+          </label>
+          ${this.allowExperiments
+            ? html`<div class="choice">
+                <label class="check">
+                  <input type="radio" name="player-choice" data-player-choice="split" .checked=${!!split} @change=${() => this.setSplit()} />
+                  <span>
+                    <span class="check-title">${t.playerSplit}</span>
+                    <span class="muted">${t.playerSplitText}</span>
+                  </span>
+                </label>
+                ${split
+                  ? html`<div class="choices sub" data-split>
+                      <div class="row halves">${half(0, 'A')} ${half(1, 'B')}</div>
+                      <p class="muted" data-split-share>${t.splitShare} ${t.splitNew}</p>
+                      ${split[0] === split[1] ? html`<p class="notice" role="status" data-split-same>${t.splitSame}</p>` : nothing}
+                    </div>`
+                  : nothing}
+              </div>`
+            : nothing}
+        </div>
+        ${!this.allowExperiments && experimentModes(draft.experiment) ? html`<p class="notice" role="note" data-split-running>${t.splitRunning}</p>` : nothing}
+        <label class="check hints">
+          <input
+            type="checkbox"
+            data-player-hints
+            .checked=${draft.player.hints !== false}
+            @change=${(e: Event) => this.setHints((e.target as HTMLInputElement).checked)}
+          />
+          <span>
+            <span class="check-title">${t.playerHints}</span>
+            <span class="muted">${t.playerHintsText}</span>
+          </span>
+        </label>
+      </details>
+    `
+  }
+
+  /** What a revision's readers got: its one player, or the two halves of its A/B test — and whether it went out without the first-time hints. */
+  private revisionPlayerText(r: StudioRevision): string {
+    const t = this.t
+    const halves = experimentModes(r.experiment)
+    const name = { load: t.splitFullscreenLoad, view: t.splitFullscreenView, off: t.splitStandard }
+    const screen = halves
+      ? t.splitSummary(name[halves[0]], name[halves[1]])
+      : r.player
+        ? { load: t.fullscreenLoad, view: t.fullscreenView, off: t.fullscreenOff }[playerMode(r.player)]
+        : ''
+    return [screen, r.player?.hints === false ? t.hintsOff : ''].filter(Boolean).join(', ')
+  }
+
   private renderTheme(): TemplateResult {
     const t = this.t
     const theme = this.form.draft.theme
@@ -1957,7 +2367,13 @@ export class VioReelEditor extends LitElement {
           : html`<ul class="revisions">
               ${revisions.map((r) => {
                 const current = r.number === exp.publishedRevision
-                const meta = [dateTimeText(t, r.publishedAt), this.publishedByText(r.publishedBy), r.videos != null ? t.videosCount(r.videos) : '']
+                const meta = [
+                  dateTimeText(t, r.publishedAt),
+                  this.publishedByText(r.publishedBy),
+                  r.videos != null ? t.videosCount(r.videos) : '',
+                  // The configuration the revision went out with: what its numbers are read against.
+                  this.revisionPlayerText(r),
+                ]
                   .filter(Boolean)
                   .join(' · ')
                 return html`<li data-revision=${r.number}>
@@ -2012,6 +2428,7 @@ export class VioReelEditor extends LitElement {
             <button type="button" class="btn small" data-cancel @click=${() => this.closePreview()}>${t.close}</button>
           </div>
           <p class="hint">${t.previewBlurb}</p>
+          ${this.renderPreviewHalves()}
           ${preview.status === 'loading'
             ? html`<p class="muted" aria-busy="true">${t.previewLoading}</p>`
             : preview.status === 'nosdk'
@@ -2023,7 +2440,7 @@ export class VioReelEditor extends LitElement {
                       preview
                       no-shell
                       style="--vio-reel-z: calc(var(--vio-studio-z, 10000) + 2)"
-                      .experience=${preview.doc}
+                      .experience=${this.previewDocument(preview.doc)}
                       vio-slot=${PREVIEW_SLOT}
                       vio-slot-name="Studio preview"
                       vio-campaign=${ifDefined(preview.campaign)}

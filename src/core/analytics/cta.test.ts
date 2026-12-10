@@ -168,7 +168,7 @@ describe('validation', () => {
   it('an unknown location is sent as host, with a warning', () => {
     expect(ctaContextOf({ cta: 'buy', location: 'sidebar' })?.ctaLocation).toBe('host')
     expect(warn).toHaveBeenCalledTimes(1)
-    for (const location of ['detail', 'cart', 'card', 'checkout', 'host', 'block']) {
+    for (const location of ['detail', 'cart', 'card', 'checkout', 'host', 'block', 'reel']) {
       expect(ctaContextOf({ cta: 'buy', location })?.ctaLocation).toBe(location)
     }
   })
@@ -249,6 +249,70 @@ describe('the pipeline rules of every event', () => {
     m.trackCta({ cta: 'open', location: 'card' })
     const [ev] = await ctaEvents(m)
     expect(ev!.client?.internal).toBe(true)
+  })
+
+  it('a tap in a reel says which reel, which revision and which video — each only as the collector takes it', async () => {
+    const m = new AnalyticsManager()
+    m.start()
+    m.trackCta({ cta: 'reel_sound_on', location: 'reel', experienceId: 7, experienceRevision: 3, videoId: 'look-1', videoIndex: 2, productId: 416052 })
+    // A preview has no revision; a video id or a place that is not one is left out, the tap still counts.
+    m.trackCta({ cta: 'reel_next', location: 'reel', experienceId: 7, experienceRevision: null, videoId: 'Look 1!', videoIndex: 300 })
+    // Without the reel itself, its video says nothing.
+    m.trackCta({ cta: 'reel_next', location: 'reel', videoId: 'look-1', videoIndex: 0 })
+    const evs = await ctaEvents(m)
+    expect(evs[0]!.context).toMatchObject({
+      cta: 'reel_sound_on',
+      cta_location: 'reel',
+      experience_id: 7,
+      experience_revision: 3,
+      video_id: 'look-1',
+      video_index: 2,
+      product_id: '416052',
+    })
+    expect(evs[1]!.context).toMatchObject({ cta: 'reel_next', cta_location: 'reel', experience_id: 7 })
+    for (const key of ['experience_revision', 'video_id', 'video_index']) expect(evs[1]!.context).not.toHaveProperty(key)
+    for (const key of ['experience_id', 'experience_revision', 'video_id', 'video_index']) expect(evs[2]!.context).not.toHaveProperty(key)
+  })
+
+  it('a tap in a reel that runs an A/B test says the test and the reader’s half — both or neither, only with the reel, and never over a layout’s own', async () => {
+    const m = new AnalyticsManager()
+    m.start()
+    const reel = { location: 'reel', experienceId: 7, experienceRevision: 3, videoId: 'look-1', videoIndex: 0 } as const
+    m.trackCta({ cta: 'reel_sound_on', ...reel, experimentId: 'fullscreen-2026-12', experimentVariantId: 'b' })
+    // A reel without a test says neither.
+    m.trackCta({ cta: 'reel_next', ...reel })
+    // Half a pair is no pair; nor is one that would not fit the wire.
+    m.trackCta({ cta: 'reel_next', ...reel, experimentId: 'fullscreen-2026-12' })
+    m.trackCta({ cta: 'reel_next', ...reel, experimentId: 'full screen!', experimentVariantId: 'b' })
+    // Without the reel, its test says nothing.
+    m.trackCta({ cta: 'reel_next', location: 'reel', experimentId: 'fullscreen-2026-12', experimentVariantId: 'b' })
+    // A product page's layout says its own test, whatever came with the tap — also when it runs none.
+    m.trackCta({
+      cta: 'add_to_cart',
+      location: 'detail',
+      experienceId: 7,
+      experimentId: 'fullscreen-2026-12',
+      experimentVariantId: 'b',
+      layout: { layoutId: 'pdp-short', layoutRevision: '2', experimentId: 'pdp-2026-12', variantId: 'short' },
+    })
+    m.trackCta({
+      cta: 'add_to_cart',
+      location: 'detail',
+      experienceId: 7,
+      experimentId: 'fullscreen-2026-12',
+      experimentVariantId: 'b',
+      layout: { layoutId: 'pdp-short', layoutRevision: '2' },
+    })
+    const evs = await ctaEvents(m)
+    expect(evs[0]!.context).toMatchObject({ cta: 'reel_sound_on', experience_id: 7, experiment_id: 'fullscreen-2026-12', variant_id: 'b' })
+    for (const i of [1, 2, 3, 4]) {
+      expect(evs[i]!.context).not.toHaveProperty('experiment_id')
+      expect(evs[i]!.context).not.toHaveProperty('variant_id')
+    }
+    expect(evs[5]!.context).toMatchObject({ layout_id: 'pdp-short', experiment_id: 'pdp-2026-12', variant_id: 'short', experience_id: 7 })
+    expect(evs[6]!.context).toMatchObject({ layout_id: 'pdp-short', experience_id: 7 })
+    expect(evs[6]!.context).not.toHaveProperty('experiment_id')
+    expect(evs[6]!.context).not.toHaveProperty('variant_id')
   })
 
   it('the contract caps: every cta field within 64', async () => {

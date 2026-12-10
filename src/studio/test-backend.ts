@@ -28,6 +28,9 @@ export const rawExperience = (over: Raw = {}): Raw => ({
   draft: {
     schemaVersion: 1,
     theme: {},
+    player: { fullscreen: true, opens: 'load' },
+    brand: { name: null, logoUrl: null },
+    labels: { products: null, cue: null, sale: null, freeShipping: null },
     videos: [
       { id: 'look-1', title: 'Look 1', mediaId: 1, products: [{ productId: 416052, imageOverrideUrl: null, focal: null }], cues: [] },
       { id: 'look-2', title: 'Look 2', mediaId: 2, products: [], cues: [] },
@@ -37,7 +40,7 @@ export const rawExperience = (over: Raw = {}): Raw => ({
     { id: 1, experienceId: 5, provider: 'url', status: 'ready', playbackUrl: 'https://cdn.x/look1.mp4', dashUrl: null, posterUrl: 'https://cdn.x/look1.jpg', durationSeconds: 12, width: null, height: null, errorText: null },
     { id: 2, experienceId: 5, provider: 'url', status: 'ready', playbackUrl: 'https://cdn.x/look2.mp4', dashUrl: null, posterUrl: null, durationSeconds: 20, width: null, height: null, errorText: null },
   ],
-  revisions: [{ number: 1, publishedBy: 'management', publishedAt: '2026-11-04T12:00:00.000Z', videos: 1 }],
+  revisions: [{ number: 1, publishedBy: 'management', publishedAt: '2026-11-04T12:00:00.000Z', videos: 1, player: { fullscreen: true, opens: 'load' } }],
   createdAt: '2026-11-04T11:00:00.000Z',
   updatedAt: '2026-11-04T12:00:00.000Z',
   ...over,
@@ -51,8 +54,49 @@ export const CATALOG: Raw[] = [
 
 const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
+/** As the service reads it: a draft that does not say has full screen on, opened when the page loads. */
+const playerOf = (draft: Raw): { fullscreen: boolean; opens: 'load' | 'view'; hints?: false } => ({
+  fullscreen: draft?.player?.fullscreen !== false,
+  opens: draft?.player?.opens === 'view' ? 'view' : 'load',
+  // The first-time hints: only turned off is kept.
+  ...(draft?.player?.hints === false ? { hints: false as const } : {}),
+})
+/** As the service reads it: a draft that says no test has none; one that does keeps it, each half with a whole player. */
+const experimentOf = (draft: Raw): Raw | null =>
+  draft?.experiment && Array.isArray(draft.experiment.variants)
+    ? { id: draft.experiment.id, variants: draft.experiment.variants.map((v: Raw) => ({ id: v.id, weight: v.weight, player: playerOf(v) })) }
+    : null
+/** As the service reads them: a draft that does not say names nobody and keeps the player's texts. */
+const brandOf = (source: Raw): { name: string | null; logoUrl: string | null } => ({
+  name: typeof source?.brand?.name === 'string' ? source.brand.name : null,
+  logoUrl: typeof source?.brand?.logoUrl === 'string' ? source.brand.logoUrl : null,
+})
+const labelsOf = (draft: Raw): Record<'products' | 'cue' | 'sale' | 'freeShipping', string | null> => {
+  const one = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+  return { products: one(draft?.labels?.products), cue: one(draft?.labels?.cue), sale: one(draft?.labels?.sale), freeShipping: one(draft?.labels?.freeShipping) }
+}
 /** What a publish freezes of an experience (its media never change here). */
-const stateOf = (exp: Raw): string => JSON.stringify({ title: exp.title, draft: exp.draft })
+const stateOf = (exp: Raw): string =>
+  canonical({
+    title: exp.title,
+    draft: {
+      ...exp.draft,
+      player: playerOf(exp.draft),
+      experiment: experimentOf(exp.draft),
+      brand: brandOf(exp.draft),
+      labels: labelsOf(exp.draft),
+      // A video that names no brand is the same with or without the key.
+      videos: (exp.draft?.videos ?? []).map((v: Raw) => ({ ...v, brand: v.brand ? brandOf(v) : null })),
+    },
+  })
+/** JSON with its keys in order, as the service compares: the same draft is the same text however its keys came. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  )
+}
 
 export class FakeBackend {
   /** Every request, in order, as the transport got it. */
@@ -156,7 +200,14 @@ export class FakeBackend {
         publishedRevision: null,
         publishedAt: null,
         etag: null,
-        draft: { schemaVersion: 1, theme: {}, videos: [] },
+        draft: {
+          schemaVersion: 1,
+          theme: {},
+          player: { fullscreen: true, opens: 'load' },
+          brand: { name: null, logoUrl: null },
+          labels: { products: null, cue: null, sale: null, freeShipping: null },
+          videos: [],
+        },
         media: [],
         revisions: undefined,
       })
@@ -208,7 +259,11 @@ export class FakeBackend {
     if (path === `/${exp.id}/publish` && method === 'POST') {
       this.requireVersion(req)
       const number = Math.max(0, ...exp.revisions.map((r: Raw) => r.number)) + 1
-      exp.revisions = [{ number, publishedBy: 'management', publishedAt: '2026-11-05T12:00:00.000Z', videos: exp.draft.videos.length }, ...exp.revisions]
+      exp.revisions = [
+        // Each revision keeps the configuration it went out with, as the service's do.
+        { number, publishedBy: 'management', publishedAt: '2026-11-05T12:00:00.000Z', videos: exp.draft.videos.length, player: { ...playerOf(exp.draft) }, experiment: experimentOf(exp.draft) },
+        ...exp.revisions,
+      ]
       exp.publishedRevision = number
       exp.publishedAt = '2026-11-05T12:00:00.000Z'
       exp.etag = `W/"exp-${exp.id}-r${number}"`
@@ -241,11 +296,16 @@ export class FakeBackend {
       title: exp.title,
       binding: { slot: null },
       theme: exp.draft.theme,
+      player: playerOf(exp.draft),
+      experiment: experimentOf(exp.draft),
+      brand: brandOf(exp.draft),
+      labels: labelsOf(exp.draft),
       videos: exp.draft.videos.map((v: Raw) => {
         const m = exp.media.find((x: Raw) => x.id === v.mediaId)
         return {
           id: v.id,
           title: v.title,
+          ...(v.brand ? { brand: brandOf(v) } : {}),
           media: { mediaId: m.id, provider: m.provider, playbackUrl: m.playbackUrl, dashUrl: null, posterUrl: m.posterUrl, durationSeconds: m.durationSeconds, width: null, height: null },
           products: v.products,
           cues: v.cues,

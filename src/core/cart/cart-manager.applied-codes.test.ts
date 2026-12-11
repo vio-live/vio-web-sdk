@@ -13,8 +13,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const gql = vi.hoisted(() => ({
-  getCartGraphQLOptions: vi.fn(async () => ({ sponsorResolved: true })),
-  createCart: vi.fn(async () => ({ cart_id: 'cart-1', line_items: [] })),
+  getCartGraphQLOptions: vi.fn(async (_sponsorId?: number): Promise<Record<string, unknown>> => ({ sponsorResolved: true })),
+  createCart: vi.fn(async (..._args: unknown[]) => ({ cart_id: 'cart-1', line_items: [] as unknown[] })),
   addItem: vi.fn(),
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
@@ -66,8 +66,15 @@ async function idle(m: CartManager) {
 
 /** Every backend call, in order. */
 let order: string[]
+type ServerCart = { lines: Line[]; codes: Array<typeof GIFT_ROW | typeof SHIP_ROW>; campaign: number | null; cannotList?: boolean }
 /** The fake server cart: its lines and its codes. */
-let server: { lines: Line[]; codes: Array<typeof GIFT_ROW | typeof SHIP_ROW>; campaign: number | null; cannotList?: boolean }
+let server: ServerCart
+/** Another brand's cart on the same server (`cart-2`), for the tests with two brands. */
+let other: ServerCart
+const serverOf = (cartId: string): ServerCart => (cartId === 'cart-2' ? other : server)
+/** A second brand, whose backend cart is `cart-2`. */
+const OTHER = 6
+const SCARF: Line = { id: 'srv-s', product_id: 300, title: 'Skjerf', quantity: 1, price: { amount: 300, amount_incl_taxes: 300, currency_code: 'NOK' } }
 /** Whether the gateway has `applied_codes` (a gateway that predates it answers without it). */
 let gatewayHasCodes: boolean
 
@@ -79,7 +86,8 @@ const hooks = {
   discountAllowed: () => true,
 }
 
-const cartAnswer = (cartId: string, extra?: { discountCode?: boolean; shippingDiscounts?: boolean }) => ({
+const cartAnswer = (cartId: string, extra?: { discountCode?: boolean; shippingDiscounts?: boolean }) => answerOf(cartId, serverOf(cartId), extra)
+const answerOf = (cartId: string, server: ServerCart, extra?: { discountCode?: boolean; shippingDiscounts?: boolean }) => ({
   cart_id: cartId,
   currency: 'NOK',
   line_items: server.lines.map((l) => ({ ...l })),
@@ -100,6 +108,7 @@ function addJumper(m: CartManager) {
 beforeEach(() => {
   order = []
   server = { lines: [], codes: [], campaign: null }
+  other = { lines: [], codes: [], campaign: null }
   gatewayHasCodes = true
   campaign = { id: 5, ref: 'ref-a' }
   ensureLocalStorage().clear()
@@ -107,12 +116,16 @@ beforeEach(() => {
   syncDiscountParam('?vio_discount=')
   Configuration.init({ apiKey: 'surface-key' })
   for (const fn of Object.values(gql)) fn.mockReset()
-  gql.getCartGraphQLOptions.mockImplementation(async () => ({ sponsorResolved: true }))
-  gql.createCart.mockImplementation(async () => (order.push('CreateCart'), { cart_id: 'cart-1', line_items: [] }))
+  gql.getCartGraphQLOptions.mockImplementation(async (sponsorId?: number) => (sponsorId === OTHER ? { sponsorResolved: true, brand: OTHER } : { sponsorResolved: true }))
+  gql.createCart.mockImplementation(async (...args: unknown[]) => {
+    order.push('CreateCart')
+    const opts = args[3] as { brand?: number } | undefined
+    return { cart_id: opts?.brand === OTHER ? 'cart-2' : 'cart-1', line_items: [] }
+  })
   gql.addItem.mockImplementation(async (cartId: string, input: Array<{ product_id: number }>) => {
     for (const item of input) {
       order.push(item.product_id === GIFT_PRODUCT ? 'AddItem(gift)' : 'AddItem')
-      server.lines.push(item.product_id === GIFT_PRODUCT ? GIFT : JUMPER)
+      serverOf(cartId).lines.push(item.product_id === GIFT_PRODUCT ? GIFT : item.product_id === SCARF.product_id ? SCARF : JUMPER)
     }
     return cartAnswer(cartId)
   })
@@ -120,15 +133,16 @@ beforeEach(() => {
     order.push(extra?.discountCode ? 'GetCart+code' : 'GetCart')
     return cartAnswer(cartId, extra)
   })
-  gql.applyCampaignDiscount.mockImplementation(async (_cartId: string, campaignId: number) => {
-    order.push(`ApplyDiscount(campaign ${campaignId})`)
+  gql.applyCampaignDiscount.mockImplementation(async (cartId: string, campaignId: number) => {
+    order.push(cartId === 'cart-2' ? `ApplyDiscount(campaign ${campaignId}, other brand)` : `ApplyDiscount(campaign ${campaignId})`)
+    const server = serverOf(cartId)
     server.campaign = campaignId
-    server.codes = [GIFT_ROW, SHIP_ROW]
+    server.codes = cartId === 'cart-2' ? [{ ...GIFT_ROW, ref: '21' }, { ...SHIP_ROW, ref: '22' }] : [GIFT_ROW, SHIP_ROW]
     return { executed: true, message: '', gifts: [{ product_id: GIFT_PRODUCT, variant_id: null, quantity: 1 }] }
   })
   // As Commerce does it by ref, in one step: the units the code gave away come off their line — the line
   // goes only when nothing paid is left on it, and stays as it is when another code left gives the product.
-  const takeGiftUnitsOff = (row: { gift_product_ids: number[] }) => {
+  const takeGiftUnitsOff = (server: ServerCart, row: { gift_product_ids: number[] }) => {
     for (const product of row.gift_product_ids) {
       if (server.codes.some((c) => c.gift_product_ids.includes(product as never))) continue
       server.lines = server.lines.flatMap((l) => {
@@ -143,12 +157,13 @@ beforeEach(() => {
     const given = new Set(rows.flatMap((r) => r.gift_product_ids))
     server.lines = server.lines.map((l) => (given.has(l.product_id) ? { ...l, price: { ...l.price, discount: 0 } } : l))
   }
-  gql.deleteAppliedCode.mockImplementation(async (_cartId: string, ref: string) => {
+  gql.deleteAppliedCode.mockImplementation(async (cartId: string, ref: string) => {
     order.push(`DeleteAppliedDiscount(ref ${ref})`)
+    const server = serverOf(cartId)
     const row = server.codes.find((c) => c.ref === ref)
     if (!row) return { executed: false, message: 'COUPON_NOT_APPLIED' }
     server.codes = server.codes.filter((c) => c.ref !== ref)
-    takeGiftUnitsOff(row)
+    takeGiftUnitsOff(server, row)
     if (server.codes.length === 0) server.campaign = null
     return { executed: true, message: '' }
   })
@@ -161,6 +176,7 @@ beforeEach(() => {
   })
   gql.deleteItem.mockImplementation(async (cartId: string, cartItemId: string) => {
     order.push(`DeleteItem(${cartItemId})`)
+    const server = serverOf(cartId)
     server.lines = server.lines.filter((l) => l.id !== cartItemId)
     return cartAnswer(cartId)
   })
@@ -174,6 +190,14 @@ afterEach(() => {
   syncDiscountParam('?vio_discount=')
   vi.restoreAllMocks()
 })
+
+async function idleFor(m: CartManager, sponsorId: number) {
+  for (let quiet = 0; quiet < 4; ) {
+    await m.waitForCartMutations(sponsorId)
+    await tick()
+    quiet = m.discountBusy() ? 0 : quiet + 1
+  }
+}
 
 /** A cart with the campaign's set on it: the jumper, the gift line, two codes. */
 async function cartWithTheSet(): Promise<CartManager> {
@@ -419,6 +443,86 @@ describe('removeAppliedCode — one code off, the rest stays', () => {
     await m.settleDiscountCode(SPONSOR)
     await idle(m)
     expect(m.hasDiscountCode(SPONSOR)).toBe(false)
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+  })
+
+  it('a × on one brand stops only that brand\'s codes: another brand\'s campaign code still goes on this page load', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    order = []
+    m.addManual({ productId: SCARF.product_id, sponsorId: OTHER, brand: 'Annet', name: 'Skjerf', unitPrice: 300, currency: 'NOK', imageUrl: '' })
+    await idleFor(m, OTHER)
+    await idle(m)
+    expect(order).toContain('ApplyDiscount(campaign 5, other brand)')
+    expect(m.getCart(OTHER)?.appliedCodes?.map((c) => c.ref)).toEqual(['21', '22'])
+    // The brand the shopper took one off still gets none by itself.
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+  })
+
+  it('the switch is set only once the code came off: a refused × leaves the brand following its campaign', async () => {
+    const m = await cartWithTheSet()
+    gql.deleteAppliedCode.mockImplementationOnce(async () => ({ executed: false, message: 'nope' }))
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    // The set went away by other means, and the campaign gives another code now: it goes on by itself.
+    server.codes = []
+    server.campaign = null
+    campaign.ref = 'ref-b'
+    await m.refreshFromServer(SPONSOR)
+    order = []
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+    expect(order).toContain('ApplyDiscount(campaign 5)')
+  })
+
+  it('while the last code comes off, nothing goes on by itself — not even a new code of the campaign the read after it would see', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '12')
+    await idle(m)
+    const real = gql.deleteAppliedCode.getMockImplementation()!
+    gql.deleteAppliedCode.mockImplementationOnce(async (...args: unknown[]) => {
+      // The dashboard gives the campaign another code just then.
+      campaign.ref = 'ref-b'
+      return real(...(args as [string, string]))
+    })
+    order = []
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(m.hasDiscountCode(SPONSOR)).toBe(false)
+  })
+
+  it('a code the shopper types for that brand afterwards lifts it: a new cart of the brand gets that code', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    gql.applyDiscount.mockImplementation(async () => (order.push('ApplyDiscount(code)'), { executed: true, message: '' }))
+    await m.applyDiscountCode('SOMMER', SPONSOR)
+    await idle(m)
+    // The brand's cart goes and a new one is born: the typed code goes on it by itself.
+    m.clearSponsorCart(SPONSOR)
+    server = { lines: [], codes: [], campaign: null }
+    order = []
+    addJumper(m)
+    await idle(m)
+    expect(order).toContain('ApplyDiscount(code)')
+  })
+
+  it('a typed code Commerce refuses leaves the switch on: a new cart of the brand gets none by itself', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    gql.applyDiscount.mockImplementation(async () => (order.push('ApplyDiscount(code)'), { executed: false, message: 'COUPON_NOT_FOUND' }))
+    await m.applyDiscountCode('SOMMER', SPONSOR)
+    await idle(m)
+    m.clearSponsorCart(SPONSOR)
+    server = { lines: [], codes: [], campaign: null }
+    order = []
+    addJumper(m)
+    await idle(m)
+    expect(order).not.toContain('ApplyDiscount(code)')
     expect(order).not.toContain('ApplyDiscount(campaign 5)')
   })
 

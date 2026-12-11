@@ -100,7 +100,8 @@ import { keyed } from 'lit/directives/keyed.js'
 import { ref as elementRef } from 'lit/directives/ref.js'
 import { Vio } from '../../core/client.js'
 import { ReelTracker, type ReelEventFields, type ReelVideoEvent, type ReelVideoRef } from './reel-tracker.js'
-import { markReelHintSeen, reelHintSeen, reelHintsOn, type ReelHint } from './reel-hints.js'
+import { markReelHintSeen, reelHintSeen, reelHintsOn, type ReelHint, type ReelScreenHint } from './reel-hints.js'
+import { HINT_MS, HINT_REST_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
 import { hideBroken, nextArrival, photoIn, productsAtHand, reelArriveStyles, warmPhotos, type ReelArrival } from './reel-arrive.js'
 import {
   REEL_SKELETON_DELAY_MS,
@@ -180,16 +181,16 @@ const STACK_SWITCH_MARGIN = 0.05
 const MAX_PLAY_RETRIES = 3
 /** How long the sound is offered in the middle of a reel that covers the screen; after it the corner button is the way. */
 export const REEL_SOUND_OFFER_MS = 6000
-/** How long a first-time hint (./reel-hints.ts) stays, and the pause before each one. */
-export const REEL_HINT_MS = 3500
-export const REEL_HINT_REST_MS = 800
+/** How long a first-time hint (./reel-hints.ts) stays, and the pause before each one. The clock is ./first-time-hint.ts's: the product page's hint follows it too. */
+export const REEL_HINT_MS = HINT_MS
+export const REEL_HINT_REST_MS = HINT_REST_MS
 /**
  * A hint is seen once the reader had it in front of them this long (or did what it shows while it showed). One that a
  * touch, a pause or a change of video took away sooner comes back after the pause — this many times at most in a page
  * view, so it never nags.
  */
-export const REEL_HINT_SEEN_MS = 1500
-export const REEL_HINT_TRIES = 3
+export const REEL_HINT_SEEN_MS = HINT_SEEN_MS
+export const REEL_HINT_TRIES = HINT_TRIES
 /** A row of cards has more to slide to when this much of it is out of sight: less is the edge of a card, not a product. */
 export const REEL_ROW_ROOM_PX = 40
 /** `play()` was interrupted (a pause, a new source) — not refused by the browser's autoplay policy (`NotAllowedError`). */
@@ -260,7 +261,7 @@ const ICON = {
   /* The same speaker, for the offer in the middle of the video. */
   soundOffer: html`<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M17 9.5l5 5" /><path d="M22 9.5l-5 5" /></svg>`,
   /* A hand, its first finger up: what the first-time hints move. */
-  finger: html`<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14V4.75a1.75 1.75 0 0 1 3.5 0V11" /><path d="M12.5 10.25a1.6 1.6 0 0 1 3.2 0V12" /><path d="M15.7 11.25a1.55 1.55 0 0 1 3.1 0V15a6 6 0 0 1-6 6h-1.3a5.2 5.2 0 0 1-4.1-2l-2.6-3.4a1.5 1.5 0 0 1 2.3-1.9L9 15.6" /></svg>`,
+  finger: hintFinger,
   bag: html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>`,
   expand: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5" /><path d="M20 9V4h-5" /><path d="M4 15v5h5" /><path d="M20 15v5h-5" /></svg>`,
   close: html`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>`,
@@ -638,8 +639,14 @@ export class VioReel extends LitElement {
    * the finger alone.
    */
   @property({ type: String, attribute: 'row-hint-label' }) rowHintLabel = 'Sveip for flere produkter'
-  /** Under the finger that presses a product card, the last hint. Empty: the finger alone. */
+  /** Under the finger that presses a product card, the last hint over the video. Empty: the finger alone. */
   @property({ type: String, attribute: 'product-hint-label' }) productHintLabel = 'Trykk for å se produktet'
+  /**
+   * Beside the finger that presses «Legg i handlekurv» on the product page a
+   * card opened — the hint after those, drawn by the product page (see
+   * `cartHintWanted`). Empty: the finger alone.
+   */
+  @property({ type: String, attribute: 'cart-hint-label' }) cartHintLabel = 'Trykk for å legge i handlekurven'
   /**
    * The reel covers the screen, its videos a feed the finger moves through.
    * The reader's expand button sets it; a page can set it too (a reel that
@@ -680,7 +687,7 @@ export class VioReel extends LitElement {
   /** The sound was offered in the middle for its seconds, or the reader went on to a product or the cart: the corner button is the way from here. */
   @state() private soundOfferSpent = false
   /** The first-time hint on screen (./reel-hints.ts). */
-  @state() private hint: ReelHint | null = null
+  @state() private hint: ReelScreenHint | null = null
   @state() private playing = false
   /** Where the video on screen is, and how long it is (seconds). */
   @state() private time = 0
@@ -724,7 +731,9 @@ export class VioReel extends LitElement {
   private hintReadTimer: ReturnType<typeof setTimeout> | undefined
   private hintShows = new Map<ReelHint, number>()
   /** The hint the touch that is down took away: if that touch turns out to be what it showed, it was understood. */
-  private hintTaken: ReelHint | null = null
+  private hintTaken: ReelScreenHint | null = null
+  /** The product whose page was asked to show the add-to-cart hint (see `openProduct`); null when the last one opened was not. */
+  private cartHintFor: string | null = null
   /** The finger along the row goes the other way (see `rowAtEnd`); decided when that hint is shown. */
   private hintBack = false
   /** The card the finger of the product hint is on (see `cardInSight`). */
@@ -918,6 +927,8 @@ export class VioReel extends LitElement {
     this.unobserveCover?.()
     this.unobserveCover = null
     this.slotRegistration.clear()
+    this.cartHintFor = null
+    if (typeof document !== 'undefined') document.removeEventListener('vio:cart-hint', this.onCartHint)
   }
 
   /** Vio decides whether this experience opens over the screen (ADR-0054), not the page. Not known yet = as always. */
@@ -2503,7 +2514,7 @@ export class VioReel extends LitElement {
    * where the row has more cards than it shows —, then the one on a card.
    * Cards that have their products, not ones still waiting for the catalogue.
    */
-  private nextHint(): ReelHint | null {
+  private nextHint(): ReelScreenHint | null {
     const doc = this.doc
     if (!doc) return null
     if (doc.videos.length > 1 && !reelHintSeen('swipe')) return 'swipe'
@@ -2594,7 +2605,7 @@ export class VioReel extends LitElement {
    * other time it changes nothing: doing it is not having been shown it, and
    * the hint still has its turn.
    */
-  private learnt(hint: ReelHint): void {
+  private learnt(hint: ReelScreenHint): void {
     if (this.hint === hint) this.endHint(true)
     else if (this.hintTaken === hint) markReelHintSeen(hint)
     this.hintTaken = null
@@ -2619,7 +2630,52 @@ export class VioReel extends LitElement {
     return (cards.find((c) => c.productId === this.cueProductId) ?? cards[0])?.productId
   }
 
-  private renderHint(hint: ReelHint) {
+  /**
+   * The fourth hint, on the product page (Angelo, 2026-12-11: «enseñarles el
+   * cómo agregar al carrito»): a finger that presses «Legg i handlekurv». The
+   * product page a card opens may be the page's own, so the reel does not draw
+   * it: it asks for it with the card's `vio:product-click` (`cartHint`), the
+   * product page draws it over its own button (its `cart-hint`), and tells
+   * how it went (`vio:cart-hint`) — the reel remembers.
+   *
+   * Asked for under the rules of the other three: a reel that covers the
+   * screen, on a touch screen, with its hints on in Vio, not an editor's
+   * preview, a browser that has not seen it — and not once it has come up
+   * `REEL_HINT_TRIES` times in this page view.
+   */
+  private cartHintWanted(): boolean {
+    return (
+      this.expanded &&
+      reelHintsOn(this.doc) &&
+      !this.quiet &&
+      this.coarsePointer() &&
+      !reelHintSeen('cart') &&
+      (this.hintShows.get('cart') ?? 0) < REEL_HINT_TRIES
+    )
+  }
+
+  /**
+   * How the hint went on the product page this reel asked: seen once it has
+   * been read (`REEL_HINT_SEEN_MS` on screen) or the reader added to the cart
+   * while it showed. One taken away unread comes back, there or on the next
+   * product — until its tries are used: then it is seen too, and the product
+   * page is told to leave it.
+   */
+  private onCartHint = (e: Event): void => {
+    const asked = this.cartHintFor
+    if (asked === null) return
+    const page = e.composedPath()[0] as (EventTarget & { productId?: unknown; cartHint?: boolean }) | undefined
+    if (!page || String(page.productId ?? '') !== asked) return
+    const state = (e as CustomEvent<{ state?: unknown } | null>).detail?.state
+    if (state === 'shown') this.hintShows.set('cart', (this.hintShows.get('cart') ?? 0) + 1)
+    else if (state === 'read' || state === 'added') markReelHintSeen('cart')
+    else if (state === 'dismissed' && (this.hintShows.get('cart') ?? 0) >= REEL_HINT_TRIES) {
+      markReelHintSeen('cart')
+      page.cartHint = false
+    }
+  }
+
+  private renderHint(hint: ReelScreenHint) {
     const label = hint === 'swipe' ? this.swipeHintLabel : hint === 'row' ? this.rowHintLabel : this.productHintLabel
     return html`<span class="hint ${hint} ${this.hintBack ? 'back' : ''}" aria-hidden="true" style=${`--_for:${REEL_HINT_MS}ms`}
       ><i>${ICON.finger}</i>${label ? html`<b>${label}</b>` : nothing}</span
@@ -3237,6 +3293,10 @@ export class VioReel extends LitElement {
     if (!doc) return
     this.endSoundOffer()
     this.learnt('product')
+    // The product page that opens shows the reader its add-to-cart button, the first times (see `cartHintWanted`).
+    const cartHint = this.cartHintWanted()
+    this.cartHintFor = cartHint ? String(ref.productId) : null
+    if (cartHint && typeof document !== 'undefined') document.addEventListener('vio:cart-hint', this.onCartHint)
     // A page without its own product page, cart and checkout gets them now, before the event that opens the first.
     if (!this.noShell) ensureCommerceShell(this.themeTokens())
     this.dispatchEvent(
@@ -3260,6 +3320,7 @@ export class VioReel extends LitElement {
           videoIndex: doc.videos.indexOf(video),
           revision: doc.revision,
           ...this.testFields(),
+          ...(cartHint ? { cartHint: true, cartHintLabel: this.cartHintLabel } : {}),
         },
       }),
     )

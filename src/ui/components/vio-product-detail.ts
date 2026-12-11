@@ -63,6 +63,7 @@ import {
 import { isMethodEnabled, NO_EXPRESS_BUTTON_METHODS } from '../../core/checkout/method-taxonomy.js'
 import { paymentMarksStyles, renderPaymentMarks } from '../payment-marks.js'
 import { DialogFocus } from '../dialog-focus.js'
+import { HINT_MS, HINT_REST_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
 import { BottomSheet } from '../bottom-sheet.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { HIGHLIGHT_ICONS, highlightsStyles, renderHighlights } from '../highlights.js'
@@ -103,6 +104,8 @@ const layoutAttribute = {
 
 /** How long «Lagt i handlekurven» stays without a tap. */
 const ADDED_TOAST_MS = 8000
+/** The room the text of the first-time hint takes above «Legg i handlekurv» (`cart-hint`). */
+const CART_HINT_TEXT_ROOM_PX = 48
 
 interface SelectedOptions {
   [optionName: string]: string
@@ -189,6 +192,33 @@ export class VioProductDetail extends LitElement {
    * say). Off by default: the toast shows.
    */
   @property({ type: Boolean, attribute: 'no-added-toast' }) noAddedToast = false
+  /**
+   * Asks for the first-time hint on «Legg i handlekurv»: a finger that presses
+   * the button, with `cart-hint-label` above it — for a reader who may not
+   * know that is how a product goes in the cart (Angelo, 2026-12-11). Off by
+   * default, and nothing of it exists until it is set. `<vio-reel>` asks for
+   * it by itself, with the click of a card of a reel that covers the screen
+   * (`cartHint` in `vio:product-click`); a page can set it too.
+   *
+   * While it is set and a product is open on a touch screen (`pointer:
+   * coarse`), the hint comes up after a short pause whenever the button can
+   * be pressed — in stock, its options chosen — and is in view, with nothing
+   * under a finger and nothing scrolling. It stays 3.5 s; a touch takes it
+   * away, and one taken away before it could be read (1.5 s) comes back after
+   * the next pause, three times at most. A drawing: it takes no touch, a
+   * screen reader does not hear it, it is no `cta_click`, and a reader who
+   * asked for less motion gets it still.
+   *
+   * The element turns the property off again — the ask is over — once the
+   * hint has been read, the shopper added to the cart while it showed, it
+   * came up for the third time, or the product page closed. `vio:cart-hint`
+   * (bubbles, composed) says how it went, `detail.state`: `shown`, `read`,
+   * `added` or `dismissed` (taken away unread). Who has seen it is not kept
+   * here: whoever asks remembers.
+   */
+  @property({ type: Boolean, attribute: 'cart-hint', reflect: true }) cartHint = false
+  /** The text of that hint. Empty: the finger alone. */
+  @property({ type: String, attribute: 'cart-hint-label' }) cartHintLabel = 'Trykk for å legge i handlekurven'
   /**
    * «Kjøp nå med Vipps» when the brand's cart already has lines: `express`
    * (default) adds the product and pays the WHOLE cart with Vipps Express —
@@ -405,6 +435,23 @@ export class VioProductDetail extends LitElement {
   /** The top bar's logo file is square-ish: a mark, so its name goes beside it. */
   @state() private logoSquare = false
   @state() private adding = false
+  /** The first-time hint is drawn over «Legg i handlekurv» now (`cart-hint`). */
+  @state() private cartHintOn = false
+  /** The pause before it, then its seconds on screen; and the time it needs to count as read. */
+  private cartHintTimer: ReturnType<typeof setTimeout> | undefined
+  private cartHintReadTimer: ReturnType<typeof setTimeout> | undefined
+  /** The one on screen has been read; how many times this ask has come up. */
+  private cartHintRead = false
+  private cartHintShows = 0
+  /** The press that took it away landed on the button itself: an add that follows was the hint understood. */
+  private cartHintTaken = false
+  /** A finger is on the product page: no hint comes up under it. */
+  private cartHintTouching = false
+  /** Watches whether the button is in view — only while the hint is asked for. */
+  private cartHintSight: IntersectionObserver | null = null
+  private cartHintTarget: Element | null = null
+  private cartHintInSight = false
+  private cartHintWired = false
   /**
    * «Lagt i handlekurven» after an add, with «Til kassen» and «Fortsett å
    * handle» (Mote & Livsstil, 2026-10-28: an add closed the detail and said
@@ -479,6 +526,8 @@ export class VioProductDetail extends LitElement {
       contentTitle?: string
       imageUrl?: string
       imageSrc?: string
+      cartHint?: boolean
+      cartHintLabel?: string
     }>
     const productIdNum = parseInt(ev.detail.productId, 10)
     // Skip non-numeric IDs (affiliate products) — host handles those.
@@ -511,6 +560,11 @@ export class VioProductDetail extends LitElement {
     )
     // The event may carry the page currency; otherwise use the global one.
     this.currency = ev.detail.currency || getGlobalCurrency()
+    // A reel that covers the screen asks for the first-time hint on «Legg i handlekurv» with its card's click.
+    if (ev.detail.cartHint === true) {
+      if (typeof ev.detail.cartHintLabel === 'string') this.cartHintLabel = ev.detail.cartHintLabel
+      this.cartHint = true
+    }
     this.show()
     void this.fetchProduct()
   }
@@ -1238,6 +1292,72 @@ export class VioProductDetail extends LitElement {
       background: var(--vio-color-text-tertiary, #999);
       cursor: not-allowed;
     }
+    /* The first-time hint on «Legg i handlekurv» (cart-hint): a finger that
+       presses the button from below, its text above the button. A drawing
+       laid over the button's cell of the row: it takes no touch — a press on
+       it is a press on the button — and is there only while the hint shows. */
+    .qty-cta-row.hinted { position: relative; }
+    .cart-hint {
+      position: absolute;
+      grid-area: 1 / 2 / 2 / 3;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .cart-hint i {
+      position: absolute;
+      right: 8px;
+      bottom: -27px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      color: #0a0a0a;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+    .cart-hint b {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 12px);
+      box-sizing: border-box;
+      width: max-content;
+      max-width: calc(100vw - 48px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #141414;
+      color: #fff;
+      font-size: 13px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-align: center;
+    }
+    .cart-hint b::after {
+      content: '';
+      position: absolute;
+      right: 26px;
+      top: 100%;
+      border: 6px solid transparent;
+      border-top-color: #141414;
+    }
+    /* It fades in and out and the finger presses; drawn still for a reader who asked for less motion. */
+    @media (prefers-reduced-motion: no-preference) {
+      .cart-hint { animation: vio-detail-hint var(--_for, 3.5s) ease both; }
+      .cart-hint i { animation: vio-detail-press 1.3s ease-in-out infinite; }
+    }
+    @keyframes vio-detail-hint {
+      0% { opacity: 0; }
+      6%, 92% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    @keyframes vio-detail-press {
+      0%, 100% { transform: none; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(140, 140, 140, 0.6); }
+      35% { transform: translateY(-7px) scale(0.86); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(140, 140, 140, 0.6); }
+      75% { transform: none; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), 0 0 0 14px rgba(140, 140, 140, 0); }
+    }
     /* Klarna express button — sits full-width below the add-to-cart row. */
     /* Generic buy-now for the embedded checkouts, which have no branded
        express button of their own. */
@@ -1609,6 +1729,7 @@ export class VioProductDetail extends LitElement {
     this.renderRoot.removeEventListener('error', this.onGalleryImageSettled, true)
     if (this.heroShownTimer) clearTimeout(this.heroShownTimer)
     this.heroShownTimer = null
+    this.dropCartHint()
     Vio.cart.removeEventListener('change', this.boundCartChange)
     this.stopCtaClicks?.()
     this.stopCtaClicks = null
@@ -1644,6 +1765,8 @@ export class VioProductDetail extends LitElement {
     }
     this.measureLogo()
     this.announceLayout()
+    // The first-time hint, where it is asked for: whether it may come up is asked again with every change.
+    if (this.cartHint) this.syncCartHint()
     if (this.open && this.product) this.promotionTimer.arm(this.sponsorId, this.product.id, { campaignId: this.commerceCampaigns() })
     else this.promotionTimer.clear()
     // The React wrappers set properties after mount.
@@ -1655,6 +1778,15 @@ export class VioProductDetail extends LitElement {
   override willUpdate(changed: Map<string, unknown>): void {
     // Every update: the element's own layout or the page's may have changed.
     this.layoutNow = resolveDetailLayout(this.layout)
+    // The product page closed: the ask for the first-time hint was for the product that was open.
+    if (changed.has('open')) {
+      this.cartHintTaken = false
+      if (!this.open && this.cartHint) {
+        this.endCartHint()
+        this.cartHint = false
+      }
+    }
+    if (!this.cartHint && (changed.has('cartHint') || changed.has('open'))) this.dropCartHint()
     if (changed.has('gallery') || (changed.has('open') && this.open)) this.galleryMode = this.resolveGalleryMode()
     if (changed.has('descriptionMode') || (changed.has('open') && this.open)) {
       const value = this.themeChoice(this.descriptionMode, '--vio-detail-description-mode')
@@ -2463,6 +2595,220 @@ export class VioProductDetail extends LitElement {
     return this.allImages()[this.activeImageIndex]
   }
 
+  // ── The first-time hint on «Legg i handlekurv» (`cart-hint`) ───────────────
+
+  /** A finger is what presses here: with a mouse the button needs no showing. */
+  private get coarsePointer(): boolean {
+    try {
+      return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * The hint may come up, or stay: it is asked for, the product is open and
+   * its button adds at once — in stock, every option chosen, no add under
+   * way —, the button is in view, and no finger is on the page.
+   */
+  private get cartHintReady(): boolean {
+    return (
+      this.cartHint &&
+      this.open &&
+      !!this.product &&
+      !this.fetchError &&
+      this.availableQuantity > 0 &&
+      !this.adding &&
+      !this.giftInCart &&
+      !this.missingOption() &&
+      !this.cartHintTouching &&
+      this.cartHintInSight &&
+      this.coarsePointer
+    )
+  }
+
+  /**
+   * The hint by its clock (./first-time-hint.ts, the reel's): after a pause
+   * with everything at rest it comes up for its seconds; what takes it away
+   * before it could be read — a touch, the button out of view — lets it come
+   * back after the next pause. Called with every update while it is asked
+   * for, and by what no update tells: the button coming into view, a finger
+   * lifted, the page scrolling.
+   */
+  private syncCartHint(): void {
+    if (!this.cartHint) return
+    this.watchCartHint()
+    if (this.cartHintOn) {
+      if (!this.cartHintReady) this.endCartHint()
+      return
+    }
+    if (!this.cartHintReady) {
+      if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+      this.cartHintTimer = undefined
+      return
+    }
+    if (this.cartHintTimer !== undefined) return
+    this.cartHintTimer = setTimeout(() => {
+      this.cartHintTimer = undefined
+      // Not under the bar that stays at the top of the page: there it would be half hidden.
+      if (!this.cartHintReady || !this.cartHintUncovered()) return
+      this.cartHintShows++
+      this.cartHintRead = false
+      this.cartHintTaken = false
+      this.cartHintOn = true
+      this.cartHintReadTimer = setTimeout(() => {
+        this.cartHintReadTimer = undefined
+        this.cartHintRead = true
+        this.tellCartHint('read')
+      }, HINT_SEEN_MS)
+      this.cartHintTimer = setTimeout(() => this.endCartHint(), HINT_MS)
+      this.tellCartHint('shown')
+    }, HINT_REST_MS)
+  }
+
+  /**
+   * The hint leaves the screen. Read, or up for the last time: the ask is
+   * over (`cart-hint` goes off). Taken away unread: said so, and it comes
+   * back after the next pause.
+   */
+  private endCartHint(): void {
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    if (this.cartHintReadTimer !== undefined) clearTimeout(this.cartHintReadTimer)
+    this.cartHintReadTimer = undefined
+    if (!this.cartHintOn) return
+    this.cartHintOn = false
+    const read = this.cartHintRead
+    if (read || this.cartHintShows >= HINT_TRIES) this.cartHint = false
+    if (!read) this.tellCartHint('dismissed')
+  }
+
+  /** The ask is over, or was taken back: nothing of the hint is left — no timer, no listener, no observer. */
+  private dropCartHint(): void {
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    if (this.cartHintReadTimer !== undefined) clearTimeout(this.cartHintReadTimer)
+    this.cartHintReadTimer = undefined
+    const unread = this.cartHintOn && !this.cartHintRead
+    this.cartHintOn = false
+    this.cartHintRead = false
+    this.cartHintShows = 0
+    this.cartHintTouching = false
+    this.cartHintSight?.disconnect()
+    this.cartHintSight = null
+    this.cartHintTarget = null
+    this.cartHintInSight = false
+    if (this.cartHintWired) {
+      this.cartHintWired = false
+      const root = this.renderRoot
+      root.removeEventListener('pointerdown', this.onCartHintPress, true)
+      root.removeEventListener('pointerup', this.onCartHintRelease, true)
+      root.removeEventListener('pointercancel', this.onCartHintRelease, true)
+      root.removeEventListener('scroll', this.onCartHintScroll, true)
+    }
+    // Taken back by the page while it showed.
+    if (unread) this.tellCartHint('dismissed')
+  }
+
+  /**
+   * What the hint needs to know and no update tells, heard only while it is
+   * asked for: touches on the product page, its scroll, and whether the
+   * button — the one drawn now — is in view.
+   */
+  private watchCartHint(): void {
+    const root = this.renderRoot
+    if (!this.cartHintWired) {
+      this.cartHintWired = true
+      root.addEventListener('pointerdown', this.onCartHintPress, { capture: true, passive: true })
+      root.addEventListener('pointerup', this.onCartHintRelease, true)
+      root.addEventListener('pointercancel', this.onCartHintRelease, true)
+      // `scroll` does not bubble: heard on its way down, whatever scrolls in here.
+      root.addEventListener('scroll', this.onCartHintScroll, { capture: true, passive: true })
+    }
+    const add = root.querySelector('.add-to-cart')
+    if (add === this.cartHintTarget) return
+    this.cartHintSight?.disconnect()
+    this.cartHintSight = null
+    this.cartHintTarget = add
+    this.cartHintInSight = false
+    if (!add) return
+    if (typeof IntersectionObserver !== 'function') {
+      this.cartHintInSight = true
+      return
+    }
+    this.cartHintSight = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1]
+        this.cartHintInSight = !!last && last.isIntersecting && last.intersectionRatio >= 0.98
+        this.syncCartHint()
+      },
+      { threshold: [0, 0.98] },
+    )
+    this.cartHintSight.observe(add)
+  }
+
+  /**
+   * The button, and the text above it, are below the bar that stays at the
+   * top of the product page — not under it. Without a layout to ask: yes.
+   */
+  private cartHintUncovered(): boolean {
+    const add = this.cartHintTarget
+    const bar = this.renderRoot.querySelector('.topbar')
+    if (!add || !bar) return !!add
+    const barBox = bar.getBoundingClientRect()
+    return barBox.height === 0 || add.getBoundingClientRect().top >= barBox.bottom + (this.cartHintLabel ? CART_HINT_TEXT_ROOM_PX : 0)
+  }
+
+  /** A touch on the product page takes the hint away — and no hint comes up while the finger is down. */
+  private onCartHintPress = (e: Event): void => {
+    this.cartHintTouching = true
+    const on = this.cartHintOn
+    const add = this.cartHintTarget
+    this.cartHintTaken = on && !!add && e.composedPath().includes(add)
+    if (on) this.endCartHint()
+    else this.syncCartHint()
+  }
+
+  private onCartHintRelease = (): void => {
+    this.cartHintTouching = false
+    this.syncCartHint()
+  }
+
+  /** The page moves under a finger or by itself: the pause starts over when it is at rest. */
+  private onCartHintScroll = (): void => {
+    if (this.cartHintOn) return
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    this.syncCartHint()
+  }
+
+  /** The shopper added to the cart while the hint showed, or with the very press that took it away: understood. */
+  private cartHintAdded(): void {
+    if (!this.cartHintOn && !this.cartHintTaken) return
+    this.cartHintTaken = false
+    // Not «taken away unread» as well: it did what it was for.
+    this.cartHintRead = true
+    this.tellCartHint('added')
+    this.cartHint = false
+  }
+
+  /** `vio:cart-hint`: how the hint went, for whoever asked for it (a reel remembers it as seen). */
+  private tellCartHint(state: 'shown' | 'read' | 'added' | 'dismissed'): void {
+    this.dispatchEvent(
+      new CustomEvent('vio:cart-hint', {
+        bubbles: true,
+        composed: true,
+        detail: { state, productId: this.product?.id, sponsorId: this.sponsorId },
+      }),
+    )
+  }
+
+  private renderCartHint() {
+    return html`<span class="cart-hint" aria-hidden="true" style=${`--_for:${HINT_MS}ms`}
+      >${this.cartHintLabel ? html`<b>${this.cartHintLabel}</b>` : nothing}<i>${hintFinger}</i></span
+    >`
+  }
+
   /** Add the current product + selected variant + qty to the cart. Returns the variant id used. */
   private addCurrentToCart(): number | undefined {
     if (!this.product) return undefined
@@ -2507,6 +2853,7 @@ export class VioProductDetail extends LitElement {
     this.adding = true
     try {
       const variantId = this.addCurrentToCart()
+      this.cartHintAdded()
       this.dispatchEvent(
         new CustomEvent('vio:added-to-cart', {
           bubbles: true,
@@ -3764,7 +4111,7 @@ export class VioProductDetail extends LitElement {
             ? this.renderVippsNote()
             : ''}
 
-          <div class="qty-cta-row" part="quantity-row">
+          <div class=${this.cartHintOn ? 'qty-cta-row hinted' : 'qty-cta-row'} part="quantity-row">
             <div class="qty-stepper">
               <button
                 class="qty-btn"
@@ -3799,6 +4146,7 @@ export class VioProductDetail extends LitElement {
                 ? 'Utsolgt'
                 : 'Legg i handlekurv'}
             </button>
+            ${this.cartHintOn ? this.renderCartHint() : nothing}
           </div>
           ${this.giftInCart
             ? html`<p class="gift-in-cart-note" part="gift-in-cart-note" role="note">${DISCOUNT_TEXT.giftInCart}</p>`

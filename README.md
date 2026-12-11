@@ -924,12 +924,15 @@ row, or where the video took it (the product of the current second) — with
 products) — 3.5 s each after a short pause, one at a time. An empty text
 leaves the finger alone. Each is shown once per browser — a mark in
 `localStorage` (`vio.reel-hint.swipe`, `vio.reel-hint.row`,
-`vio.reel-hint.product`: «shown», nothing about the reader); where the
-storage is blocked, once per page view — and not at all to a reader who
-already did it: moved to another video by themselves (a swipe, the arrows; a
-video that ends and hands over does not count), slid the row of products (a
-finger, its arrows; the row the video moves to the product of the second does
-not count), opened a product. The hints are drawings (`pointer-events:
+`vio.reel-hint.product`, `vio.reel-hint.cart`: «shown», nothing about the
+reader); where the storage is blocked, once per page view. Every first-time
+reader gets each one, whatever they did before: a hint is remembered as seen
+only once it has been on screen for 1.5 s, or when the reader does what it
+shows while it shows (moves to another video by themselves, slides the row
+of products, opens a product); one taken away sooner comes back after the
+next pause — three times at most in a page view — and none comes up while
+the videos are under a finger or on their way to the next one. The hints are
+drawings (`pointer-events:
 none`): a touch on one reaches what is under it, the reader's first touch
 anywhere takes the one on screen away, none is a `cta_click`, and nothing
 moves but the drawing — the finger along the row does not slide the row, nor
@@ -941,6 +944,26 @@ checkout. A reader who asked for less motion gets them drawn still. **Vio
 turns them off per reel**: a reel whose document says `player.hints: false`
 shows none (the sound mark is not one of them), and what it did not show is
 not remembered as seen.
+
+**A fourth hint shows how a product goes in the cart**, on the product page
+a card opened: a finger that presses «Legg i handlekurv», with **«Trykk for å
+legge i handlekurven»** above the button (`cart-hint-label`; empty: the
+finger alone). The product page may be the page's own, so the reel does not
+draw it. The card's `vio:product-click` asks for it (`cartHint: true` and
+`cartHintLabel` in its detail), the `<vio-product-detail>` that opens draws
+it over its own button and tells how it went (its
+[`cart-hint`](#options-of-the-detail-and-the-product-cards-032) and
+`vio:cart-hint`), and the reel remembers (`vio.reel-hint.cart`). The rules
+are the other three's: asked for only by a reel that covers the screen, on a
+touch screen, with the hints on in Vio (`player.hints`; in an A/B test, in
+the half whose player has them), never from a `preview`; 3.5 s after a pause
+with the product page at rest; seen once it has been on screen for 1.5 s, or
+when the reader adds to the cart while it shows; a touch takes it away, and
+one taken away unread comes back — on that product page, or on the next one
+a card opens — three times at most in a page view. It waits for a button
+that can be pressed and is in view: not on «Utsolgt», not before the size is
+chosen — and on a phone, where the buttons are below the photo, it comes up
+when the reader has scrolled to them, not as the product page opens.
 
 **How a reel uses the screen is decided in Vio, per reel**, not on the page:
 the editor's «Player» section has one choice — «Full screen», with when it
@@ -1058,7 +1081,9 @@ A video that has no frame after 15 s, or cannot be loaded, says so with
 «Prøv igjen».
 
 A card emits `vio:product-click` with the same detail as a `<vio-product>`
-(plus `experienceId`, `videoId`, `revision`), so `<vio-product-detail>` opens,
+(plus `experienceId`, `videoId`, `revision` — and `cartHint`, `cartHintLabel`
+when the product page is asked for the first-time hint on its add-to-cart
+button, see above), so `<vio-product-detail>` opens,
 the cart and the checkout are the usual ones — over the reel, also when it
 covers the screen — and the video keeps playing. The cart button pauses it.
 
@@ -1083,9 +1108,10 @@ becomes the discount); `free-shipping-label` («Fri frakt»; empty:
 none) — each of the four is what Vio says for the reel when it says it, see
 below; `unmute-label` («Trykk for lyd», under the sound mark in the middle
 of a reel that covers the screen), `swipe-hint-label` («Sveip opp for neste
-video»), `row-hint-label` («Sveip for flere produkter») and
-`product-hint-label` («Trykk for å se produktet»; the three hints a
-first-time reader on a phone gets) — these four texts are the page's; Vio
+video»), `row-hint-label` («Sveip for flere produkter»),
+`product-hint-label` («Trykk for å se produktet») and `cart-hint-label`
+(«Trykk for å legge i handlekurven», on the product page; the four hints a
+first-time reader on a phone gets) — these five texts are the page's; Vio
 does not set them, it only turns the hints on or off;
 `expanded` (covers the screen; reflected,
 so the page can read and set it; stays false for a reel Vio published with
@@ -1622,6 +1648,8 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `highlights` | — | `[{ icon, title, text }]` (JSON) | The brand's promises under the buy zone. By default the brand's own (dashboard Settings → Brand, sponsor block `highlights`); this list replaces them on the page. Icons: `plane heart shirt truck return leaf star shield mailbox home pin clock`, or an image URL. `detailHighlightsDisplay: 'none'` hides the strip |
 | `delivery-time` | — | text, e.g. `2-5 virkedager` | «Leveringstid …» in «Frakt & retur» for a brand whose rates do not say it (each rate's own text in Commerce — «Leveringstid 1-5 dager» — wins) |
 | `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size», «Storlek», «Taille», «Größe» — alone or first, as in «Størrelse EU»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
+| `cart-hint` | — | present · absent (default) | Asks for the **first-time hint on «Legg i handlekurv»**: a finger that presses the button, with the text above it. While it is set and a product is open on a touch screen (`pointer: coarse`), the hint comes up after a short pause whenever the button can be pressed (in stock, its options chosen) and is in view, with nothing under a finger and nothing scrolling; it stays 3.5 s, a touch takes it away, and one taken away before it could be read (1.5 s) comes back after the next pause, three times at most. A drawing over the button: it takes no touch, a screen reader does not hear it, it is no `cta_click`, and it is drawn still for a reader who asked for less motion. **The element takes the attribute off again** once the hint has been read, the shopper added to the cart while it showed, it came up for the third time, or the product page closed — one ask is for one product. `vio:cart-hint` (bubbles, composed; React: `onCartHint`) says how it went: `detail.state` is `shown`, `read`, `added` or `dismissed` (taken away unread), with `productId` and `sponsorId`. Who has seen it is not kept by the element — whoever asks remembers: `<vio-reel>` asks by itself with its card's click (`cartHint` in `vio:product-click`) and keeps `vio.reel-hint.cart`, see [Shoppable video](#shoppable-video--vio-reel). Not set: nothing of it exists |
+| `cart-hint-label` | — | text, default `Trykk for å legge i handlekurven` | The text of that hint. Empty: the finger alone |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |

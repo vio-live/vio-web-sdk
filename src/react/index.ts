@@ -84,6 +84,8 @@ export const VioProductDetail = createComponent({
     onCheckoutOpen: 'vio:checkout-open',
     onLayoutApplied: 'vio:detail-layout-applied',
     onCtaClick: 'vio:cta-click',
+    // How the first-time hint on «Legg i handlekurv» went (`cartHint`): shown, read, added, dismissed.
+    onCartHint: 'vio:cart-hint',
   },
 })
 

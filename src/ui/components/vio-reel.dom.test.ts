@@ -3616,7 +3616,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   const marks = (el: HTMLElement) => root(el).querySelectorAll('.unmute, .hint').length
   const tap = (el: HTMLElement) => root(el).querySelector('.tap') as HTMLButtonElement
   const active = (el: HTMLElement) => (root(el).querySelector('video[data-slot="active"]') ?? root(el).querySelector('video')) as HTMLVideoElement
-  const seen = (which: 'swipe' | 'row' | 'product') => localStorage.getItem(reelHintKey(which))
+  const seen = (which: 'swipe' | 'row' | 'product' | 'cart') => localStorage.getItem(reelHintKey(which))
   /** The reader answered the sound: the hints do not wait for its six seconds. */
   const afterTheSound = async (el: HTMLElement) => {
     tap(el).click()
@@ -4660,6 +4660,189 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, REEL_HINT_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
+  })
+
+  // ── The fourth: «Legg i handlekurv», on the product page a card opened (Angelo, 2026-12-11) ──
+  // The product page may be the page's own: the reel asks for the hint with the card's click, the
+  // product page draws it (its own tests: vio-product-detail.cart-hint.dom.test.ts) and tells how it
+  // went; the reel remembers.
+
+  /** What a card's click says, as the product page hears it. */
+  const clicks = (el: HTMLElement) => {
+    const heard: Array<Record<string, any>> = []
+    el.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail))
+    return heard
+  }
+  /** A product page as the reel knows one: an element with the product it shows, that tells how its hint went. */
+  const productPage = (productId: string) => {
+    const page = Object.assign(document.createElement('div'), { productId, cartHint: true })
+    document.body.appendChild(page)
+    const tell = (state: string) => page.dispatchEvent(new CustomEvent('vio:cart-hint', { bubbles: true, composed: true, detail: { state, productId: Number(productId) } }))
+    return { page, tell }
+  }
+  const openCard = async (el: HTMLElement, at = 0) => {
+    cards(el)[at]!.click()
+    await pass(el, 0)
+  }
+
+  it('a card of a reel that covers the screen asks the product page for the add-to-cart hint, with the page\'s text (`cart-hint-label`)', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    expect(heard[0]).toMatchObject({ productId: '416052', cartHint: true, cartHintLabel: 'Trykk for å legge i handlekurven' })
+    ;(el as any).cartHintLabel = ''
+    await openCard(el, 1)
+    expect(heard[1]).toMatchObject({ productId: '416053', cartHint: true, cartHintLabel: '' })
+    // Asking is not showing: nothing is remembered until the product page says it was read.
+    expect(seen('cart')).toBeNull()
+  })
+
+  it('not asked for in the article, with a mouse, in an editor\'s preview, with Vio\'s switch off, nor of a browser that has seen it', async () => {
+    const asked = async (el: HTMLElement) => {
+      const heard = clicks(el)
+      await openCard(el)
+      expect(heard).toHaveLength(1)
+      return 'cartHint' in heard[0]!
+    }
+    // A mouse, the reel covering the screen.
+    expect(await asked(await covering({ noShell: true }))).toBe(false)
+    unmountAll()
+
+    phone()
+    // In the article: the hints are the covering reel's.
+    vi.useRealTimers()
+    const inArticle = await onScreen(await mountReel({ noShell: true }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    expect(await asked(inArticle)).toBe(false)
+    unmountAll()
+
+    expect(await asked(await covering({ preview: true, noShell: true }))).toBe(false)
+    unmountAll()
+
+    const off = await covering({ noShell: true })
+    await vioSays(off, false)
+    expect(await asked(off)).toBe(false)
+    unmountAll()
+
+    // Each of those asked nothing and taught nothing: a reader's reel still asks…
+    expect(seen('cart')).toBeNull()
+    expect(await asked(await covering({ noShell: true }))).toBe(true)
+    unmountAll()
+    // …until this browser has seen it.
+    localStorage.setItem(reelHintKey('cart'), '1')
+    resetReelHints()
+    expect(await asked(await covering({ noShell: true }))).toBe(false)
+  })
+
+  it('the product page says it was read: seen, once per browser — the next product opens without the ask', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    const { tell } = productPage('416052')
+    tell('shown')
+    expect(seen('cart')).toBeNull()
+    tell('read')
+    expect(seen('cart')).toBe('1')
+    await openCard(el, 1)
+    expect(heard[1]).not.toHaveProperty('cartHint')
+    // None of it is a tap of the reel's.
+    expect(taps().map((c) => c.cta)).toEqual(['reel_product', 'reel_product'])
+  })
+
+  it('the reader added to the cart while it showed: understood, seen', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    await openCard(el)
+    const { tell } = productPage('416052')
+    tell('shown')
+    tell('dismissed')
+    expect(seen('cart')).toBeNull()
+    tell('added')
+    expect(seen('cart')).toBe('1')
+  })
+
+  it('taken away unread it is asked for again with the next product — until it has come up three times in the page view: then it is seen, and the product page is told to leave it', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    // The first product: up twice, taken away both times.
+    await openCard(el)
+    const first = productPage('416052')
+    first.tell('shown')
+    first.tell('dismissed')
+    first.tell('shown')
+    first.tell('dismissed')
+    expect(seen('cart')).toBeNull()
+    expect(first.page.cartHint).toBe(true)
+    first.page.remove()
+    // The second: asked again, and its showing is the third.
+    await openCard(el, 1)
+    expect(heard[1]).toMatchObject({ productId: '416053', cartHint: true })
+    const second = productPage('416053')
+    second.tell('shown')
+    expect(seen('cart')).toBeNull()
+    second.tell('dismissed')
+    expect(seen('cart')).toBe('1')
+    expect(second.page.cartHint).toBe(false)
+    await openCard(el)
+    expect(heard[2]).not.toHaveProperty('cartHint')
+    expect(REEL_HINT_TRIES).toBe(3)
+  })
+
+  it('what another product page tells, or one this reel did not ask, changes nothing', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    // Before any product was opened from the reel.
+    const early = productPage('416052')
+    early.tell('shown')
+    early.tell('read')
+    expect(seen('cart')).toBeNull()
+    await openCard(el)
+    // A page showing another product (a card in the article opened it since).
+    const other = productPage('999')
+    other.tell('shown')
+    other.tell('read')
+    other.tell('added')
+    expect(seen('cart')).toBeNull()
+    // A reel the page took away does not listen any more.
+    el.remove()
+    early.tell('read')
+    expect(seen('cart')).toBeNull()
+  })
+
+  it('with the product page the reel brings: the card\'s click asks it, it draws the finger on its button, and an add while it shows is remembered', async () => {
+    phone()
+    vi.spyOn(Vio.cart, 'addProduct').mockReturnValue({} as any)
+    const stocked = products.map((p) => ({ ...p, quantity: 5 }))
+    getByIds.mockResolvedValue(stocked)
+    const el = await covering()
+    // The product page loads its product on the real clock.
+    vi.useRealTimers()
+    cards(el)[0]!.click()
+    const page = document.querySelector(`vio-product-detail[${SHELL_ATTR}]`) as HTMLElement & Record<string, any>
+    expect(page).not.toBeNull()
+    for (let i = 0; i < 8; i++) await settle(page)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    expect(page.open).toBe(true)
+    expect(page.cartHint).toBe(true)
+    const button = page.shadowRoot!.querySelector<HTMLButtonElement>('.add-to-cart')!
+    expect(button.disabled).toBe(false)
+    // The button is in view; after the pause the finger is on it.
+    FakeIntersectionObserver.instances.filter((o) => !o.disconnected && o.observed.includes(button)).forEach((o) => o.show(1))
+    await pass(page, REEL_HINT_REST_MS)
+    const drawn = page.shadowRoot!.querySelector('.cart-hint')!
+    expect(drawn).not.toBeNull()
+    expect(drawn.querySelector('b')?.textContent).toBe('Trykk for å legge i handlekurven')
+    // No hint of the reel's own stands over the video meanwhile.
+    expect(hint(el)).toBeNull()
+    expect(seen('cart')).toBeNull()
+    button.click()
+    await pass(page, 0)
+    expect(Vio.cart.addProduct).toHaveBeenCalledTimes(1)
+    expect(seen('cart')).toBe('1')
+    expect(page.cartHint).toBe(false)
   })
 })
 

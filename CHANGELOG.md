@@ -92,6 +92,18 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
+- **Reel: a fourth first-time hint, on the product page — how to add to the cart.** A reader who opens a
+  product from a reel that covers the screen is shown a finger that presses «Legg i handlekurv», with «Trykk for
+  å legge i handlekurven» above the button (`cart-hint-label` on `<vio-reel>`; empty: the finger alone). The
+  product page may be the page's own, so the reel only asks for it (`cartHint` in its card's
+  `vio:product-click`) and remembers it (`vio.reel-hint.cart`); `<vio-product-detail>` draws it over its own
+  button — new `cart-hint` / `cart-hint-label` — and says how it went with the new event `vio:cart-hint`
+  (`shown`, `read`, `added`, `dismissed`; React: `onCartHint`). Same rules as the other three: a touch screen only, never from a
+  preview, off with `player.hints: false` in Vio; 3.5 s after a pause; seen after 1.5 s on screen or when the
+  reader adds to the cart while it shows; a touch takes it away, and one taken away unread comes back, three
+  times at most in a page view. It waits for a button that can be pressed and is in view — on a phone, where
+  the buttons are below the photo, it comes up when the reader has scrolled to them. A drawing: it takes no
+  touch and is no analytics event. See [README → Shoppable video](README.md#shoppable-video--vio-reel).
 - **A/B test of the reel's player** — half of the readers get one player, half another, and every event says
   which. A published reel may carry `experiment: { id, variants: [{ id, weight, player }, …] }` next to `player`;
   a reader is placed in a half once per browser and test (`localStorage['vio.ab.<test id>']`; a browser without

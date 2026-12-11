@@ -2,15 +2,20 @@
  * What a first-time reader of a reel that covers the screen is shown, once
  * (Angelo, 2026-12-10): that a finger moves to the next video, that the row
  * of products slides to more of them, and that a card opens its product.
- * `<vio-reel>` draws them; this file only remembers — and reads Vio's switch.
+ * And, on the product page a card opened, that «Legg i handlekurv» puts it in
+ * the cart (Angelo, 2026-12-11). `<vio-reel>` draws the first three and the
+ * product page the fourth (its `cart-hint`); this file only remembers — and
+ * reads Vio's switch.
  *
  * Once per browser: a mark in localStorage, nothing about the reader. Where
  * the storage fails (Safari's private mode, a browser that blocks it, a full
  * one), once per page view.
  */
 
-/** In the order they are shown: between videos, along the row of products, on a card. */
-export type ReelHint = 'swipe' | 'row' | 'product'
+/** The ones the reel draws over its video, in the order they are shown: between videos, along the row of products, on a card. */
+export type ReelScreenHint = 'swipe' | 'row' | 'product'
+/** …and the one on the add-to-cart button of the product page a card opened. */
+export type ReelHint = ReelScreenHint | 'cart'
 
 /** Its own name, apart from the experiences the reel keeps under `vio.reel.` (core/experience.ts). */
 export const reelHintKey = (hint: ReelHint): string => `vio.reel-hint.${hint}`

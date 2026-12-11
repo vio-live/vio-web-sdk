@@ -7,6 +7,8 @@
 //    `import '@vio-live/web-sdk/ui'`, and no `<vio-*>` is ever defined.
 // 2. A page without a reel does not carry the reel: `./ui` and `./react` do
 //    not load its code at once (it comes on demand — src/ui/lazy-reel.ts).
+// 3. The React entries carry the browser build of `@lit/react`: its Node build
+//    (for server rendering) never sets a prop on the element.
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,8 +55,17 @@ for (const entry of ['reel/index.js', 'react/reel.js']) {
   if (!hasReel(entry)) problems.push(`${entry}: does not load the reel's code at once`)
 }
 
+// The browser build sets the element's props in a layout effect; only the Node build has this marker.
+const LIT_REACT_NODE_MARK = '_$litProps$'
+for (const entry of ['react/index.js', 'react/reel.js']) {
+  const code = loadedAtOnce(entry).map(read).join('\n')
+  if (code.includes(LIT_REACT_NODE_MARK) || !code.includes('useLayoutEffect')) {
+    problems.push(`${entry}: carries the Node build of @lit/react — its components would not set their props on the element`)
+  }
+}
+
 if (problems.length) {
   console.error('dist check failed:\n' + problems.map((p) => `  - ${p}`).join('\n'))
   process.exit(1)
 }
-console.log('dist check ok: every entry registers in its own file; the reel is only in /reel and /react/reel')
+console.log('dist check ok: every entry registers in its own file; the reel is only in /reel and /react/reel; the React entries set their props')

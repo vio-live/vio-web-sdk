@@ -2469,8 +2469,10 @@ export class CartManager extends EventTarget {
    * now (`now`: its reference), or none — a newer bootstrap changed it in the
    * dashboard, or the campaign is no longer running. `undefined` when
    * nothing changed, when it cannot be told (no bootstrap yet), for a code
-   * the shopper typed, the page's own, and one that could not be taken off
-   * already this page load.
+   * the shopper typed, the page's own, one that could not be taken off
+   * already this page load, and — for a new reference — on a brand whose
+   * shopper took one of its codes off with a × (`codesTakenOff`): the codes
+   * they kept stay. A campaign that gives none any more still takes them.
    */
   private campaignChange(sponsorId: number): { campaignId: number; now?: string } | undefined {
     const cart = this.cartsBySponsor.get(sponsorId)
@@ -2483,7 +2485,11 @@ export class CartManager extends EventTarget {
       if (said === undefined) return undefined
       const now = normalizeDiscountRef(said)
       // The same reference: the same code. (A code put on by its text, before references, has none.)
-      return now && now === cart.discountRef ? undefined : { campaignId, ...(now ? { now } : {}) }
+      if (now && now === cart.discountRef) return undefined
+      // The shopper took one of this brand's codes off with a × (or is taking it): the codes they
+      // kept stay when the campaign's reference changes — not swapped for its new one this page load.
+      if (now && (this.codesTakenOff.has(sponsorId) || this.codesComingOff.has(sponsorId))) return undefined
+      return { campaignId, ...(now ? { now } : {}) }
     } catch {
       return undefined
     }

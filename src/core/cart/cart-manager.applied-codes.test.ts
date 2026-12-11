@@ -447,6 +447,54 @@ describe('removeAppliedCode — one code off, the rest stays', () => {
     expect(order).not.toContain('ApplyDiscount(campaign 5)')
   })
 
+  it('the campaign\'s reference changes after a ×: the codes the shopper kept stay — nothing is swapped', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    campaign.ref = 'ref-b'
+    order = []
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+    expect(order).not.toContain('DeleteAppliedDiscount(cart)')
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(server.codes.map((c) => c.ref)).toEqual(['12'])
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.appliedCodes?.map((c) => c.ref)).toEqual(['12'])
+    expect(cart.shippingDiscounts).toEqual([expect.objectContaining({ source: 'CODE', amount: 59 })])
+  })
+
+  it('…while a × on another brand leaves this brand following its campaign\'s new reference', async () => {
+    const m = await cartWithTheSet()
+    m.addManual({ productId: SCARF.product_id, sponsorId: OTHER, brand: 'Annet', name: 'Skjerf', unitPrice: 300, currency: 'NOK', imageUrl: '' })
+    await idleFor(m, OTHER)
+    await idle(m)
+    await m.removeAppliedCode(OTHER, '21')
+    await idleFor(m, OTHER)
+    campaign.ref = 'ref-b'
+    order = []
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+    // This brand's code is swapped for the new one, as always; the other brand's kept code stays.
+    expect(order).toContain('DeleteAppliedDiscount(cart)')
+    expect(order).toContain('ApplyDiscount(campaign 5)')
+    expect(other.codes.map((c) => c.ref)).toEqual(['22'])
+  })
+
+  it('a campaign that gives no code any more after a ×: what the shopper kept goes with it, as before', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    campaign.ref = null
+    order = []
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+    expect(order).toContain('DeleteAppliedDiscount(cart)')
+    expect(server.codes).toEqual([])
+  })
+
   it('a × on one brand stops only that brand\'s codes: another brand\'s campaign code still goes on this page load', async () => {
     const m = await cartWithTheSet()
     await m.removeAppliedCode(SPONSOR, '11')

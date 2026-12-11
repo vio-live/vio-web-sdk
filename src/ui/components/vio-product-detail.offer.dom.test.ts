@@ -266,6 +266,21 @@ describe('vio-product-detail — the offer design (`show-offer`)', () => {
     expect(text(countdown(el)!.querySelector('.oc-label'))).toBe('Kampanjen slutter om')
   })
 
+  it('a lowered price is red, as its label over the photo; a full price keeps the page’s colour (Angelo, 2026-12-11)', async () => {
+    const el = await open({}, { showOffer: true })
+    expect(root(el).querySelector('.price-row .price')!.classList.contains('reduced')).toBe(true)
+    unmountAll()
+    product = fullPrice
+    const full = await open({}, { showOffer: true })
+    expect(root(full).querySelector('.price-row .price')!.classList.contains('reduced')).toBe(false)
+    // The red: the page's own for such a price, or villoid.no's — only in this design.
+    const css = [(VioProductDetail as any).styles].flat(Infinity).map((s: any) => s.cssText).join('\n') as string
+    expect(css).toContain('--_sale: var(--vio-promo-price-color, #c40000);')
+    expect(css).toContain('.modal.offer .price.reduced, .modal.offer .price .price-main.reduced { color: var(--_sale); }')
+    expect(css).toContain('.offer-badge.percent { padding: 5px 9px; font-size: 12px; letter-spacing: .04em; background: var(--vio-offer-accent, var(--vio-promo-price-color, #c40000)); color: #fff; }')
+    expect(css).not.toMatch(/(?<!\.modal\.offer )\.price\.reduced/)
+  })
+
   it('a campaign without an end, or one that has ended: the price row has no countdown', async () => {
     const el = await open({}, { showOffer: true })
     expect(countdown(el)).toBeNull()

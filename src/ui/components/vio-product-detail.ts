@@ -1763,6 +1763,8 @@ export class VioProductDetail extends LitElement {
       --vio-detail-button-height: 48px;
       --vio-offer-align: flex-start;
       --vio-offer-shadow: 0.18;
+      /* A lowered price, in the red its label over the photo has: the page's own for such a price, or the brand's shop's. */
+      --_sale: var(--vio-promo-price-color, #c40000);
     }
     @media (max-width: 600px) {
       .modal.offer { border-radius: 20px 20px 0 0; }
@@ -1861,6 +1863,7 @@ export class VioProductDetail extends LitElement {
     .modal.offer .price-row { align-items: flex-end; justify-content: space-between; gap: 12px; }
     .price-figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; line-height: 1.25; }
     .modal.offer .price-row .offer-countdown { flex: none; }
+    .modal.offer .price.reduced, .modal.offer .price .price-main.reduced { color: var(--_sale); }
     .modal.offer .compare-at { font-size: 14px; color: #6b6b6b; }
     .modal.offer .headline + .purchase,
     .modal.offer .headline + .buy-options.options-apart { margin-top: calc(8px - var(--vio-detail-info-gap, 20px)); }
@@ -4318,7 +4321,7 @@ export class VioProductDetail extends LitElement {
         this.pushFreeShippingNote(parts)
       } else {
         parts.push(this.renderPriceRow('price-row', html`
-              <span class="price ${promo ? 'promo' : ''}" part="price">${promo
+              <span class="price ${promo ? 'promo' : ''} ${showCompare ? 'reduced' : ''}" part="price">${promo
                 ? html`<span class="promo-vh">${DISCOUNT_TEXT.promotionPrice} </span>`
                 : ''}${formatPrice(shownPrice, p.price.currency_code)}</span>
               ${showCompare

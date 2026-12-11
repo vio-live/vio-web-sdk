@@ -216,9 +216,28 @@ const RAIL_REST_MS = 160
 /** How long a row the reel itself moves may take to get there: what scrolls meanwhile is not the reader. */
 const RAIL_GLIDE_MS = 900
 
-/** A row of cards: the room at each end of it and between two cards (px) — the styles' own numbers (`.rail`). */
+/** A row of cards: the room at each end of it and between two cards (px) in the design's frame — the styles' own numbers (`.rail`). */
 const RAIL_PAD_PX = 14
 const RAIL_GAP_PX = 9
+/**
+ * The same two as the row is drawn now: the styles give them in proportion to
+ * the frame's width (`--_u`), so a narrow frame has less of both. Where the
+ * browser cannot say, the design's.
+ */
+function railRoom(rail: HTMLElement): { pad: number; gap: number } {
+  let pad = RAIL_PAD_PX
+  let gap = RAIL_GAP_PX
+  try {
+    const style = getComputedStyle(rail)
+    const p = parseFloat(style.paddingLeft)
+    const g = parseFloat(style.columnGap)
+    if (Number.isFinite(p) && p >= 0) pad = p
+    if (Number.isFinite(g) && g >= 0) gap = g
+  } catch {
+    /* the design's numbers */
+  }
+  return { pad, gap }
+}
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
@@ -423,6 +442,12 @@ const reelStyles = css`
     color: #fff;
     -webkit-tap-highlight-color: transparent;
     --_mark: var(--vio-reel-highlight, #c5a632);
+    /* A lowered price and the labels that say so: the red such a price has in the rest of Vio's parts, when the
+       page sets one, and otherwise the red of the brand's own shop (villoid.no). */
+    --_sale: var(--vio-promo-price-color, #c40000);
+    /* One pixel of the design (a frame 390 px wide) and the title's size, for a browser without container units. */
+    --_u: 1px;
+    --_title: 17px;
     --_radius: var(--vio-reel-radius, 0px);
     --_card-radius: var(--vio-reel-card-radius, 0px);
   }
@@ -437,6 +462,15 @@ const reelStyles = css`
   }
   @supports (height: 1dvh) {
     :host([data-expanded]) { height: 100dvh; }
+  }
+  /* The row of products is drawn in proportion to the frame's width, so a narrow frame — a small phone, a block in
+     a narrow column — shows the picture of the design and not its parts one on top of the other. In the design's
+     390 px a unit is one pixel; in a narrower frame every measure of the row and of its cards (and the title's
+     size) goes down with the width, the cards never below 78% — under it their text could not be read — and the
+     title never below 15 px; in a wider frame nothing grows. The unit is worked out where it is used, against the
+     frame (.surface is the container): nothing inside a container of its own may use it. */
+  @supports (width: 1cqw) {
+    :host { --_u: clamp(.78px, calc(100cqw / 390), 1px); --_title: clamp(15px, calc(100cqw * 17 / 390), 17px); }
   }
   *, *::before, *::after { box-sizing: border-box; }
   button { font: inherit; color: inherit; }
@@ -578,7 +612,7 @@ const reelStyles = css`
   }
   .title {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-size: 15px; line-height: 1.25; color: #fff;
+    font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-size: var(--_title); line-height: 1.25; color: #fff;
   }
   .controls { display: flex; gap: 4px; flex: 0 0 auto; }
   .ctrl {
@@ -602,7 +636,7 @@ const reelStyles = css`
   .offers {
     position: absolute; right: 10px; top: calc(max(12px, env(safe-area-inset-top)) + 60px); z-index: 3;
     display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: calc(100% - 20px);
-    pointer-events: none; --vio-offer-align: flex-end; --vio-offer-accent: var(--_mark);
+    pointer-events: none; --vio-offer-align: flex-end; --vio-offer-accent: var(--_sale);
   }
   .offers .offer-badge, .offers .offer-countdown { font-family: inherit; }
   /* A block too short for all of it — a narrow column in the article, a low window — keeps the labels: the countdown
@@ -618,25 +652,27 @@ const reelStyles = css`
   /* Bottom: the cards over a blurred band, and the bar to move through the video. */
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; }
   .bottom.bare { padding-top: 24px; background: linear-gradient(to top, rgba(0,0,0,.55), transparent); }
-  .carousel { position: relative; padding: 12px 0; }
-  .carousel-head { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; margin-bottom: 0; }
-  .label, .how-many { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; }
-  .label { font-weight: 600; color: rgba(255,255,255,.85); }
+  .carousel { position: relative; padding: calc(12 * var(--_u)) 0; }
+  /* The row's heading keeps the height of its arrows (a finger's 44 px) in every frame; its words stay on one line. */
+  .carousel-head { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 calc(14 * var(--_u)); margin-bottom: 0; }
+  .label, .how-many { font-size: calc(10 * var(--_u)); letter-spacing: .22em; text-transform: uppercase; white-space: nowrap; }
+  .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: rgba(255,255,255,.85); }
   .how-many { margin-right: 4px; font-weight: 500; color: rgba(255,255,255,.7); }
-  .arrows { display: flex; align-items: center; }
+  .arrows { flex: none; display: flex; align-items: center; }
   .arrow {
     display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 44px;
     border: 0; padding: 0; margin: 0; background: transparent; color: #fff; cursor: pointer;
   }
   .rail {
-    position: relative; display: flex; gap: 9px; overflow-x: auto; padding: 0 14px; scroll-padding: 0 14px;
+    position: relative; display: flex; gap: calc(9 * var(--_u)); overflow-x: auto; padding: 0 calc(14 * var(--_u)); scroll-padding: 0 calc(14 * var(--_u));
     scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
   }
   .rail::-webkit-scrollbar { display: none; }
   /* One card fills the row and the next one only peeks (design «Player – mobil», 2026-12-11: 345 of a 390 px
-     screen — 95.3% of the row between its two margins). */
+     screen — 95.3% of the row between its two margins). Its height and all that is in it are the design's, in
+     units (--_u): a card in a narrow frame is the same card, smaller. */
   .card {
-    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: 132px;
+    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: calc(132 * var(--_u));
     display: flex; padding: 0; margin: 0; border: 0; cursor: pointer; text-align: left; scroll-snap-align: start;
     background: var(--vio-color-surface, #fff); color: var(--vio-color-text, #1a1a1a); border-radius: var(--_card-radius);
   }
@@ -649,53 +685,54 @@ const reelStyles = css`
   }
   /* An overlay, so the cards keep their size as the mark moves from one to the next. */
   .card.current::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid var(--_mark); border-radius: inherit; opacity: .85; }
-  /* The photo's column is 92 px: the photo's own box and its room at each side. */
-  .card .img { flex: 0 0 auto; align-self: center; width: 72px; height: 96px; margin: 0 10px; overflow: hidden; background: var(--vio-color-surface, #fff); }
+  /* The photo's column is 92 units: the photo's own box and its room at each side. */
+  .card .img { flex: 0 0 auto; align-self: center; width: calc(72 * var(--_u)); height: calc(96 * var(--_u)); margin: 0 calc(10 * var(--_u)); overflow: hidden; background: var(--vio-color-surface, #fff); }
   .card .img img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .card .img.none { background: var(--vio-color-surface-muted, #f2f2f2); }
   /* A lowered price: a ribbon across the card's corner, cut where the card ends (inside the mark's line). */
-  .card .ribbon { position: absolute; top: 2px; left: 2px; z-index: 1; width: 60px; height: 60px; overflow: hidden; pointer-events: none; }
+  .card .ribbon { position: absolute; top: 2px; left: 2px; z-index: 1; width: calc(60 * var(--_u)); height: calc(60 * var(--_u)); overflow: hidden; pointer-events: none; }
   .card .ribbon b {
-    position: absolute; top: 11px; left: -28px; width: 100px; padding: 3px 0; transform: rotate(-45deg);
-    background: var(--_mark); color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25);
-    font-size: 9px; line-height: 1.25; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+    position: absolute; top: calc(11 * var(--_u)); left: calc(-28 * var(--_u)); width: calc(100 * var(--_u)); padding: calc(3 * var(--_u)) 0; transform: rotate(-45deg);
+    background: var(--_sale); color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+    font-size: calc(9 * var(--_u)); line-height: 1.25; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
     text-align: center; white-space: nowrap; overflow: hidden;
   }
-  .card .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding: 8px 8px 8px 0; }
+  .card .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding: calc(8 * var(--_u)) calc(8 * var(--_u)) calc(8 * var(--_u)) 0; }
   .card .b {
     flex: 0 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    font-size: 9px; letter-spacing: .2em; text-transform: uppercase; font-weight: 600; color: var(--vio-color-text-secondary, #737373);
+    font-size: calc(9 * var(--_u)); letter-spacing: .2em; text-transform: uppercase; font-weight: 600; color: var(--vio-color-text-secondary, #737373);
   }
   /*
    * The name has room for two lines on every card: a long one is read whole, and the price and the tags stand at the
    * same height on all the cards — where their shapes stood. A card that runs out of height (its tags took two rows
    * on a narrow screen) takes the second line back, and the name is cut on its one line as it always was: the box asks
-   * its own height (a container query) how many lines it may show, so a line is never cut through.
+   * its own height (a container query) how many lines it may show, so a line is never cut through. The box is a
+   * container: its size is in units, and what is inside it is in em (the unit is not the frame's in there).
    */
   .card .n {
     flex: 0 1 auto; height: 2.75em; min-height: 1.375em; overflow: hidden; container-type: size;
-    font-size: 12px; line-height: 1.375;
+    font-size: calc(12 * var(--_u)); line-height: 1.375;
   }
   .card .n span {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
     overflow: hidden; overflow-wrap: anywhere;
   }
-  @container (max-height: 32.5px) {
+  @container (max-height: 2.7em) {
     .card .n span { -webkit-line-clamp: 1; line-clamp: 1; }
   }
-  .card .prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; margin-top: 2px; }
-  .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 700; font-size: 19px; }
-  .card .p.reduced { color: var(--_mark); }
-  .card .was { font-size: 11px; text-decoration: line-through; color: var(--vio-color-text-secondary, #737373); }
-  .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
-  .card .sale, .card .free { padding: 4px 7px; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; white-space: nowrap; }
-  .card .sale { background: var(--_mark); color: #fff; }
+  .card .prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(6 * var(--_u)); min-width: 0; margin-top: calc(2 * var(--_u)); }
+  .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 700; font-size: calc(19 * var(--_u)); }
+  .card .p.reduced { color: var(--_sale); }
+  .card .was { font-size: calc(11 * var(--_u)); text-decoration: line-through; color: var(--vio-color-text-secondary, #737373); }
+  .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4 * var(--_u)); margin-top: calc(4 * var(--_u)); }
+  .card .sale, .card .free { padding: calc(4 * var(--_u)) calc(7 * var(--_u)); font-size: calc(9 * var(--_u)); letter-spacing: .1em; text-transform: uppercase; font-weight: 700; white-space: nowrap; }
+  .card .sale { background: var(--_sale); color: #fff; }
   /* The brand's promotion: its title, in the brand's badge colours when it has them. */
   .card .sale.promo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   /* A free delivery: the soft green of «Gratis frakt» over the video and on the product page. */
   .card .free { background: var(--vio-discount-bg, #e8efe6); color: var(--vio-discount-color, #2d4b33); }
-  .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 5px; font-size: 8px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
-  .card .now i { width: 6px; height: 6px; border-radius: 50%; background: var(--_mark); }
+  .card .now { margin-top: auto; align-self: flex-end; padding-top: calc(4 * var(--_u)); display: inline-flex; align-items: center; gap: calc(5 * var(--_u)); font-size: calc(8 * var(--_u)); letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+  .card .now i { width: calc(6 * var(--_u)); height: calc(6 * var(--_u)); border-radius: 50%; background: var(--_mark); }
   .seek {
     display: flex; align-items: center; gap: 10px; padding: 0 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));
     font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.9);
@@ -3464,7 +3501,7 @@ export class VioReel extends LitElement {
     // What the row does now is the reel's doing, not the reader's (see `onRailScroll`).
     this.railOursUntil = nowMs() + (gliding ? RAIL_GLIDE_MS : RAIL_REST_MS)
     this.railByReader = false
-    rail.scrollTo({ left: Math.max(0, card.offsetLeft - RAIL_PAD_PX), behavior: gliding ? 'smooth' : 'auto' })
+    rail.scrollTo({ left: Math.max(0, card.offsetLeft - railRoom(rail).pad), behavior: gliding ? 'smooth' : 'auto' })
   }
 
   /**
@@ -3495,7 +3532,7 @@ export class VioReel extends LitElement {
     // An arrow is the reader moving the row.
     this.railOursUntil = 0
     this.learnt('row')
-    rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + RAIL_GAP_PX), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
+    rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + railRoom(rail).gap), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
   }
 
   // ── The reader goes to another card: the video goes to its moment ─────────
@@ -3591,7 +3628,7 @@ export class VioReel extends LitElement {
     if (!cards.length) return null
     const room = rail.scrollWidth - rail.clientWidth
     if (room > 0 && rail.scrollLeft >= room - 2) return cards[cards.length - 1]!
-    const start = rail.scrollLeft + RAIL_PAD_PX
+    const start = rail.scrollLeft + railRoom(rail).pad
     return cards.reduce((best, card) => (Math.abs(card.offsetLeft - start) < Math.abs(best.offsetLeft - start) ? card : best))
   }
 

@@ -401,8 +401,8 @@ describe('vio-reel — the stack is a drawing over the video, and comes and goes
     const z = (selector: string) => Number(/z-index: (\d+)/.exec(says(selector))?.[1])
     expect(z('.offers')).toBeLessThan(z('.nav'))
     expect(z('.offers')).toBeLessThan(z('.bottom'))
-    // In the reel's own colour, its labels set to the right.
-    expect(says('.offers')).toContain('--vio-offer-accent: var(--_mark)')
+    // In the red a lowered price has, its labels set to the right.
+    expect(says('.offers')).toContain('--vio-offer-accent: var(--_sale)')
     expect(says('.offers')).toContain('--vio-offer-align: flex-end')
   })
 
@@ -521,8 +521,107 @@ describe('vio-reel — one card in front, the next one dimmed', () => {
 
   it('a card fills the row but for the next one’s edge', () => {
     expect(says('.card')).toContain('width: var(--vio-reel-card-width, 95.3%)')
-    expect(says('.rail')).toContain('gap: 9px')
-    expect(says('.rail')).toContain('padding: 0 14px')
+    expect(says('.rail')).toContain('gap: calc(9 * var(--_u))')
+    expect(says('.rail')).toContain('padding: 0 calc(14 * var(--_u))')
+  })
+})
+
+describe('vio-reel — a lowered price and its labels are red (Angelo, 2026-12-11)', () => {
+  it('the price, the tag, the ribbon and the percentage over the video: the page’s red for such a price, or villoid.no’s', () => {
+    expect(says(':host')).toContain('--_sale: var(--vio-promo-price-color, #c40000)')
+    expect(says('.card .p.reduced')).toBe('color: var(--_sale);')
+    expect(says('.card .sale')).toContain('background: var(--_sale)')
+    expect(says('.card .ribbon b')).toContain('background: var(--_sale)')
+    expect(says('.offers')).toContain('--vio-offer-accent: var(--_sale)')
+    // Where no reel sets it (the product page), the percentage is that red by itself.
+    expect(says('.offer-badge.percent')).toContain('background: var(--vio-offer-accent, var(--vio-promo-price-color, #c40000))')
+  })
+
+  it('a price that was not lowered keeps the card’s own colour, and «Gratis frakt» its green', () => {
+    expect(says('.card .p')).not.toContain('color')
+    expect(says('.card .free')).toContain('background: var(--vio-discount-bg, #e8efe6)')
+  })
+
+  it('what marks the product the video shows now keeps the reel’s highlight: the card’s frame, its dot, the marks on the bar', () => {
+    expect(says('.card.current::after')).toContain('border: 2px solid var(--_mark)')
+    expect(says('.card .now i')).toContain('background: var(--_mark)')
+    expect(says('.seek .marks i')).toContain('background: var(--_mark)')
+  })
+})
+
+describe('vio-reel — the row of products is drawn in proportion to the frame’s width (Angelo, 2026-12-11)', () => {
+  /** The rules of the row and its cards — the real ones and their shapes. */
+  const rowRules = Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    .map(([, selectors, body]) => ({ selectors: selectors!.replace(/\s+/g, ' ').trim(), body: body!.replace(/\s+/g, ' ').trim() }))
+    .filter(({ selectors }) => selectors.split(',').some((s) => /^\.(?:card|coming-card|coming-img|coming-txt|coming-rail|rail|sk-(?:set|brand|name|row|prices|price|was|tags|tag))\b/.test(s.trim())))
+
+  it('a unit is one pixel of the design’s 390; in a narrower frame it goes down with the width, never under 78%, and never up', () => {
+    expect(says(':host')).toContain('--_u: 1px')
+    expect(says(':host')).toContain('--_u: clamp(.78px, calc(100cqw / 390), 1px)')
+    // Only where the browser has the frame's own units; the frame is their container.
+    expect(css.replace(/\s+/g, ' ')).toContain('@supports (width: 1cqw) { :host { --_u: clamp(')
+    expect(says('.surface')).toContain('container-type: inline-size')
+  })
+
+  it('the card’s height, its photo, its text and its tags are in units: no measure of the row is a fixed size', () => {
+    expect(says('.card')).toContain('height: calc(132 * var(--_u))')
+    expect(says('.card .img')).toContain('width: calc(72 * var(--_u)); height: calc(96 * var(--_u)); margin: 0 calc(10 * var(--_u))')
+    expect(says('.card .n')).toContain('font-size: calc(12 * var(--_u))')
+    expect(says('.card .p')).toContain('font-size: calc(19 * var(--_u))')
+    expect(says('.card .sale')).toContain('padding: calc(4 * var(--_u)) calc(7 * var(--_u)); font-size: calc(9 * var(--_u))')
+    // What stays in pixels: a card is never wider than 384, the mark's line and the ribbon's place inside it are 2,
+    // a shape's corners 3, and shadows.
+    const fixed = /(?:max-width: 384px|, 384px\)|(?:top|left): 2px|border: 2px solid|outline: 2px solid|outline-offset: -2px|border-radius: 3px|box-shadow: [^;]+|max\(0px,)/g
+    for (const { selectors, body } of rowRules) expect(body.replace(fixed, ''), selectors).not.toMatch(/\dpx/)
+    expect(rowRules.length).toBeGreaterThan(25)
+  })
+
+  it('the name’s box is a container of its own: it counts its lines in its own letter’s size, and nothing in it uses the unit', () => {
+    expect(says('.card .n')).toContain('container-type: size')
+    expect(says('.card .n')).toContain('height: 2.75em')
+    expect(css.replace(/\s+/g, ' ')).toContain('@container (max-height: 2.7em) { .card .n span { -webkit-line-clamp: 1; line-clamp: 1; } }')
+    expect(says('.card .n span')).not.toContain('--_u')
+  })
+
+  it('the row’s heading keeps a finger’s height and stays on one line', () => {
+    expect(says('.carousel-head')).toContain('height: 44px')
+    expect(says('.label')).toContain('font-size: calc(10 * var(--_u))')
+    expect(says('.label')).toContain('white-space: nowrap')
+    expect(says('.label')).toContain('text-overflow: ellipsis')
+    expect(says('.arrow')).toContain('width: 36px; height: 44px')
+  })
+
+  it('the video’s title is a little larger (17 px in the design’s frame) and never under the 15 it was', () => {
+    expect(says(':host')).toContain('--_title: 17px')
+    expect(says(':host')).toContain('--_title: clamp(15px, calc(100cqw * 17 / 390), 17px)')
+    expect(says('.title')).toContain('font-size: var(--_title)')
+    expect(says('.coming-title')).toContain('font-size: var(--_title)')
+  })
+
+  it('the row is moved by its own margins, as it is drawn now', async () => {
+    offers(null)
+    const el = await watching()
+    const rail = root(el).querySelector('.rail') as HTMLElement
+    // A frame 320 wide: 11.5 in from each end, cards 283 wide and 7.4 apart.
+    const real = window.getComputedStyle.bind(window)
+    const styled = vi.spyOn(window, 'getComputedStyle').mockImplementation((node: Element, pseudo?: string | null) => {
+      const style = real(node, pseudo)
+      if (node !== rail) return style
+      return new Proxy(style, { get: (target, key) => (key === 'paddingLeft' ? '11.5px' : key === 'columnGap' ? '7.4px' : Reflect.get(target, key)) })
+    })
+    cards(el).forEach((card, i) => {
+      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 11.5 + i * 290.4 })
+      card.getBoundingClientRect = () => ({ width: 283, height: 108, top: 0, left: 0, right: 283, bottom: 108, x: 0, y: 0, toJSON: () => ({}) })
+    })
+    const by = vi.fn()
+    rail.scrollBy = by as unknown as typeof rail.scrollBy
+    ;(root(el).querySelector('.arrow[data-vio-cta="reel_products_next"]') as HTMLElement).click()
+    expect(by).toHaveBeenCalledTimes(1)
+    expect(by.mock.calls[0]![0].left).toBeCloseTo(290.4, 5)
+    styled.mockRestore()
+    // Where the browser cannot say (here), the design's own: a card's width and 9.
+    ;(root(el).querySelector('.arrow[data-vio-cta="reel_products_next"]') as HTMLElement).click()
+    expect(by.mock.calls[1]![0].left).toBe(292)
   })
 })
 

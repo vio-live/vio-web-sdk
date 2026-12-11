@@ -1252,9 +1252,11 @@ describe('vio-reel — the shapes take the real parts’ places: the same number
   it('the row’s shape stands where the real row goes: on the card shown first, as far as the row can go', () => {
     const margin = says('.coming-card:first-child', 'margin-left')!
     // k cards and their gaps to the left, never past the row's end (its cards, their gaps, less the row's own width).
-    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + 9px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 9px - 100%)))')
+    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + var(--_g)), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * var(--_g) - 100%)))')
     expect(says('.coming-card:first-child', '--_w')).toBe(`min(${says('.card', 'width')}, ${says('.card', 'max-width')})`)
-    expect(says('.rail', 'gap')).toBe('9px')
+    // The gap is the row's own, in the frame's units.
+    expect(says('.coming-card:first-child', '--_g')).toBe(says('.rail', 'gap'))
+    expect(says('.rail', 'gap')).toBe('calc(9 * var(--_u))')
   })
 })
 

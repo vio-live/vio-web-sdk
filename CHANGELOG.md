@@ -32,16 +32,23 @@ and *when*, and links there.
 - **Cart: each discount code is its own pill, and comes off on its own.** With a gateway that lists a cart's
   codes one by one (`applied_codes`), «Dine rabatter» is a row of pills: one per code («Gratis gave −179 Kr»,
   «Gratis frakt −59 Kr», the code's text or «Kampanjekode», with what it takes off), each with a × that takes
-  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`); its gift line goes with it. The brand's
-  promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only locked
-  promotions are left. After a ×, no code goes on by itself for the rest of the page load, nor on a later one
-  while the cart still carries a code. A gateway without the list: the code is one row with «Fjern», as before.
+  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`). The × reads the cart first and sends the
+  ref only while the cart still lists it; Commerce takes the code's gift units off with it, and the cart is
+  read again whatever the answer. A pill never takes the whole discount off: one without a ref has no ×. The
+  brand's promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only
+  locked promotions are left. After a ×, no code goes on that brand's cart by itself for the rest of the page
+  load (other brands' carts still get theirs), nor on a later one while the cart still carries a code, and a
+  new campaign reference does not take off the codes the shopper kept. A gateway without the list: the code is
+  one row with «Fjern», as before.
 - **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
   name, «Følger med kjøpet ditt · 1 stk» under it and its price struck through, then «Gratis»; no steppers and no
   × (its pill takes it off; with more than one unit, «−» stays). «Du sparer» is a plain green row between «Frakt»
-  and «Totalt»; «Totalt» sits under a rule, bigger.
+  and «Totalt»; «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and
+  the brand over them take the design's sizes. When a code's free shipping leaves every delivery still to pick
+  at 0 kr, «Totalt» has no «fra» and no sentence under it; a brand that only takes Vipps reads «Frakt velger
+  du i Vipps.».
 - **Cart: no «Til kassen» for a brand that only takes Vipps.** Its Vipps button is the way to pay. A brand with
-  any other way to pay, or whose ways are not known yet, keeps it.
+  any other way to pay, or whose ways could not be learnt, keeps it. While they load it is not drawn.
 - **Reel: every first-time reader is shown each hint.** A hint (swipe to the next video, slide the row of
   products, tap a product) used to be skipped for a reader who had already made that gesture, was remembered as
   seen the moment it came up, and any touch took it away — so a reader who moved fast never saw one. Now each
@@ -271,8 +278,10 @@ and *when*, and links there.
   `-shipping`, `-code`, `-promotion`), `discount-pill-title`, `discount-pill-value`, `discount-pill-remove`,
   `discount-none`, `cart-gift-line`, `cart-gift-badge`, `cart-gift-meta`. New custom properties:
   `--vio-discount-pill-bg`, `--vio-discount-pill-border`, `--vio-discount-pill-color`, `--vio-gift-badge-bg`,
-  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. A page that counted on «Til kassen»
-  (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more.
+  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. The brand over the lines and a
+  gift's struck price take the design's greys unless the page themed `--vio-color-text-tertiary`. A page that
+  counted on «Til kassen» (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any
+  more, and in any cart it shows only once the brand's ways to pay are known.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

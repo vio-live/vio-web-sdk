@@ -3465,7 +3465,10 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
       expect(offer(el)).toBeNull()
       expect(tap(el).getAttribute('aria-label')).toBe('Pause video')
     }
-    await started(await covering({ noAutoplay: true }))
+    // Three readers, each on their own page (the reels of one page are one player: ./vio-reel.page.dom.test.ts).
+    const silent = await covering({ noAutoplay: true })
+    await started(silent)
+    silent.remove()
 
     play.mockImplementationOnce(refusal)
     const refused = await onScreen(await mountReel())
@@ -3473,6 +3476,7 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
     expect((refused as any).autoplayBlocked).toBe(true)
     await setExpanded(refused, true)
     await started(refused)
+    refused.remove()
 
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: /reduced-motion/.test(q), addEventListener() {}, removeEventListener() {} }))
     await started(await covering())
@@ -4146,6 +4150,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(marks(under)).toBe(0)
     expect(seen('swipe')).toBeNull()
     query.mockRestore()
+    // Another page view.
+    under.remove()
 
     const el = await covering()
     await afterTheSound(el)
@@ -4596,6 +4602,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(marks(off)).toBe(0)
     expect((off as any).playing).toBe(true)
     expect([seen('swipe'), seen('row'), seen('product')]).toEqual([null, null, null])
+    // Another page — on one page the first reel's switch is every reel's (./vio-reel.page.dom.test.ts).
+    off.remove()
 
     const on = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
     await afterTheSound(on)
@@ -4607,8 +4615,6 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(on, REEL_HINT_MS)
     await pass(on, REEL_HINT_REST_MS)
     expect(kind(on)).toBe('product')
-    // The reel with them off still shows none.
-    expect(root(off).querySelector('.hint')).toBeNull()
   })
 
   it('the switch as Vio publishes it: a document whose player says `hints: false` reaches the reel so, and the reel shows none; one that says nothing shows them', async () => {
@@ -4622,6 +4628,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(off, 30_000)
     expect(marks(off)).toBe(0)
     expect([seen('swipe'), seen('row'), seen('product')]).toEqual([null, null, null])
+    // Another page.
+    off.remove()
 
     const on = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
     expect((on as any).doc.player.hints).toBeUndefined()

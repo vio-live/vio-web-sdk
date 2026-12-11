@@ -84,6 +84,36 @@
  * follow, as for a reader — a preview one cannot buy from shows half of what
  * was made. `no-shell` turns that off, as on any reel.
  *
+ * Every reel of the page is one player (2026-12-11, ./reel-page.ts): an
+ * article that tells its story between the videos places one tag for each
+ * reel, its own text between them, and writes nothing else — `<vio-reel
+ * experience-id="12">`. A reel with several videos is one block, as always; a
+ * video that needs its own block is its own reel.
+ *   - in the article each tag shows its own reel, as a page with one tag;
+ *   - covering the screen it is ONE player with the videos of every tag of
+ *     the page, in the page's order, each once, as a ring that starts at the
+ *     video of the tag that opened it. Each video keeps what is its reel's —
+ *     whose it is, its texts, its products and their marks — and closed, the
+ *     tag is back on its own video. A tag that gets its reel later takes its
+ *     place in the ring without moving the reader;
+ *   - the page's settings are its first reel's: the first tag of the document
+ *     that has a reel to show says whether there is a full screen, when it
+ *     opens, the first-time hints and the A/B test — one half and one
+ *     `experiment_exposure` for the page. What the other reels say about
+ *     those is not read, and their events carry the first one's test;
+ *   - the player opens by itself once for the page: with `load`, the first
+ *     tag of the document; with `view`, the first one the reader gets to.
+ *     After that only the buttons open it, each at its own video;
+ *   - one video plays at a time on the page — the tag the reader sees most
+ *     of —, and the sound the reader turned on or off is the page's;
+ *   - a reel is asked for once however many tags show it: its document, its
+ *     products, their shipping rates;
+ *   - the numbers are each reel's own: an event of a video says ITS reel, its
+ *     revision, its place in that reel and the slot of the tag that places
+ *     it, wherever it was played; a video counts its start once for the page;
+ *     and a reel whose video the reader got to in another tag's full screen
+ *     has been seen (its `component_impression`, once).
+ *
  * The video goes first (measured on a 4G profile, 2026-12-03): the reel is
  * drawn as soon as the experience is known and the products fill their cards
  * when they arrive; the idle download of the detail, the cart and the
@@ -99,7 +129,29 @@ import { repeat } from 'lit/directives/repeat.js'
 import { keyed } from 'lit/directives/keyed.js'
 import { ref as elementRef } from 'lit/directives/ref.js'
 import { Vio } from '../../core/client.js'
-import { ReelTracker, type ReelEventFields, type ReelVideoEvent, type ReelVideoRef } from './reel-tracker.js'
+import { ReelTracker, type ReelEmit, type ReelEventFields, type ReelVideoEvent, type ReelVideoRef } from './reel-tracker.js'
+import {
+  enterPage,
+  exitPage,
+  forgetOnPage,
+  hasTurn,
+  joinPage,
+  keepOnPage,
+  leadPage,
+  leavePage,
+  onPageChange,
+  oncePerPage,
+  pageChanged,
+  pageKey,
+  pageLeader,
+  pageMembers,
+  pageVersion,
+  settleTurn,
+  takeTurn,
+  trackerOnPage,
+  type PageTag,
+  type ReelTracking,
+} from './reel-page.js'
 import { markReelHintSeen, reelHintSeen, reelHintsOn, type ReelHint, type ReelScreenHint } from './reel-hints.js'
 import { HINT_MS, HINT_REST_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
 import { hideBroken, nextArrival, photoIn, productsAtHand, reelArriveStyles, warmPhotos, type ReelArrival } from './reel-arrive.js'
@@ -209,6 +261,46 @@ export const REEL_NEWER_UNTIL_S = 3
 export const REEL_STAGE_ATTR = 'data-vio-reel-stage'
 
 type Status = 'idle' | 'loading' | 'ready' | 'empty' | 'incompatible' | 'error'
+
+/** A video one of the page's tags places, as any tag of the page can have it under its frame (`order`). */
+interface Place {
+  /** The tag that places it. */
+  host: VioReel
+  /** Its reel. */
+  doc: Experience
+  video: ExperienceVideo
+  /** Its place in its reel. */
+  index: number
+}
+
+/**
+ * A video as the tag's trackers are told of it. `index` is its place in ITS
+ * reel — what its events say —; `at`, the position the tag that plays it has
+ * it at; `doc` and `host`, its reel and the tag that places it.
+ */
+interface PlacedRef extends ReelVideoRef {
+  at: number
+  doc: Experience
+  host: VioReel
+}
+
+/** What the page's first reel decided for every reel of the page (./reel-page.ts). */
+interface PageSettings {
+  host: VioReel
+  test: ExperimentAssignment | null
+  player: Experience['player']
+}
+
+/** How long a tag waits for the ones before it in the document to say whether they have a reel, before it goes on without them. */
+export const REEL_LEADER_WAIT_MS = 4000
+
+function samePlayer(a: Experience['player'], b: Experience['player']): boolean {
+  try {
+    return a === b || JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
 /** The video on screen: waiting for its first frame, showing, or it could not be loaded. */
 type MediaStatus = 'loading' | 'ready' | 'error'
 
@@ -230,6 +322,42 @@ interface Attachment {
 
 /** What a video that was let go before its source went in holds: nothing. */
 const NO_SOURCE: AttachedSource = { player: 'browser', buffer() {}, detach() {} }
+
+/** What was asked of the service about one experience (`askExperience`). */
+interface AskedExperience {
+  /** What is shown at once: the revision this browser has from an earlier visit, else the service's answer (null: nothing it can show). Rejects when it could not be loaded. */
+  now: Promise<Experience | null>
+  /** With a revision in hand, what the service said meanwhile: another revision, `gone` (it no longer has the experience) or null (nothing new). */
+  later: Promise<Experience | 'gone' | null> | null
+}
+
+/**
+ * The published revision of an experience. A browser that has one from an
+ * earlier visit shows that one at once, and the service is asked meanwhile:
+ * what it answers is stored for the next visit. One request either way.
+ */
+function askExperience(id: number, key: string): AskedExperience {
+  const cached = readCachedExperience(key)
+  const refresh = async (): Promise<Experience | null> => {
+    // With a revision in hand the question is «is there another one?»: the service answers it, not the browser's cache.
+    const res = await Vio.api.experience(id, { ifNoneMatch: cached?.etag ?? null, revalidate: !!cached })
+    if (res.status === 304) return cached?.experience ?? null
+    const fresh = parseExperience(res.body)
+    if (fresh && fresh.revision !== null) writeCachedExperience(key, { etag: res.etag, experience: fresh, savedAt: Date.now() })
+    return fresh
+  }
+  if (!cached) return { now: refresh(), later: null }
+  const later = refresh().then(
+    (fresh) => (fresh && fresh.revision !== cached.experience.revision ? fresh : null),
+    (err) => {
+      // Gone is not the network failing: the next visit must not show it either.
+      if ((err as { status?: unknown } | null)?.status !== 404) return null
+      removeCachedExperience(key)
+      return 'gone' as const
+    },
+  )
+  return { now: Promise.resolve(cached.experience), later }
+}
 
 interface Drag {
   id: number
@@ -711,9 +839,10 @@ export class VioReel extends LitElement {
   private unobserveImpression: (() => void) | null = null
   /** The same impression, watched on the surface while the reel covers the screen (see `observeForAnalytics`). */
   private unobserveCover: (() => void) | null = null
-  private listTracked = new Set<string>()
-  /** The video events of the experience on screen (null before it is ready). */
-  private tracker: ReelTracker | null = null
+  /** The videos whose list of products an editor's preview has «sent» (it sends nothing); a reader's are the page's (`listsOf`). */
+  private readonly ownLists = new Set<string>()
+  /** The video events of each reel this tag has played a video of, by reel (`trackerOf`). */
+  private readonly trackers = new Map<string, ReelTracking>()
   /** The next `play` of the active video comes from the reel (autoplay), not from a tap. */
   private autoplayIntent = false
   /** The reader paused: nothing starts the video again but them, or another video. */
@@ -767,7 +896,7 @@ export class VioReel extends LitElement {
     const hidden = ev.type === 'pagehide' || document.visibilityState === 'hidden'
     if (hidden) {
       this.releaseHeldStart()
-      this.tracker?.flush()
+      this.flushTrackers()
     }
     if (ev.type !== 'visibilitychange') return
     this.tabVisible = !hidden
@@ -900,6 +1029,10 @@ export class VioReel extends LitElement {
     } catch {
       /* no cart here: the button shows no count */
     }
+    // One of the page's reels from now on (./reel-page.ts).
+    enterPage(this)
+    this.stopPageListening?.()
+    this.stopPageListening = onPageChange(this.onPageChanged)
     void this.load()
   }
 
@@ -929,6 +1062,10 @@ export class VioReel extends LitElement {
     this.slotRegistration.clear()
     this.cartHintFor = null
     if (typeof document !== 'undefined') document.removeEventListener('vio:cart-hint', this.onCartHint)
+    this.stopPageListening?.()
+    this.stopPageListening = null
+    this.settled = false
+    exitPage(this)
   }
 
   /** Vio decides whether this experience opens over the screen (ADR-0054), not the page. Not known yet = as always. */
@@ -945,9 +1082,203 @@ export class VioReel extends LitElement {
     return !this.fullscreenAllowed && (this.doc?.videos.length ?? 0) > 1
   }
 
+  // ── Every reel of the page is one player (./reel-page.ts) ─────────────────
+
+  /** A reel, for what the tags of the page share about it in this page view. */
+  private reelKey(what: string, doc: Experience | null = this.doc): string {
+    return pageKey('reel', what, Vio.config?.apiKey, doc?.id)
+  }
+
+  /** The other tags of the page that show a reel to a reader. */
+  private fellows(): VioReel[] {
+    return pageMembers().filter((el): el is VioReel => el instanceof VioReel && el !== this && el.status === 'ready' && !!el.doc && !el.quiet)
+  }
+
+  /**
+   * The videos of the other tags of the page that this one has had in its
+   * player, in the order it learnt of them.
+   *
+   * What the tag can have under its frame goes by POSITION: its own reel's
+   * videos first, at their place in the reel — a tag alone on its page has no
+   * others —, then these. A video keeps its position for as long as the tag
+   * shows this document, whatever comes to the page or leaves it, so nothing
+   * that goes by position (the players, what is wired, what has shown a
+   * frame) is ever told of a change. The order the reader goes through them
+   * is another matter: `order`.
+   */
+  private guests: Place[] = []
+
+  /** The video at a position (see `guests`). */
+  private videoAt(index: number): ExperienceVideo | undefined {
+    const own = this.doc?.videos
+    if (!own || index < 0) return undefined
+    return index < own.length ? own[index] : this.guests[index - own.length]?.video
+  }
+
+  /** `video` as another tag's, or undefined: it is of this tag's own reel. */
+  private guestOf(video: ExperienceVideo | null | undefined): Place | undefined {
+    return video && this.guests.length ? this.guests.find((g) => g.video === video) : undefined
+  }
+
+  /** The reel a video under this tag's frame belongs to. */
+  private docOf(video: ExperienceVideo | null | undefined): Experience | null {
+    return this.guestOf(video)?.doc ?? this.doc
+  }
+
+  /** The tag that places a video: it has its products, its texts and its slot. */
+  private hostOf(video: ExperienceVideo | null | undefined): VioReel {
+    return this.guestOf(video)?.host ?? this
+  }
+
+  /** A video's place in ITS reel: what its events say. */
+  private reelIndexOf(video: ExperienceVideo): number {
+    return this.guestOf(video)?.index ?? this.doc?.videos.indexOf(video) ?? -1
+  }
+
+  /** The position this tag has a video of the page at — a new one for a video of another tag it had not met. */
+  private positionOf(place: Place, own: Experience): number {
+    if (place.host === this) return place.index
+    if (place.doc.id === own.id) {
+      // Another tag of this tag's own reel: the video is one of its own.
+      const at = own.videos.findIndex((v) => v.id === place.video.id)
+      if (at >= 0) return at
+    }
+    let at = this.guests.findIndex((g) => g.doc.id === place.doc.id && g.video.id === place.video.id)
+    // Met before: it is what its tag shows now (another revision, another tag of the same reel).
+    if (at >= 0) this.guests[at] = place
+    else at = this.guests.push(place) - 1
+    return own.videos.length + at
+  }
+
+  private orderMemo: { own: Experience; version: number; expanded: boolean; order: number[] } | null = null
+
+  /**
+   * The positions the reader goes through, in order — a ring (`step`).
+   *
+   * In the article: the tag's own reel, as Vio orders it. Covering the screen:
+   * every video the tags of the page place, in the page's order, each once
+   * (the same video of the same reel placed twice is the first one) — this
+   * tag's own among them, where the page has them. Read anew whenever a tag
+   * tells the page something (`pageChanged`): a reel that arrives while the
+   * player is open takes its place in the ring, and the reader stays on the
+   * video they are on — its position is the same.
+   */
+  private get order(): number[] {
+    const own = this.doc
+    if (!own) return []
+    const version = pageVersion()
+    const memo = this.orderMemo
+    if (memo && memo.own === own && memo.version === version && memo.expanded === this.expanded) return memo.order
+    let order = own.videos.map((_video, i) => i)
+    if (this.expanded && !this.quiet) {
+      const ring: number[] = []
+      const seen = new Set<string>()
+      let mine = false
+      for (const el of pageMembers()) {
+        if (!(el instanceof VioReel) || el.status !== 'ready' || !el.doc || el.quiet) continue
+        if (el === this) mine = true
+        const doc = el.doc
+        doc.videos.forEach((video, index) => {
+          const key = `${doc.id}|${video.id}`
+          if (seen.has(key)) return
+          seen.add(key)
+          ring.push(this.positionOf({ host: el, doc, video, index }, own))
+        })
+      }
+      if (mine) order = ring
+    }
+    this.orderMemo = { own, version, expanded: this.expanded, order }
+    return order
+  }
+
+  /** How many videos the reader can go through from here: the tag's own reel in the article, the page's in its player. */
+  private get count(): number {
+    return this.order.length
+  }
+
+  /**
+   * The position `delta` places on from `from` — a ring: after the last comes
+   * the first, and before the first the last, by the finger, the arrows, the
+   * keys, or a video that ends (Angelo, 2026-12-09: «después del 10 que
+   * vuelva a empezar, aunque siga escroleando»).
+   */
+  private step(from: number, delta: number): number {
+    const order = this.order
+    const n = order.length
+    if (!n) return 0
+    const at = Math.max(0, order.indexOf(from))
+    return order[(((at + delta) % n) + n) % n]!
+  }
+
+  /** This tag's load has come to rest — with a reel to show, or with nothing: the tags after it in the document need not wait for it (`load`). */
+  private settled = false
+
+  private settle(): void {
+    if (this.settled) return
+    this.settled = true
+    pageChanged()
+  }
+
+  /** A tag before this one in the document has not said yet whether it has a reel to show. */
+  private earlierPending(): boolean {
+    for (const el of pageMembers()) {
+      if (el === this) return false
+      if (el instanceof VioReel && !el.preview && !el.settled) return true
+    }
+    return false
+  }
+
+  /** Until every tag before this one has come to rest, or the page has its settings — and not for ever: a tag that never answers does not hold the page. */
+  private earlierSettled(token: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        stop()
+        resolve()
+      }
+      const stop = onPageChange(() => {
+        if (token !== this.loadToken || pageLeader() || !this.earlierPending()) done()
+      })
+      const timer = setTimeout(done, REEL_LEADER_WAIT_MS)
+    })
+  }
+
+  /** No tag that could open by itself comes before this one in the document. One still on its way counts: it is the page's first if it gets a reel. */
+  private firstOfThePage(): boolean {
+    for (const el of pageMembers()) {
+      if (el === this) return true
+      if (!(el instanceof VioReel) || el.preview || el.noAutoplay) continue
+      if (!el.settled || (el.status === 'ready' && !!el.doc && !el.quiet)) return false
+    }
+    return true
+  }
+
+  /** What the page's first reel decided is this tag's too — also when that reel decides again (another revision of it arrived). */
+  private followLeader(): void {
+    const leader = pageLeader<PageSettings>()
+    const doc = this.doc
+    if (!leader || leader.host === this || !doc) return
+    this.test = leader.test
+    if (!samePlayer(doc.player, leader.player)) this.doc = { ...doc, player: leader.player }
+  }
+
+  private stopPageListening: (() => void) | null = null
+
+  /** A tag of the page said something the others go by (`pageChanged`). */
+  private readonly onPageChanged = (): void => {
+    if (!this.isConnected || this.status !== 'ready' || !this.doc || this.quiet) return
+    this.followLeader()
+    // Another tag came to the page: from now on how much of each shows is what decides whose turn it is.
+    if (this.observer && !this.fineSteps && !this.stacked && this.onPage && pageMembers().length > 1) this.observePlace()
+    if (!this.expanded) return
+    // The page's player is open here: its ring, or what a video of another tag has to show, may be different now.
+    this.requestUpdate()
+    if (this.shown && this.activatedOnce) this.trackVideoList(this.active)
+  }
+
   /** In the feed a video that ends hands over to the next one; anywhere else it repeats. */
   private get advances(): boolean {
-    return this.expanded && (this.doc?.videos.length ?? 0) > 1
+    return this.expanded && this.count > 1
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
@@ -957,8 +1288,15 @@ export class VioReel extends LitElement {
     if (changed.has('expanded') && this.expanded) {
       this.openedOnce = true
       this.stopSelfOpen()
+      // The page's player has covered the screen: no tag of the page opens it by itself from now on.
+      if (!this.quiet) keepOnPage(pageKey('reels', 'opened'), true)
       // Every time the reel takes the screen, a sound the reader has not decided about is offered anew.
       this.renewSoundOffer()
+    }
+    // Out of the page's player the tag is its own reel again: left on a video of another tag's, it goes back to the
+    // one of its own it was last on — before anything is drawn, so the article never shows another reel in its place.
+    if (changed.has('expanded') && !this.expanded && this.doc && this.status === 'ready' && this.active >= this.doc.videos.length) {
+      this.turnTo(this.lastOwn)
     }
     // Another video, or another experience, takes the place: what is around it comes in anew (./reel-arrive.ts).
     // One below the other nothing takes anything's place: every video keeps its own block.
@@ -996,7 +1334,10 @@ export class VioReel extends LitElement {
     if (!this.preview) this.slotRegistration.sync(this.slotAttributes())
     // A new experience (id or object) after the first load: load again. The
     // first render also reports these as changed; `loadedFor` tells them apart.
-    if ((changed.has('experienceId') || changed.has('experience')) && this.loadKey() !== this.loadedFor) void this.load()
+    // (A tag the page took away loads nothing: it has no slot any more, and it starts over if it is put back.)
+    if (!this.isConnected) {
+      /* nothing to load for */
+    } else if ((changed.has('experienceId') || changed.has('experience')) && this.loadKey() !== this.loadedFor) void this.load()
     // The slot arrived or changed after the first load (React sets it once mounted): what it holds may be another experience.
     else if (!this.experience && this.loadedSlot !== undefined && this.effectiveSlot !== this.loadedSlot) void this.load()
     // After the ready render, off the update cycle: activating a video sets state.
@@ -1008,6 +1349,14 @@ export class VioReel extends LitElement {
       })
     }
     if (changed.has('expanded') || changed.has('status')) this.syncStage()
+    // The player that covers the screen is the one that plays, and the tags behind it rest; closed, the turn is the page's again.
+    if (changed.has('expanded') && this.onPage) {
+      settleTurn(this.pageTag)
+      // Closed where the reader is not (it had opened from below what the page shows), or where another tag has the turn: it rests.
+      if (!this.shown) this.pauseAll()
+    }
+    // Out of the player, no other tag's reel is being seen here any more.
+    if (changed.has('expanded') && !this.expanded) this.watchGuest()
     // Out of the feed nothing moves under the frame: it is as drawn.
     if (changed.has('expanded') && !this.expanded) this.frameRests()
     // The reel took the screen after its products were in: it is watched there from now (see `observeForAnalytics`).
@@ -1031,6 +1380,8 @@ export class VioReel extends LitElement {
   private loadedFor: unknown = undefined
   /** The slot the last `load()` resolved with (undefined before the first). */
   private loadedSlot: string | undefined = undefined
+  /** The video of its own reel the tag was last on (see `willUpdate`). */
+  private lastOwn = 0
   private loadKey(): unknown {
     return this.experience ?? (this.experienceId > 0 ? this.experienceId : null)
   }
@@ -1046,6 +1397,9 @@ export class VioReel extends LitElement {
     const token = ++this.loadToken
     this.loadedFor = this.loadKey()
     this.loadedSlot = this.effectiveSlot
+    // The tags after this one wait for it again; a player that had its videos has them no more.
+    const had = this.status === 'ready' && !!this.doc
+    this.settled = false
     if (!replacement) {
       this.touched = false
       this.newer.clear()
@@ -1057,8 +1411,11 @@ export class VioReel extends LitElement {
     this.unobserveCover?.()
     this.unobserveCover = null
     this.teardownPlayback()
-    this.tracker = null
+    this.trackers.clear()
     this.doc = null
+    this.guests = []
+    this.orderMemo = null
+    this.lastOwn = 0
     this.products = new Map()
     this.productsReady = false
     this.shipsFree = new Set()
@@ -1075,6 +1432,7 @@ export class VioReel extends LitElement {
     this.stopPromotions()
     // Until the first frame, this reel's video comes before what the page only needs later.
     if (!this.noAutoplay) this.holdConnection()
+    if (had) pageChanged()
 
     let experience: Experience | null = null
     if (replacement) {
@@ -1092,6 +1450,7 @@ export class VioReel extends LitElement {
         // (Its place on the connection is kept: the host may be about to call Vio.init().)
         this.status = own ? 'error' : 'idle'
         if (own) this.warn('Vio not initialized — call Vio.init({ apiKey }) first')
+        this.settle()
         return
       }
       if (own) {
@@ -1157,8 +1516,32 @@ export class VioReel extends LitElement {
       return
     }
 
-    // An experience that runs an A/B test: this reader's half, before anything is drawn or takes the screen.
-    experience = this.placeInTest(experience)
+    // The page's settings are its first reel's (./reel-page.ts). This tag waits for the ones before it in the
+    // document to say whether they have a reel — unless the page has its settings already. Alone, or first, it
+    // waits for nobody.
+    const reader = !this.preview && experience.preview !== true
+    if (reader && experience.videos.length && !pageLeader() && this.earlierPending()) {
+      await this.earlierSettled(token)
+      if (token !== this.loadToken) return
+      // What the service said meanwhile, as above.
+      if (this.gone.has(experience.id)) {
+        this.rest('error')
+        return
+      }
+      experience = this.newer.get(experience.id) ?? experience
+    }
+    const leader = reader ? pageLeader<PageSettings>() : null
+    if (leader && leader.host !== this) {
+      // Another reel leads the page: its player and its half of its A/B test. This reel's own are not read —
+      // no exposure for its test —, and what it reports says the page's.
+      this.test = leader.test
+      experience = { ...experience, player: leader.player }
+    } else {
+      // An experience that runs an A/B test: this reader's half, before anything is drawn or takes the screen.
+      experience = this.placeInTest(experience)
+      // The first reel of the page that has something to show: what it got holds for every reel of the page.
+      if (reader && experience.videos.length) leadPage<PageSettings>({ host: this, test: this.test, player: experience.player })
+    }
     this.doc = experience
     this.applyTheme(experience)
     if (!experience.videos.length) {
@@ -1168,17 +1551,25 @@ export class VioReel extends LitElement {
     // The video goes first: the reel is drawn now, and the products fill their
     // cards when they arrive (the reader was waiting ~0.4 s for them on 4G).
     this.active = 0
-    this.tracker = new ReelTracker((name, video, fields) => this.trackVideo(name, video, fields), {
-      visit: () => this.visitId(),
-    })
+    if (reader) {
+      // What the reader said about the sound is the page's: a reel that arrives later has it.
+      const sound = oncePerPage<{ muted: boolean; offByReader: boolean } | null>(pageKey('reels', 'sound'), () => null)
+      if (sound) {
+        this.muted = sound.muted
+        this.soundOffByReader = sound.offByReader
+      }
+    }
     this.warmVideoHost(experience)
     // The cards start from the products the page already has; the reel's own answer takes their place below.
     this.products = this.productsOfPage(experience)
     this.status = 'ready'
+    this.settle()
     const products = await this.fetchProducts(experience)
     if (token !== this.loadToken) return
     this.products = products
     this.productsReady = true
+    // A player of the page that has this reel's videos draws their cards now.
+    pageChanged()
     this.watchPromotions()
     this.askShipping()
     this.observeForAnalytics()
@@ -1232,6 +1623,7 @@ export class VioReel extends LitElement {
   private rest(status: Status): void {
     this.status = status
     this.freeConnection()
+    this.settle()
   }
 
   private releaseHold: (() => void) | null = null
@@ -1350,32 +1742,26 @@ export class VioReel extends LitElement {
    */
   private async fetchExperience(id: number, token: number): Promise<Experience | null> {
     const key = experienceCacheKey(Vio.config.apiKey, id)
-    const cached = readCachedExperience(key)
-    const refresh = async (): Promise<Experience | null> => {
-      // With a revision in hand the question is «is there another one?»: the service answers it, not the browser's cache.
-      const res = await Vio.api.experience(id, { ifNoneMatch: cached?.etag ?? null, revalidate: !!cached })
-      if (res.status === 304) return cached?.experience ?? null
-      const fresh = parseExperience(res.body)
-      if (fresh && fresh.revision !== null) writeCachedExperience(key, { etag: res.etag, experience: fresh, savedAt: Date.now() })
-      return fresh
-    }
-    if (cached) {
-      // Show the known revision now; learn about a new one meanwhile.
-      void refresh().then(
-        (fresh) => {
-          if (fresh && fresh.revision !== cached.experience.revision) this.offerNewer(fresh, token)
-        },
-        (err) => {
-          // Gone is not the network failing: the next visit must not show it either.
-          if ((err as { status?: unknown } | null)?.status !== 404) return
-          removeCachedExperience(key)
-          this.offerGone(id, token)
-        },
-      )
-      return cached.experience
-    }
+    // The tags of a page that show the same reel ask once between them, and every one of them hears what the service says later.
+    const shared = this.preview ? '' : pageKey('reel', 'experience', key)
+    const asked = shared
+      ? oncePerPage(shared, () => {
+          const first = askExperience(id, key)
+          // A tag that mounts from now on starts from what the service said — the revision it has — or asks anew.
+          void first.later?.then((said) => {
+            if (said === 'gone') forgetOnPage(shared, first)
+            else if (said) keepOnPage<AskedExperience>(shared, { now: Promise.resolve(said), later: null }, first)
+          })
+          first.now.catch(() => forgetOnPage(shared, first))
+          return first
+        })
+      : askExperience(id, key)
+    void asked.later?.then((said) => {
+      if (said === 'gone') this.offerGone(id, token)
+      else if (said) this.offerNewer(said, token)
+    })
     try {
-      return await refresh()
+      return await asked.now
     } catch (err) {
       this.warn(`experience ${id} could not be loaded —`, err)
       return null
@@ -1412,9 +1798,12 @@ export class VioReel extends LitElement {
     if (!doc || this.status !== 'ready' || doc.id !== id || !this.untouched) return
     this.loadToken++
     this.teardownPlayback()
-    this.tracker = null
+    this.trackers.clear()
     this.doc = null
+    this.guests = []
+    this.orderMemo = null
     this.rest('error')
+    pageChanged()
     this.warn(`experience ${id} is no longer published — not shown`)
   }
 
@@ -1431,12 +1820,22 @@ export class VioReel extends LitElement {
           /* commerceFor() reports the missing sponsor below */
         }
       }
-      const commerce = Vio.commerceFor(experience.sponsorId, { campaignId: experience.campaignId })
-      const list = await commerce.channel.product.getByIds({
-        product_ids: refs.map((r) => r.productId),
-        currency: this.currency,
-        image_size: 'large',
-      })
+      const ids = refs.map((r) => r.productId)
+      const ask = () =>
+        Vio.commerceFor(experience.sponsorId, { campaignId: experience.campaignId }).channel.product.getByIds({
+          product_ids: ids,
+          currency: this.currency,
+          image_size: 'large',
+        })
+      // A reel's products are asked for once for the page, whichever of its tags gets there first.
+      const shared = this.quiet || experience.preview === true ? '' : this.reelKey(`products|${experience.sponsorId}|${experience.campaignId}|${this.currency}|${ids.join(',')}`, experience)
+      let list: Product[]
+      if (shared) {
+        const asked = oncePerPage(shared, ask)
+        // They did not load: the next tag to mount asks again.
+        asked.catch(() => forgetOnPage(shared, asked))
+        list = await asked
+      } else list = await ask()
       for (const p of list) out.set(Number(p.id), p)
     } catch (err) {
       // The videos still play; the cards of the products that did not load are left out.
@@ -1480,7 +1879,16 @@ export class VioReel extends LitElement {
         getShippingRatesByIds?: (ids: number[], o?: { currency?: string }) => Promise<Map<number, ProductShippingRate[] | null>>
       }
       if (typeof catalogue.getShippingRatesByIds !== 'function') return
-      const rates = await catalogue.getShippingRatesByIds([...products.keys()], { currency: this.currency })
+      const ids = [...products.keys()]
+      const ask = () => catalogue.getShippingRatesByIds!(ids, { currency: this.currency })
+      // One request for the reel's rates, as for its products.
+      const shared = this.quiet || experience.preview === true ? '' : this.reelKey(`shipping|${experience.sponsorId}|${experience.campaignId}|${this.currency}|${ids.join(',')}`, experience)
+      let rates: Map<number, ProductShippingRate[] | null>
+      if (shared) {
+        const asked = oncePerPage(shared, ask)
+        asked.catch(() => forgetOnPage(shared, asked))
+        rates = await asked
+      } else rates = await ask()
       if (token !== this.loadToken) return
       const campaign = Vio.campaignFreeShipping(experience.sponsorId, ctx)
       const here = campaign && campaignFreeShippingAppliesIn(campaign, getGlobalCountryCode()) ? campaign : null
@@ -1489,6 +1897,7 @@ export class VioReel extends LitElement {
         if (productShipsFree(rates.get(id), { currency: p.price?.currency_code ?? this.currency, campaign: here })) free.add(id)
       }
       this.shipsFree = free
+      pageChanged()
     } catch {
       /* the cards stay as they are */
     }
@@ -1517,36 +1926,30 @@ export class VioReel extends LitElement {
   }
 
   /**
-   * The videos of a reel are a ring: after the last comes the first, and
-   * before the first the last — by the finger, the arrows, the keys, or a
-   * video that ends (Angelo, 2026-12-09: «después del 10 que vuelva a
-   * empezar, aunque siga escroleando»).
-   */
-  private ringIndex(index: number, count = this.doc?.videos.length ?? 0): number {
-    return count > 0 ? ((index % count) + count) % count : 0
-  }
-
-  /**
    * Where video `i` is drawn for the one on screen: 0 on it, 1 a screen below
    * (the next), -1 a screen above (the previous). With two videos the other
    * one is both: it is drawn below, and `placeNeighbour` moves it above for a
    * gesture that goes back.
    */
-  private ringOffset(i: number, count: number): -1 | 0 | 1 {
+  private ringOffset(i: number): -1 | 0 | 1 {
     if (i === this.active) return 0
-    return i === this.ringIndex(this.active + 1, count) ? 1 : -1
+    return i === this.step(this.active, 1) ? 1 : -1
+  }
+
+  /** The position drawn where a single video is: the one on screen (the first, should it be gone). */
+  private get resting(): number {
+    return this.videoAt(this.active) ? this.active : 0
   }
 
   /**
    * The positions drawn for `doc` with `active` on screen. Always in the
-   * order of the reel, wherever each is drawn: a video that stays is never
-   * moved in the document (a moved video element can lose its playback).
+   * order of their positions, wherever each is drawn: a video that stays is
+   * never moved in the document (a moved video element can lose its playback).
    */
   private mountedIndexes(doc: Experience): number[] {
-    const count = doc.videos.length
     if (this.stacked) return doc.videos.map((_video, i) => i)
-    if (!(this.expanded && count > 1)) return [Math.max(0, Math.min(count - 1, this.active))]
-    const drawn = new Set([this.ringIndex(this.active - 1, count), this.active, this.ringIndex(this.active + 1, count)])
+    if (!(this.expanded && this.count > 1)) return [this.resting]
+    const drawn = new Set([this.step(this.active, -1), this.active, this.step(this.active, 1)])
     return Array.from(drawn).sort((a, b) => a - b)
   }
 
@@ -1594,9 +1997,8 @@ export class VioReel extends LitElement {
    * that is playing.
    */
   private placeNeighbour(direction: 1 | -1): void {
-    const count = this.doc?.videos.length ?? 0
-    if (count !== 2) return
-    const other = this.videoEl(this.ringIndex(this.active + 1, count))
+    if (this.count !== 2) return
+    const other = this.videoEl(this.step(this.active, 1))
     if (other) other.style.top = `${direction * 100}%`
   }
 
@@ -1618,11 +2020,33 @@ export class VioReel extends LitElement {
   /** The videos that have shown a frame, by position. */
   private framesShown = new Set<number>()
   /** A `video_start` waiting for its first frame (see `trackVideo`). */
-  private heldStart: { video: ReelVideoRef; fields: ReelEventFields } | null = null
+  private heldStart: { video: PlacedRef; fields: ReelEventFields } | null = null
 
   /** The reader can see the reel: it covers the screen, or it is on the page's screen. */
   private get shown(): boolean {
-    return this.expanded || this.visible
+    return this.expanded || (this.visible && (!this.onPage || hasTurn(this.pageTag)))
+  }
+
+  /** How much of the tag is on the page's screen, 0–1: among the page's tags, the one the reader sees most of plays. */
+  private ratio = 0
+  /** The page has said where the tag is (its observer reported): before that it is in nobody's view. */
+  private placeKnown = false
+  /** One below the other: the block the page's screen says is THE video (`observeStack`), or -1. */
+  private stackBest = -1
+  /** The tag takes turns to play with the other tags of the page (./reel-page.ts). */
+  private onPage = false
+  private readonly pageTag: PageTag = {
+    inView: () => this.placeKnown && this.visible && this.isConnected && this.status === 'ready',
+    seen: () => this.ratio,
+    covers: () => this.expanded && this.isConnected,
+    turn: () => this.showOrRest(),
+  }
+
+  /** Plays or rests for what is true now: the reader can see it, and it is its turn among the page's tags. */
+  private showOrRest(): void {
+    if (this.status !== 'ready' || !this.playbackFor) return
+    if (this.shown) void this.activate(this.stacked && this.stackBest >= 0 ? this.stackBest : this.active)
+    else this.pauseAll()
   }
 
   private reducedMotion(): boolean {
@@ -1640,24 +2064,19 @@ export class VioReel extends LitElement {
     this.teardownPlayback()
     this.playbackFor = doc
     if (!doc.videos.length) return
+    // From here on it plays when it is its turn among the page's tags — alone on the page, it always is.
+    if (!this.quiet) {
+      // A browser that cannot say where the tag is: it is taken to be in view.
+      if (typeof IntersectionObserver === 'undefined') {
+        this.placeKnown = true
+        this.ratio = 1
+      }
+      this.onPage = true
+      joinPage(this.pageTag)
+    }
     if (typeof IntersectionObserver !== 'undefined') {
       if (this.stacked) this.observeStack()
-      else {
-        this.observer = new IntersectionObserver(
-          (entries) => {
-            for (const e of entries) {
-              this.visible = e.isIntersecting && e.intersectionRatio >= ACTIVE_RATIO
-              if (!this.observerSpoke && !this.visible) this.seenFromStart = false
-              this.observerSpoke = true
-              if (this.shown) void this.activate(this.active)
-              else this.pauseAll()
-              this.watchForSelfOpen()
-            }
-          },
-          { threshold: [0, ACTIVE_RATIO] },
-        )
-        this.observer.observe(this)
-      }
+      else this.observePlace()
       // Within a screen of the reader: the video is wired, so it is ready when
       // they get there. Further away nothing is downloaded — the article goes first.
       try {
@@ -1687,6 +2106,39 @@ export class VioReel extends LitElement {
     }, 400)
   }
 
+  /** The observer of the tag's place reports in steps (see `observePlace`). */
+  private fineSteps = false
+
+  /**
+   * Watches the tag's place on the page's screen: enough of it there, it
+   * plays. With other tags on the page it is told in steps — how much of each
+   * shows is what decides whose turn it is, as among a reel's own blocks
+   * (`observeStack`).
+   */
+  private observePlace(): void {
+    this.observer?.disconnect()
+    const fine = this.onPage && pageMembers().length > 1
+    this.fineSteps = fine
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          this.ratio = e.isIntersecting ? e.intersectionRatio : 0
+          this.visible = e.isIntersecting && e.intersectionRatio >= ACTIVE_RATIO
+          if (!this.observerSpoke && !this.visible) this.seenFromStart = false
+          this.observerSpoke = true
+          this.placeKnown = true
+          // Whose turn it is with this much of the tag in view — the other tags it changes for are told.
+          if (this.onPage) settleTurn(this.pageTag)
+          if (this.shown) void this.activate(this.active)
+          else this.pauseAll()
+          this.watchForSelfOpen()
+        }
+      },
+      { threshold: fine ? [0, 0.1, 0.2, 0.3, 0.4, 0.5, ACTIVE_RATIO, 0.7, 0.8, 0.9, 1] : [0, ACTIVE_RATIO] },
+    )
+    this.observer.observe(this)
+  }
+
   /** The reel covered the screen once already — by itself, by the reader or by the page. */
   private openedOnce = false
   /** The opening under way was the reel's own, not the reader's or the page's. */
@@ -1705,6 +2157,8 @@ export class VioReel extends LitElement {
    */
   private get opensByItself(): boolean {
     if (!this.fullscreenAllowed || this.openedOnce || this.expanded || this.quiet || this.noAutoplay || this.reducedMotion()) return false
+    // Once for the page, whichever of its tags did — and none after the reader opened one.
+    if (oncePerPage(pageKey('reels', 'opened'), () => false)) return false
     try {
       return !Array.from(document.querySelectorAll(`[${REEL_STAGE_ATTR}][data-expanded]`)).some((stage) => stage !== this.stage)
     } catch {
@@ -1715,6 +2169,15 @@ export class VioReel extends LitElement {
   /** `player.opens` is `load`: the reel takes the screen as soon as it has what to show, wherever it sits in the article. */
   private openOnLoad(): void {
     if (this.status !== 'ready' || !this.isConnected || this.doc?.player.opens !== 'load' || !this.opensByItself) return
+    // The first tag of the document is the one that opens: the player starts where the article does.
+    if (!this.firstOfThePage()) return
+    this.openByItself()
+  }
+
+  /** The reel takes the screen without being asked. */
+  private openByItself(): void {
+    // At once, not when it is drawn: two tags that could open in the same moment do not both.
+    keepOnPage(pageKey('reels', 'opened'), true)
     this.openingByItself = true
     this.expanded = true
   }
@@ -1748,8 +2211,7 @@ export class VioReel extends LitElement {
       const open = this.isConnected && this.doc?.player.opens === 'view' && this.visible && this.tabVisible && this.opensByItself && !this.commerceOpen()
       this.stopSelfOpen()
       if (!open) return
-      this.openingByItself = true
-      this.expanded = true
+      this.openByItself()
     }, SELF_OPEN_REST_MS)
   }
 
@@ -1824,7 +2286,12 @@ export class VioReel extends LitElement {
         this.visible = most >= STACK_ACTIVE_RATIO
         if (!this.observerSpoke && !this.visible) this.seenFromStart = false
         this.observerSpoke = true
-        if (this.visible) void this.activate(best)
+        this.ratio = most
+        this.placeKnown = true
+        this.stackBest = best
+        // Among the page's tags too: only the one whose turn it is plays.
+        if (this.onPage) settleTurn(this.pageTag)
+        if (this.shown) void this.activate(best)
         else this.pauseAll()
       },
       { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] },
@@ -1837,9 +2304,19 @@ export class VioReel extends LitElement {
     this.stopSoundOfferTimer()
     this.endHint()
     this.releaseHeldStart()
-    this.tracker?.flush()
+    this.flushTrackers()
+    this.stopGuestSeen?.()
+    this.stopGuestSeen = null
     this.observer?.disconnect()
     this.observer = null
+    this.fineSteps = false
+    this.ratio = 0
+    this.placeKnown = false
+    this.stackBest = -1
+    if (this.onPage) {
+      this.onPage = false
+      leavePage(this.pageTag)
+    }
     this.stackRatios.clear()
     this.stopSelfOpen()
     this.nearObserver?.disconnect()
@@ -1881,44 +2358,24 @@ export class VioReel extends LitElement {
     this.waiting = false
     this.clearLoadTimer()
     // The reel left the screen: what the active video played is reported now.
-    this.tracker?.flush()
+    this.flushTrackers()
   }
 
   /** Make `index` THE video: draw it (and its neighbours in the feed), wire it, play it, pause the rest, unload what is gone. */
   private async activate(index: number): Promise<void> {
     const doc = this.doc
-    if (!doc || !doc.videos[index]) return
+    if (!doc || !this.videoAt(index)) return
     this.activatedOnce = true
     this.nearSeen = true
     this.askShipping()
-    const changed = this.active !== index
-    if (changed) {
-      const previous = this.videoRef(this.active)
-      if (previous) this.tracker?.pause(previous)
-      // A row the reader had just moved belonged to the video that leaves: it asks nothing of the next one.
-      this.forgetRail()
-      // It was being readied: it rests at its start, and starts as any video the reader gets to.
-      this.restPrimed(this.videoEl(index))
-      // A step back: the reader is heading that way, and the one before is the one readied from here on.
-      // Any other arrival — a step on, a video that ended, a jump, the other one of two — heads on.
-      const count = doc.videos.length
-      this.heading = count > 2 && index === this.ringIndex(this.active - 1, count) ? -1 : 1
-      this.active = index
-      this.time = 0
-      this.duration = 0
-      this.media = 'loading'
-      this.waiting = false
-      this.playing = false
-      // Another video: what the reader did to the last one does not carry over.
-      this.userPaused = false
-      this.userPlayed = false
-      this.autoplayBlocked = false
-      this.scrubbing = false
-      this.clearLoadTimer()
-    }
-    this.cueProductId = activeProductAt(doc.videos[index]!, changed ? 0 : this.time)
+    // Another video than the one on screen — or the one the reel was turned to just before it was drawn (`turnTo`).
+    const changed = this.active !== index || this.turned === index
+    if (this.active !== index) this.turnTo(index)
+    this.turned = -1
+    this.cueProductId = activeProductAt(this.videoAt(index)!, changed ? 0 : this.time)
     await this.updateComplete
-    if (this.active !== index || this.doc !== doc) return
+    // (A tag the page took away meanwhile plays nothing and says nothing.)
+    if (this.active !== index || this.doc !== doc || !this.isConnected) return
     // The new video is drawn where the last one was: the strip is back at rest in the same frame — and so is the
     // frame over it, with the row of cards where its shape stood (not a moment later, when the video is wired).
     if (changed) {
@@ -1953,6 +2410,45 @@ export class VioReel extends LitElement {
     if (changed) this.scrollCardIntoView(this.cueProductId, false)
     this.syncPlayback()
     if (this.shown) this.trackVideoList(index)
+    // A video of another tag's reel under this player's frame: that reel is being seen here.
+    this.watchGuest()
+  }
+
+  /** The video the reel was turned to before its next draw (see `turnTo`), or -1: `activate` finishes the arrival. */
+  private turned = -1
+
+  /**
+   * `index` is THE video from now on — what of the reel belongs to the video
+   * on screen starts over for it. Before it is drawn: `activate` wires it and
+   * plays it. By itself only where the draw cannot wait for `activate` — a tag
+   * of one video back from the feed (`willUpdate`).
+   */
+  private turnTo(index: number): void {
+    const doc = this.doc
+    if (!doc || !this.videoAt(index) || this.active === index) return
+    const previous = this.videoRef(this.active)
+    if (previous) this.trackerOf(previous).pause(previous)
+    // A row the reader had just moved belonged to the video that leaves: it asks nothing of the next one.
+    this.forgetRail()
+    // It was being readied: it rests at its start, and starts as any video the reader gets to.
+    this.restPrimed(this.videoEl(index))
+    // A step back: the reader is heading that way, and the one before is the one readied from here on.
+    // Any other arrival — a step on, a video that ended, a jump, the other one of two — heads on.
+    this.heading = this.count > 2 && index === this.step(this.active, -1) ? -1 : 1
+    this.active = index
+    if (index < doc.videos.length) this.lastOwn = index
+    this.turned = index
+    this.time = 0
+    this.duration = 0
+    this.media = 'loading'
+    this.waiting = false
+    this.playing = false
+    // Another video: what the reader did to the last one does not carry over.
+    this.userPaused = false
+    this.userPlayed = false
+    this.autoplayBlocked = false
+    this.scrubbing = false
+    this.clearLoadTimer()
   }
 
   private ensureAttached(index: number): Promise<AttachedSource> | undefined {
@@ -1960,7 +2456,7 @@ export class VioReel extends LitElement {
     const existing = this.attached.get(index)
     if (existing && existing.el === video) return Promise.resolve(existing.source)
     if (existing) this.detach(index)
-    const src = this.doc?.videos[index]?.media.playbackUrl
+    const src = this.videoAt(index)?.media.playbackUrl
     if (!video || !src) return undefined
     // The element drew another video a moment ago (`playersFor`) and still holds it: that one goes first.
     for (const [i, a] of Array.from(this.attached)) if (i !== index && a.el === video) this.detach(i)
@@ -2080,10 +2576,10 @@ export class VioReel extends LitElement {
    * there with its frames.
    */
   private nextIndex(): number {
-    const count = this.doc?.videos.length ?? 0
+    const count = this.count
     if (count < 2) return -1
     if (this.stacked) return this.active + 1 < count ? this.active + 1 : -1
-    return this.expanded ? this.ringIndex(this.active + this.heading, count) : -1
+    return this.expanded ? this.step(this.active, this.heading) : -1
   }
 
   /** The video on screen has frames: the one after it is made ready. Asked again and again, it does each thing once. */
@@ -2150,9 +2646,9 @@ export class VioReel extends LitElement {
     const next = this.nextIndex()
     if (!doc || next < 0 || this.stacked || this.lean) return
     // One further the same way.
-    const after = this.ringIndex(next + this.heading, doc.videos.length)
+    const after = this.step(next, this.heading)
     if (after === this.active || after === next) return
-    const src = doc.videos[after]?.media.playbackUrl
+    const src = this.videoAt(after)?.media.playbackUrl
     // Only where `hls.js` asks for the same pieces: the browser's own player keeps its own.
     if (!src || !isHlsUrl(src) || !wantsHlsJs()) return
     void prefetchHlsStart(src)
@@ -2260,7 +2756,7 @@ export class VioReel extends LitElement {
     if (this.media !== 'ready') this.media = 'ready'
     const d = video?.duration
     if (typeof d === 'number' && Number.isFinite(d) && d > 0) this.duration = d
-    else if (!this.duration) this.duration = Number(this.doc?.videos[index]?.media.durationSeconds) || 0
+    else if (!this.duration) this.duration = Number(this.videoAt(index)?.media.durationSeconds) || 0
     // From here on nothing takes from this video's start: the one the reader goes on to is readied.
     this.readyNext()
   }
@@ -2307,6 +2803,8 @@ export class VioReel extends LitElement {
       this.userPaused = false
       this.userPlayed = true
       this.autoplayIntent = false
+      // The reader chose this tag: the one that was playing rests.
+      if (this.onPage) takeTurn(this.pageTag)
       // A tap: the wait for the first frame counts from it.
       if (!this.framesShown.has(this.active)) this.wantedAt.set(this.active, nowMs())
       // Inside the tap itself: a phone only lets a tap start a video.
@@ -2381,7 +2879,15 @@ export class VioReel extends LitElement {
     const video = this.videoEl(this.active)
     if (video) video.muted = this.muted
     const current = this.videoRef(this.active)
-    if (!this.muted && current) this.tracker?.unmute(current)
+    if (!this.muted && current) this.trackerOf(current).unmute(current)
+    // The reader's word is about the page's player: the tag that plays next has it (and a reel that arrives later).
+    if (this.doc && !this.quiet) {
+      keepOnPage(pageKey('reels', 'sound'), { muted: this.muted, offByReader: this.soundOffByReader })
+      for (const other of this.fellows()) {
+        other.muted = this.muted
+        other.soundOffByReader = this.soundOffByReader
+      }
+    }
     // Still inside the tap: the players of the videos to come are allowed their sound with this one.
     this.allowSound()
   }
@@ -2517,8 +3023,8 @@ export class VioReel extends LitElement {
   private nextHint(): ReelScreenHint | null {
     const doc = this.doc
     if (!doc) return null
-    if (doc.videos.length > 1 && !reelHintSeen('swipe')) return 'swipe'
-    const video = doc.videos[this.active]
+    if (this.count > 1 && !reelHintSeen('swipe')) return 'swipe'
+    const video = this.videoAt(this.active)
     if (!video || !this.productsReady) return null
     const cards = this.cardsOf(video).length
     if (cards > 1 && !reelHintSeen('row') && this.rowHasMore()) return 'row'
@@ -2618,7 +3124,7 @@ export class VioReel extends LitElement {
    * there it goes where the video takes the row (`followCue`).
    */
   private cardInSight(): number | undefined {
-    const video = this.doc?.videos[this.active]
+    const video = this.videoAt(this.active)
     if (!video) return undefined
     const cards = this.cardsOf(video)
     const rail = this.activeSurface()?.querySelector<HTMLElement>('.rail')
@@ -2683,9 +3189,40 @@ export class VioReel extends LitElement {
   }
 
   /** The id and position of the video at `index`, or null. */
-  private videoRef(index: number): ReelVideoRef | null {
-    const video = this.doc?.videos[index]
-    return video ? { id: video.id, index } : null
+  private videoRef(index: number): PlacedRef | null {
+    const video = this.videoAt(index)
+    const doc = this.docOf(video)
+    return video && doc ? { id: video.id, index: this.reelIndexOf(video), at: index, doc, host: this.hostOf(video) } : null
+  }
+
+  private readonly emitVideo: ReelEmit = (name, video, fields) => this.trackVideo(name, video as PlacedRef, fields)
+
+  /**
+   * The tracker of the reel a video belongs to. A reader's is the page's
+   * (./reel-page.ts): every tag that plays a video of that reel — its own, or
+   * in the page's player — tells the same one, so a video counts once for the
+   * page. Per revision, as a tag that takes another revision starts over. An
+   * editor's preview has its own, and reports nothing.
+   */
+  private trackerOf(video: PlacedRef): ReelTracking {
+    const key = this.reelKey(`tracker|${video.doc.revision}`, video.doc)
+    let tracker = this.trackers.get(key)
+    if (!tracker) {
+      const visit = { visit: () => this.visitId() }
+      tracker = this.quiet ? new ReelTracker(this.emitVideo, visit) : trackerOnPage(key, this.emitVideo, visit)
+      this.trackers.set(key, tracker)
+    }
+    return tracker
+  }
+
+  /** What the videos this tag played are owed is reported now. */
+  private flushTrackers(): void {
+    for (const tracker of this.trackers.values()) tracker.flush()
+  }
+
+  /** The videos of a reel whose list of products has gone out: once per video for the page, whichever tag showed it. */
+  private listsOf(doc: Experience): Set<string> {
+    return this.quiet ? this.ownLists : oncePerPage(this.reelKey('lists', doc), () => new Set<string>())
   }
 
   private onPlay(index: number, ev: Event): void {
@@ -2702,7 +3239,7 @@ export class VioReel extends LitElement {
     }
     this.playing = true
     const ref = this.videoRef(index)
-    if (ref) this.tracker?.play(ref, { autoplay: this.autoplayIntent })
+    if (ref) this.trackerOf(ref).play(ref, { autoplay: this.autoplayIntent })
     this.autoplayIntent = false
   }
 
@@ -2711,7 +3248,7 @@ export class VioReel extends LitElement {
     const wasPlaying = this.playing
     if (index === this.active) this.playing = false
     const ref = this.videoRef(index)
-    if (ref) this.tracker?.pause(ref)
+    if (ref) this.trackerOf(ref).pause(ref)
     if (index === this.active && wasPlaying) this.keepPlayingOverPriming()
   }
 
@@ -2747,7 +3284,7 @@ export class VioReel extends LitElement {
     if (this.framesShown.has(index)) return
     this.framesShown.add(index)
     const held = this.heldStart
-    if (!held || held.video.index !== index) return
+    if (!held || held.video.at !== index) return
     const wanted = this.wantedAt.get(index)
     const height = Number(video?.videoHeight) || 0
     this.releaseHeldStart({
@@ -2794,7 +3331,7 @@ export class VioReel extends LitElement {
     if (Number.isFinite(d) && d > 0 && d !== this.duration) this.duration = d
     if (!this.scrubbing) this.time = video.currentTime
     const ref = this.videoRef(index)
-    if (ref) this.tracker?.time(ref, video.currentTime, d)
+    if (ref) this.trackerOf(ref).time(ref, video.currentTime, d)
     this.followCue(index, video.currentTime)
   }
 
@@ -2825,7 +3362,7 @@ export class VioReel extends LitElement {
   }
 
   private followCue(index: number, seconds: number): void {
-    const video = this.doc?.videos[index]
+    const video = this.videoAt(index)
     if (!video) return
     const cue = activeProductAt(video, seconds)
     if (cue === this.cueProductId) return
@@ -2985,7 +3522,7 @@ export class VioReel extends LitElement {
     // One below the other, only the video that is playing answers to its row — and not one that is
     // on its way out, or whose bar the reader has in hand.
     if (!doc || index !== this.active || !rail.isConnected || this.scrubbing || this.settling) return
-    const video = doc.videos[index]
+    const video = this.videoAt(index)
     const productId = Number(this.cardAtRest(rail)?.dataset.product)
     if (!video || !Number.isFinite(productId) || productId === this.cueProductId) return
     const at = productStartAt(video, productId)
@@ -3006,7 +3543,7 @@ export class VioReel extends LitElement {
 
   /** The finger moves the videos only in the feed: in the article a vertical gesture is the page's scroll. */
   private canSwipe(): boolean {
-    return this.expanded && (this.doc?.videos.length ?? 0) > 1
+    return this.expanded && this.count > 1
   }
 
   /** The strip the videos are drawn on is moved by hand, not by a render: a render in the middle of a gesture would touch the video that is playing. */
@@ -3038,7 +3575,7 @@ export class VioReel extends LitElement {
     const to = direction > 0 ? 'next' : 'prev'
     const was = el.getAttribute('data-moving')
     if (was === to) return
-    const target = doc.videos[this.ringIndex(this.active + direction, doc.videos.length)]
+    const target = this.videoAt(this.step(this.active, direction))
     el.toggleAttribute('data-ease', !was)
     el.setAttribute('data-moving', to)
     el.toggleAttribute('data-moving-bare', !target || this.cardsOf(target).length === 0)
@@ -3087,7 +3624,7 @@ export class VioReel extends LitElement {
 
   private readonly onPointerMove = (e: PointerEvent): void => {
     const d = this.drag
-    const count = this.doc?.videos.length ?? 0
+    const count = this.count
     if (!d || e.pointerId !== d.id) return
     const dx = e.clientX - d.x
     const dy = e.clientY - d.y
@@ -3132,7 +3669,7 @@ export class VioReel extends LitElement {
   private endDrag(cancelled: boolean): void {
     const d = this.drag
     this.drag = null
-    const count = this.doc?.videos.length ?? 0
+    const count = this.count
     if (!d || d.axis !== 'y') {
       // The finger is off and no video changes: a hint that waited for it may have its turn (nothing else says so).
       if (d) this.syncHints()
@@ -3149,7 +3686,7 @@ export class VioReel extends LitElement {
       this.frameReturns()
       return
     }
-    const target = this.ringIndex(this.active + (result === 'next' ? 1 : -1), count)
+    const target = this.step(this.active, result === 'next' ? 1 : -1)
     this.reportTap(result === 'next' ? 'reel_swipe_next' : 'reel_swipe_prev')
     this.learnt('swipe')
     // The shapes up are the ones of the video the strip goes to (they are already, unless the finger said otherwise last).
@@ -3176,10 +3713,9 @@ export class VioReel extends LitElement {
 
   /** The ↑ ↓ buttons and the keyboard: in the feed the strip slides as under a finger; in the article the video just changes. */
   private go(delta: 1 | -1, byItself = false): void {
-    const count = this.doc?.videos.length ?? 0
-    if (this.settling || count < 2) return
+    if (this.settling || this.count < 2) return
     if (!byItself) this.learnt('swipe')
-    const target = this.ringIndex(this.active + delta, count)
+    const target = this.step(this.active, delta)
     if (!this.expanded || this.reducedMotion()) {
       void this.activate(target)
       return
@@ -3211,7 +3747,7 @@ export class VioReel extends LitElement {
 
   /** There is another video to go to, and the strip is at rest. */
   private canGo(): boolean {
-    return !this.settling && (this.doc?.videos.length ?? 0) > 1
+    return !this.settling && this.count > 1
   }
 
   // ── What the reader taps (README «Button tracking») ───────────────────────
@@ -3226,25 +3762,29 @@ export class VioReel extends LitElement {
     const doc = this.doc
     if (!doc || this.quiet) return null
     const at = Number((button?.closest?.('.surface') as HTMLElement | null)?.dataset.index)
-    const index = Number.isInteger(at) && doc.videos[at] ? at : this.active
+    const index = Number.isInteger(at) && this.videoAt(at) ? at : this.active
+    const video = this.videoAt(index)
+    // In the page's player the video may be another tag's: the tap says that video's reel and that tag's place.
+    const whose = this.docOf(video) ?? doc
+    const host = this.hostOf(video)
     const productId = Number((button?.closest?.('[data-product]') as HTMLElement | null)?.dataset.product)
     let campaignId: unknown
     try {
-      campaignId = (this.attribution(doc) as { campaignId?: unknown }).campaignId
+      campaignId = (host.attribution(whose) as { campaignId?: unknown }).campaignId
     } catch {
       /* the experience's own */
     }
     return {
-      sponsorId: doc.sponsorId,
-      campaignId: typeof campaignId === 'number' ? campaignId : doc.campaignId,
-      ...(this.effectiveSlot ? { slot: this.effectiveSlot } : {}),
+      sponsorId: whose.sponsorId,
+      campaignId: typeof campaignId === 'number' ? campaignId : whose.campaignId,
+      ...(host.effectiveSlot ? { slot: host.effectiveSlot } : {}),
       componentTemplateId: REEL_TEMPLATE_ID,
-      ...(this.vioContentId ? { contentId: this.vioContentId } : {}),
-      ...(this.vioContentTitle ? { contentTitle: this.vioContentTitle } : {}),
-      experienceId: doc.id,
-      experienceRevision: doc.revision,
-      videoId: doc.videos[index]?.id,
-      videoIndex: index,
+      ...(host.vioContentId ? { contentId: host.vioContentId } : {}),
+      ...(host.vioContentTitle ? { contentTitle: host.vioContentTitle } : {}),
+      experienceId: whose.id,
+      experienceRevision: whose.revision,
+      videoId: video?.id,
+      videoIndex: video ? this.reelIndexOf(video) : index,
       ...this.testFields(),
       ...(productId > 0 ? { productId } : {}),
     }
@@ -3288,8 +3828,9 @@ export class VioReel extends LitElement {
   }
 
   private openProduct(video: ExperienceVideo, ref: ExperienceProduct): void {
-    const doc = this.doc
-    const product = this.products.get(ref.productId)
+    const doc = this.docOf(video)
+    const host = this.hostOf(video)
+    const product = host.products.get(ref.productId)
     if (!doc) return
     this.endSoundOffer()
     this.learnt('product')
@@ -3312,12 +3853,12 @@ export class VioReel extends LitElement {
           imageUrl: this.imageOf(ref, product),
           // The file the card drew: the product page shows it at once, under its own larger one.
           imageSrc: this.cardImageSrc(ref, product),
-          ...this.attribution(doc),
+          ...host.attribution(doc),
           sponsorId: String(doc.sponsorId),
           campaignId: doc.campaignId,
           experienceId: doc.id,
           videoId: video.id,
-          videoIndex: doc.videos.indexOf(video),
+          videoIndex: this.reelIndexOf(video),
           revision: doc.revision,
           ...this.testFields(),
           ...(cartHint ? { cartHint: true, cartHintLabel: this.cartHintLabel } : {}),
@@ -3348,12 +3889,12 @@ export class VioReel extends LitElement {
    * while it moves. Once per product; nothing is asked for a card nobody
    * touches.
    */
-  private readyProductPage(ref: ExperienceProduct): void {
+  private readyProductPage(video: ExperienceVideo, ref: ExperienceProduct): void {
     if (this.readied.has(ref.productId)) return
     this.readied.add(ref.productId)
-    const photo = imageSources(primaryImage(this.products.get(ref.productId)), 'detail')?.src
+    const photo = imageSources(primaryImage(this.hostOf(video).products.get(ref.productId)), 'detail')?.src
     if (photo && typeof Image === 'function') new Image().src = photo
-    const sponsorId = this.doc?.sponsorId
+    const sponsorId = this.docOf(video)?.sponsorId
     if (sponsorId) void Vio.checkout.getAvailablePaymentMethods(sponsorId).catch(() => undefined)
   }
 
@@ -3403,9 +3944,13 @@ export class VioReel extends LitElement {
     const doc = this.doc
     if (this.status !== 'ready' || !doc) return false
     if (this.media === 'loading' && (this.waiting || this.handover)) return true
-    if (this.productsReady) return false
-    const stacked = this.stacked
-    return doc.videos.some((video, i) => (stacked || i === this.active) && video.products.some((ref) => !this.products.has(ref.productId)))
+    // The cards drawn: every block's one below the other, else those of the video on screen — which, in the
+    // page's player, may be another tag's, with its products.
+    const on = this.stacked ? undefined : this.videoAt(this.active)
+    const host = this.hostOf(on)
+    if (host.productsReady) return false
+    const waits = (video: ExperienceVideo) => video.products.some((ref) => !host.products.has(ref.productId))
+    return on ? waits(on) : this.stacked && doc.videos.some(waits)
   }
 
   /** The wait is timed from its start: the shapes show if it lasts, and what arrives at once never flashes one. */
@@ -3469,20 +4014,20 @@ export class VioReel extends LitElement {
    */
   private warmAround(): void {
     const doc = this.doc
-    if (!doc || this.status !== 'ready' || this.media !== 'ready' || !this.products.size || this.lean) return
-    const count = doc.videos.length
+    if (!doc || this.status !== 'ready' || this.media !== 'ready' || !this.hostOf(this.videoAt(this.active)).products.size || this.lean) return
     const around = [this.active]
     if (this.stacked) around.push(this.active + 1)
-    else if (this.expanded && count > 1) around.push(this.ringIndex(this.active + 1, count), this.ringIndex(this.active - 1, count))
+    else if (this.expanded && this.count > 1) around.push(this.step(this.active, 1), this.step(this.active, -1))
     const urls: string[] = []
     for (const i of new Set(around)) {
-      const video = doc.videos[i]
+      const video = this.videoAt(i)
       if (!video) continue
+      const products = this.hostOf(video).products
       for (const card of this.cardsOf(video)) {
-        const p = this.products.get(card.productId)
+        const p = products.get(card.productId)
         if (this.imageOf(card, p)) urls.push(this.cardImageSrc(card, p))
       }
-      const logo = this.brandOf(doc, video).logoUrl
+      const logo = this.brandOf(this.docOf(video) ?? doc, video).logoUrl
       if (logo && !this.failedLogos.has(logo)) urls.push(logo)
     }
     warmPhotos(urls)
@@ -3510,10 +4055,11 @@ export class VioReel extends LitElement {
     const seen = new Set<number>()
     let currency: string | undefined
     for (const v of videos) {
+      const products = this.hostOf(v).products
       for (const ref of v.products) {
         if (seen.has(ref.productId)) continue
         seen.add(ref.productId)
-        const p = this.products.get(ref.productId)
+        const p = products.get(ref.productId)
         items.push({
           productId: ref.productId,
           name: p?.title,
@@ -3525,12 +4071,11 @@ export class VioReel extends LitElement {
     return items.length ? { items, currency } : null
   }
 
-  private observeForAnalytics(): void {
-    const doc = this.doc
-    if (!doc || !this.isConnected || this.quiet) return
-    try {
-      const context = { ...this.attribution(doc), ...this.experienceContext(doc) }
-      const what = {
+  /** This reel's `component_impression`, as `observeImpression` takes it: one key, so it counts once wherever it is seen first. */
+  private impressionOf(doc: Experience) {
+    return {
+      context: { ...this.attribution(doc), ...this.experienceContext(doc) },
+      what: {
         key: `reel:${this.effectiveSlot || doc.id}`,
         commerce: () => this.commerceOf(doc.videos),
         // `fullscreen`: the configuration the reader got, next to the revision that carries it (ADR-0054).
@@ -3541,7 +4086,15 @@ export class VioReel extends LitElement {
           fullscreen: doc.player.fullscreen,
           ...(doc.player.fullscreen ? { fullscreen_opens: doc.player.opens } : {}),
         },
-      }
+      },
+    }
+  }
+
+  private observeForAnalytics(): void {
+    const doc = this.doc
+    if (!doc || !this.isConnected || this.quiet) return
+    try {
+      const { context, what } = this.impressionOf(doc)
       const surface = this.renderRoot.querySelector<HTMLElement>('.surface')
       if (!this.unobserveImpression) {
         // One below the other, the reel is taller than the screen: it has been seen when its first video has.
@@ -3559,15 +4112,48 @@ export class VioReel extends LitElement {
     }
   }
 
+  /** Ends the watch for the impression of another tag's reel (`watchGuest`). */
+  private stopGuestSeen: (() => void) | null = null
+
+  /**
+   * The video on screen in the page's player is another tag's: its reel is
+   * being seen — here, not in its own place in the article. Its impression is
+   * watched on this player's surface as that tag's own (its slot, its
+   * products, the same key: wherever the reel is seen first it counts, once),
+   * for as long as its video is the one on screen. And its cards get what a
+   * reel's cards get when the reader is near it (`askShipping`).
+   */
+  private watchGuest(): void {
+    this.stopGuestSeen?.()
+    this.stopGuestSeen = null
+    if (!this.expanded || this.quiet || !this.shown) return
+    const guest = this.guestOf(this.videoAt(this.active))?.host
+    const surface = this.renderRoot.querySelector<HTMLElement>('.surface')
+    if (!guest || !surface || !guest.isConnected || guest.quiet) return
+    guest.nearSeen = true
+    guest.askShipping()
+    const doc = guest.doc
+    if (!doc) return
+    try {
+      const { context, what } = guest.impressionOf(doc)
+      this.stopGuestSeen = Vio.analytics.observeImpression(surface, context, what)
+    } catch {
+      /* analytics never breaks rendering */
+    }
+  }
+
   /** `view_item_list` once per video, when it becomes the one on screen. */
   private trackVideoList(index: number): void {
-    const doc = this.doc
-    const video = doc?.videos[index]
-    // Not before the products are in: the list carries their names and prices.
-    if (!doc || !video || !this.productsReady || this.listTracked.has(video.id) || !video.products.length) return
-    this.listTracked.add(video.id)
+    const video = this.videoAt(index)
+    const doc = this.docOf(video)
+    // The tag that places the video has its products: not before they are in — the list carries their names and prices.
+    const host = this.hostOf(video)
+    if (!doc || !video || !host.productsReady || !video.products.length || !this.isConnected) return
+    const lists = this.listsOf(doc)
+    if (lists.has(video.id)) return
+    lists.add(video.id)
     this.trackSafe('view_item_list', {
-      context: { ...this.attribution(doc), ...this.experienceContext(doc), videoId: video.id, videoIndex: index },
+      context: { ...host.attribution(doc), ...this.experienceContext(doc), videoId: video.id, videoIndex: this.reelIndexOf(video) },
       commerce: this.commerceOf([video]) ?? undefined,
       props: { experience_id: doc.id, video_id: video.id, revision: doc.revision, list_name: video.title ?? doc.title },
     })
@@ -3599,9 +4185,9 @@ export class VioReel extends LitElement {
    * pause, the page hiding — so no start is lost and it stays the first event
    * of its video.
    */
-  private trackVideo(name: ReelVideoEvent, video: ReelVideoRef, fields: ReelEventFields): void {
+  private trackVideo(name: ReelVideoEvent, video: PlacedRef, fields: ReelEventFields): void {
     this.releaseHeldStart()
-    if (name === 'video_start' && !this.framesShown.has(video.index)) {
+    if (name === 'video_start' && !this.framesShown.has(video.at)) {
       this.heldStart = { video, fields }
       return
     }
@@ -3615,9 +4201,10 @@ export class VioReel extends LitElement {
     this.sendVideo('video_start', held.video, held.fields, extras)
   }
 
-  private sendVideo(name: ReelVideoEvent, video: ReelVideoRef, fields: ReelEventFields, extras: StartExtras = {}): void {
-    const doc = this.doc
-    if (!doc) return
+  private sendVideo(name: ReelVideoEvent, video: PlacedRef, fields: ReelEventFields, extras: StartExtras = {}): void {
+    // The video's own reel, and the place of the tag that places it — wherever on the page it was played.
+    const doc = video.doc
+    const host = video.host.isConnected ? video.host : this
     const props = {
       ...(fields.autoplay !== undefined ? { autoplay: fields.autoplay } : {}),
       ...(extras.startupMs !== undefined ? { startup_ms: extras.startupMs } : {}),
@@ -3625,7 +4212,7 @@ export class VioReel extends LitElement {
     }
     this.trackSafe(name, {
       context: {
-        ...this.attribution(doc),
+        ...host.attribution(doc),
         ...this.experienceContext(doc),
         videoId: video.id,
         videoIndex: video.index,
@@ -3674,7 +4261,7 @@ export class VioReel extends LitElement {
         )}
       </div>`
     }
-    return this.renderSurface(doc, Math.max(0, Math.min(doc.videos.length - 1, this.active)))
+    return this.renderSurface(doc, this.resting)
   }
 
   /**
@@ -3694,10 +4281,13 @@ export class VioReel extends LitElement {
    */
   private renderSurface(doc: Experience, index: number) {
     const stacked = this.stacked
-    const video = doc.videos[index]!
+    const video = this.videoAt(index)!
+    // In the page's player the video may be another tag's: what is said of it is its own reel's.
+    const whose = this.docOf(video) ?? doc
     const on = !stacked || index === this.active
-    const many = doc.videos.length > 1 && !stacked
-    const label = video.title || doc.title || 'Video'
+    const order = this.order
+    const many = order.length > 1 && !stacked
+    const label = video.title || whose.title || 'Video'
     const playing = on && this.playing
     const failed = on && this.media === 'error'
     const waiting = on && this.media === 'loading' && this.waiting
@@ -3710,7 +4300,7 @@ export class VioReel extends LitElement {
         part="reel"
         role="region"
         tabindex="-1"
-        aria-label=${stacked ? label : doc.title || label}
+        aria-label=${stacked ? label : whose.title || label}
         data-index=${index}
         data-arrive=${this.arrival}
         ?data-sk=${this.skeletons}
@@ -3731,7 +4321,7 @@ export class VioReel extends LitElement {
             : repeat(
                 this.playersFor(this.mountedIndexes(doc)),
                 (p) => p.player,
-                (p) => this.renderMedia(doc.videos[p.index]!, p.index, label),
+                (p) => this.renderMedia(this.videoAt(p.index)!, p.index, label),
               )}
           ${veil ? keyed(veil, html`<img class="veil ${this.veil?.gone ? 'gone' : ''}" src=${veil} alt="" aria-hidden="true" @error=${hideBroken} />`) : nothing}
           ${!failed
@@ -3760,7 +4350,7 @@ export class VioReel extends LitElement {
         <div class="shade-top" aria-hidden="true"></div>
         <div class="blur-top" aria-hidden="true"></div>
         <div class="top">
-          ${this.renderHead(doc, video)}
+          ${this.renderHead(whose, video)}
           <div class="controls" data-no-swipe>
             ${!failed
               ? html`<button
@@ -3803,7 +4393,7 @@ export class VioReel extends LitElement {
         ${many
           ? html`<div class="nav" data-no-swipe>
               <button class="ctrl prev" type="button" data-vio-cta="reel_prev" @click=${() => this.go(-1)} aria-label="Forrige video">${ICON.up}</button>
-              <span class="pos" aria-live="polite"><span class="sr">Video </span>${index + 1}/${doc.videos.length}</span>
+              <span class="pos" aria-live="polite"><span class="sr">Video </span>${Math.max(0, order.indexOf(index)) + 1}/${order.length}</span>
               <button class="ctrl next" type="button" data-vio-cta="reel_next" @click=${() => this.go(1)} aria-label="Neste video">${ICON.down}</button>
             </div>`
           : nothing}
@@ -3842,7 +4432,7 @@ export class VioReel extends LitElement {
                 ${waiting || (on && this.media === 'loading' && (this.handover || this.landed)) ? reelBarShapes : nothing}
               </div>`}
         </div>
-        ${this.slides ? this.renderComing(doc) : nothing}
+        ${this.slides ? this.renderComing() : nothing}
       </div>
     `
   }
@@ -3861,15 +4451,17 @@ export class VioReel extends LitElement {
    * conditions `renderHead` and `renderCarousel` draw by. `from`: the video
    * whose parts the shapes take the place of (or, at a landing, took it of).
    */
-  private shapeOf(doc: Experience, index: number, from: number): ReelSlideShape {
-    const video = doc.videos[index]!
+  private shapeOf(index: number, from: number): ReelSlideShape {
+    const video = this.videoAt(index)!
+    const doc = this.docOf(video)!
     const shown = this.brandOf(doc, video)
     const whose = !!shown.name
     const cards = this.cardsOf(video)
     // What `activate` marks when the reader gets there: the product the video shows at its start.
     const first = activeProductAt(video, 0)
     // The reel has one heading for every row: where both videos have a row it stays as it is.
-    const had = doc.videos[from] ? this.cardsOf(doc.videos[from]!).length : 0
+    const before = this.videoAt(from)
+    const had = before ? this.cardsOf(before).length : 0
     const stays = had > 0
     return {
       logo: whose || (!!shown.logoUrl && !this.failedLogos.has(shown.logoUrl)),
@@ -3877,8 +4469,8 @@ export class VioReel extends LitElement {
       title: (video.title || doc.title || '').trim(),
       // The sound and the close, and the bag where the reel has its own.
       controls: this.noShell ? 2 : 3,
-      label: !!this.labelOf('products') && !stays,
-      left: cards.length === 0 && had > 0 ? { head: !!this.labelOf('products') || had > 1 } : null,
+      label: !!this.labelOf('products', video) && !stays,
+      left: cards.length === 0 && had > 0 ? { head: !!this.labelOf('products', before) || had > 1 } : null,
       cards: cards.length,
       current: first === null ? -1 : cards.findIndex((ref) => ref.productId === first),
     }
@@ -3894,13 +4486,11 @@ export class VioReel extends LitElement {
    * them. After a landing, the shapes of the video that has just come to rest
    * go out over it; drawn anew for each landing.
    */
-  private renderComing(doc: Experience) {
-    const count = doc.videos.length
+  private renderComing() {
     const at = this.active
-    return html`${reelComing(-1, this.shapeOf(doc, this.ringIndex(at - 1, count), at))}${reelComing(
-      1,
-      this.shapeOf(doc, this.ringIndex(at + 1, count), at),
-    )}${this.landed ? keyed(this.arrival, reelComing(0, this.shapeOf(doc, at, this.landedFrom))) : nothing}`
+    return html`${reelComing(-1, this.shapeOf(this.step(at, -1), at))}${reelComing(1, this.shapeOf(this.step(at, 1), at))}${this.landed
+      ? keyed(this.arrival, reelComing(0, this.shapeOf(at, this.landedFrom)))
+      : nothing}`
   }
 
   /**
@@ -3910,7 +4500,7 @@ export class VioReel extends LitElement {
    */
   private renderMedia(video: ExperienceVideo, i: number, label: string, alone = false) {
     const isActive = i === this.active
-    const at = alone ? 0 : this.ringOffset(i, this.doc?.videos.length ?? 0)
+    const at = alone ? 0 : this.ringOffset(i)
     return html`
       <video
         class="media"
@@ -3945,7 +4535,10 @@ export class VioReel extends LitElement {
    * One of the reel's texts: what Vio says for this reel (`''` = not shown),
    * else the page's attribute, else the reel's own.
    */
-  private labelOf(key: keyof ExperienceLabels): string {
+  private labelOf(key: keyof ExperienceLabels, video?: ExperienceVideo | null): string {
+    // A video of another tag's in the page's player keeps its own reel's texts — and that tag's, where Vio says none.
+    const host = this.hostOf(video)
+    if (host !== this) return host.labelOf(key)
     const fromVio = this.doc?.labels?.[key]
     if (typeof fromVio === 'string') return fromVio.trim()
     const own = { products: this.productsLabel, cue: this.cueLabel, sale: this.saleLabel, freeShipping: this.freeShippingLabel }[key]
@@ -4049,12 +4642,15 @@ export class VioReel extends LitElement {
 
   /** The products of a video that have a card: all of them while the catalogue answers, then the ones it knows (a product that did not load has nothing to show or to open). */
   private cardsOf(video: ExperienceVideo): ExperienceProduct[] {
-    return this.productsReady ? video.products.filter((ref) => this.products.has(ref.productId)) : video.products
+    // The tag that places the video is the one that asked for its products.
+    const host = this.hostOf(video)
+    return host.productsReady ? video.products.filter((ref) => host.products.has(ref.productId)) : video.products
   }
 
   private renderCarousel(video: ExperienceVideo, cards: ExperienceProduct[], on = true) {
     const count = cards.length
-    const heading = this.labelOf('products')
+    const heading = this.labelOf('products', video)
+    const host = this.hostOf(video)
     return html`
       <div class="carousel">
         ${heading || count > 1
@@ -4077,7 +4673,7 @@ export class VioReel extends LitElement {
           class="rail"
           role="group"
           aria-label="Produkter i videoen"
-          aria-busy=${ifDefined(!this.productsReady && cards.some((ref) => !this.products.has(ref.productId)) ? 'true' : undefined)}
+          aria-busy=${ifDefined(!host.productsReady && cards.some((ref) => !host.products.has(ref.productId)) ? 'true' : undefined)}
           @scroll=${this.onRailScroll}
           @touchstart=${this.onRailTouch}
           @touchend=${this.onRailRelease}
@@ -4093,20 +4689,21 @@ export class VioReel extends LitElement {
 
   /** The video that has just come to rest in the feed has a row, and the one the strip came from had none: its heading is new too. */
   private rowIsNew(on: boolean): boolean {
-    const from = on && this.landed ? this.doc?.videos[this.landedFrom] : undefined
+    const from = on && this.landed ? this.videoAt(this.landedFrom) : undefined
     return !!from && this.cardsOf(from).length === 0
   }
 
   /** The whole card opens the product: its image shown whole, the brand, the name, the price — and «I videoen nå» on the one the video shows. */
   private renderCard(video: ExperienceVideo, ref: ExperienceProduct, on = true) {
-    const p = this.products.get(ref.productId)
+    const host = this.hostOf(video)
+    const p = host.products.get(ref.productId)
     const img = this.imageOf(ref, p)
     // One `<img>` per photo: a card never shows the product that was there before while its own downloads.
     const photo = img ? this.cardImageSrc(ref, p) : ''
     const current = on && this.cueProductId === ref.productId
     const hinted = on && this.hint === 'product' && this.hintCard === ref.productId
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
-    const doc = this.doc
+    const doc = this.docOf(video)
     const brand = p?.brand?.trim() || (p && doc ? (this.brandOf(doc, video).name ?? '') : '')
     // The line above the name already says the brand: the name does not say it again, and what the product is fits.
     const name = titleWithoutBrand(p?.title, brand)
@@ -4116,12 +4713,12 @@ export class VioReel extends LitElement {
     const amount = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
     const before = Number(p?.price?.compare_at_incl_taxes ?? p?.price?.compare_at)
     const reduced = !promo && !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
-    const sale = reduced ? saleTagText(this.labelOf('sale'), amount, before) : ''
-    const label = this.labelOf('freeShipping')
-    const free = !!p && !!label && this.shipsFree.has(ref.productId)
-    const cue = this.labelOf('cue')
+    const sale = reduced ? saleTagText(this.labelOf('sale', video), amount, before) : ''
+    const label = this.labelOf('freeShipping', video)
+    const free = !!p && !!label && host.shipsFree.has(ref.productId)
+    const cue = this.labelOf('cue', video)
     // The catalogue has not answered for it yet: the card is its shape (./reel-skeleton.ts) — nothing to tap or to read.
-    const loading = !p && !this.productsReady
+    const loading = !p && !host.productsReady
     // A card drawn as its shape keeps the shape under its text when the product arrives: one goes as the other comes.
     if (loading) this.shaped.add(ref.productId)
     // So does one that stands where its slide's shape stood (`landed`).
@@ -4137,8 +4734,8 @@ export class VioReel extends LitElement {
         aria-current=${ifDefined(current ? 'true' : undefined)}
         aria-hidden=${ifDefined(loading ? 'true' : undefined)}
         aria-label=${ifDefined(loading ? undefined : p ? `${brand} ${name}`.trim() : `Produkt ${ref.productId}`)}
-        @pointerenter=${() => this.readyProductPage(ref)}
-        @pointerdown=${() => this.readyProductPage(ref)}
+        @pointerenter=${() => this.readyProductPage(video, ref)}
+        @pointerdown=${() => this.readyProductPage(video, ref)}
         @click=${() => this.onCardTap(video, ref)}
       >
         <span class="img ${img || loading ? '' : 'none'}">${img ? keyed(photo, html`<img loading="lazy" src=${photo} alt="" style=${focal} ${elementRef(photoIn)} />`) : nothing}</span>

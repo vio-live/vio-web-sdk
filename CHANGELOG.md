@@ -92,6 +92,17 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
+- **Reel: every reel of the page is one player in full screen.** An article places one `<vio-reel>` per reel,
+  with its own text between them, and writes nothing else. In the article each tag is its own reel, as before.
+  Covering the screen — from any tag — it is one player with the videos of every reel of the page, in the
+  page's order, each once, a ring that starts at the video of the tag that opened it; closed, that tag is on its
+  own video again. Every video keeps its own reel's brand, texts, products and time marks. The page's first reel
+  (the first tag in the document with a published reel) says how the player is — full screen, when it opens,
+  the first-time hints — and its A/B test is the page's: one half, one `experiment_exposure`. The player opens
+  by itself once for the page; one video plays at a time across the tags, with one sound; a reel's document,
+  products and shipping rates are asked for once however many tags show it; and every video is counted as its
+  own reel's, once per page view, wherever it played. See
+  [README → Shoppable video](README.md#shoppable-video--vio-reel).
 - **Reel: a fourth first-time hint, on the product page — how to add to the cart.** A reader who opens a
   product from a reel that covers the screen is shown a finger that presses «Legg i handlekurv», with «Trykk for
   å legge i handlekurven» above the button (`cart-hint-label` on `<vio-reel>`; empty: the finger alone). The
@@ -206,6 +217,19 @@ and *when*, and links there.
   off per reel**: a reel whose document says `player.hints: false` shows none, and remembers none as seen.
 
 ### ⚠️ Upgrade notes
+- **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
+  page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
+  is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:
+  a reel set to «Standard» in Vio gets the expand button on a page whose first reel is «Full screen», and the
+  other way round. (3) Only one opens by itself, and only one video plays at a time (before, each reel in view
+  played). (4) An A/B test on a reel that is not the first of its page is not run on that page; the reels of a
+  page all report the first reel's `experiment_id` / `variant_id`, each under its own `experience_id` — **a
+  report that reads a test by `experience_id` alone misses the other reels of the page: group by
+  `experiment_id`**. (5) A reel that is not the first waits for the first one's document (at most 4 s) before it
+  draws. A page with one reel is as before.
+- **Reel events of a page with several reels**: a video seen inside the player another tag opened reports the
+  slot (`location_id`) of its own tag, not of the tag that was open, and a reel can send its
+  `component_impression` from there. Per-slot numbers stay each reel's own.
 - **A product opened from a reel's card has quantity + «Legg i handlekurv» and «Kjøp nå med Vipps» pinned to
   the bottom of the product page**, also when the product page is the host's own `<vio-product-detail>`: they
   are no longer inside `.buy` there, they are in the last child of the panel (`::part(buy-bar)`, with

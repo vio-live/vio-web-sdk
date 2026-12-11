@@ -881,6 +881,64 @@ at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
 
+**Every reel of the page is one player in full screen.** An article can place
+several reels — one tag each, with the article's own text, product blocks and
+headings between them — and the page writes nothing else:
+
+```html
+<p>…</p>
+<vio-reel experience-id="7"></vio-reel>
+<p>…</p>
+<vio-reel experience-id="8"></vio-reel>
+```
+
+- **In the article** each tag is its own reel, exactly as a tag alone: its
+  videos, its products, its arrows and «1/3» when it has more than one video.
+  A reel with several videos is one block that shows them all; a video that
+  needs a block of its own is a reel of its own.
+- **Covering the screen** — from any tag: by itself, its button, `expanded` —
+  it is **one player with the videos of every `<vio-reel>` of the page**, in
+  the order of the page, each once (the same reel placed twice is in it once).
+  It starts at the video of the tag that opened it, in its place among the
+  page's («8/10»), and is the same ring: after the page's last video comes its
+  first. Closed, the tag is its own reel again, on its own video. Every video
+  keeps what is its reel's: brand and name, texts, products and their prices,
+  time marks. The player does not wait for every reel: it has the ones that
+  have loaded, and one that arrives later takes its place in the order without
+  moving the reader.
+- **The page's first reel says how the player is**: the first tag in the
+  document that has a published reel. Its `player` — full screen or not, when
+  it opens, the first-time hints — and its A/B test hold for every reel of the
+  page; the other reels' own `player` and `experiment` are not read there (a
+  reel alone on another page uses its own). A reel whose document arrives
+  before the first one's waits for it (at most 4 s) before it draws, opens or
+  reports anything. If the first tag has nothing to show, the next one
+  decides; once decided it does not change in that page view.
+- **It opens by itself once for the page**: on load, the first tag; when the
+  reader reaches one, the first tag they stop on. Never a second one, and none
+  after the reader closed it.
+- **One video plays at a time, and the sound is one.** In the article the tag
+  the reader sees most of plays and the others rest (the one that plays keeps
+  its turn until another shows clearly more of itself; a tap on a resting tag
+  gives it the turn). The player that covers the screen is the one that plays.
+  Sound turned on or off in one tag is on or off in all of them.
+- **A reel is asked for once**: its document, its products and their shipping
+  rates, however many tags of the page show it.
+- **Every video is counted as its own reel's, once.** Its events carry its own
+  `experience_id`, `experience_revision`, `video_id` and `video_index`, and the
+  slot of the tag that places it — also when the reader saw it inside the
+  player another tag opened. One `video_start` and one `view_item_list` per
+  video and page view, wherever it played. A reel whose video is on screen in
+  another tag's player for a second has been seen: its `component_impression`
+  is sent then, as its own (its slot, its products), and not again when the
+  reader scrolls to its tag. All of them say the page's A/B test (the first
+  reel's `experiment_id` / `variant_id`), and `experiment_exposure` is sent
+  once, for the first reel.
+
+A `preview` is not one of the page's reels: it decides nothing, joins no
+player and shares no count. A page view ends when its last `<vio-reel>` leaves
+the document (or the address changes): the next one starts clean.
+
 **The sound** is off when a reel starts — a browser starts a video by itself
 only that way — and the corner button turns it on. While the reel covers the
 screen and plays by itself it is also offered in the middle: a large speaker
@@ -984,7 +1042,9 @@ opens, or «Standard» — and the published reel carries it (`player`):
 | Full screen · When the reader reaches it | `{ fullscreen: true, opens: 'view' }` | The reel plays in the article and covers the screen once most of it is on screen and the page has been at rest for a moment — a reader who only scrolls past is left alone. |
 | Standard | `{ fullscreen: false }` | No expand button, also when the page sets `expanded`. A reel with several videos shows them one below the other, each with its own products and no arrows: the page's scroll moves between them and the one the reader sees most of plays. |
 
-It opens by itself once per visit to the page: closed, it stays in the
+It opens by itself once per visit to the page — on a page with several reels,
+once for all of them, and their settings are the first reel's (see «Every reel
+of the page is one player» above): closed, it stays in the
 article — one video with its arrows — and the expand button opens it again. It
 never opens by itself in the editor's preview, on a page that set
 `no-autoplay`, for a reader who asked for less motion, or over another reel
@@ -1061,6 +1121,13 @@ and reads nothing from the URL. The published reel carries it next to
   no event says both (a `cta_click` that names a detail layout leaves the
   reel's test out). Cart and purchase events do not carry the reel's test:
   they are read against the half through the session of its exposure.
+- **On a page with several reels the test is the first reel's**: every reel
+  of the page gets that half's player and says that `experiment_id` /
+  `variant_id` on its events (each under its own `experience_id`), and one
+  `experiment_exposure` is sent, for the first reel. A test published on
+  another reel of the page is not read there: no half is drawn or kept for
+  it, and nothing of it is reported. To read a test across the reels of a
+  page, group by `experiment_id`, not by `experience_id`.
 - A page on an SDK from before this ignores `experiment`: all its readers get
   the document's own player and report no test.
 

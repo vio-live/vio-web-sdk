@@ -108,7 +108,7 @@ describe('while the payment methods load', () => {
 })
 
 describe('vio-cart while the payment methods load', () => {
-  it('shows «Til kassen» and a placeholder, no method’s button; then only the brand’s', async () => {
+  it('shows a placeholder, no «Til kassen» and no method’s button; then only the brand’s', async () => {
     const methods = deferred<unknown>()
     vi.spyOn(Vio.checkout, 'getAvailablePaymentMethods').mockReturnValue(methods.promise as any)
     const el = await mount<HTMLElement & Record<string, any>>('vio-cart')
@@ -120,7 +120,7 @@ describe('vio-cart while the payment methods load', () => {
     el.show()
     await settle(el)
     expect(q(el, '.methods-pending')).not.toBeNull()
-    expect(q(el, '.checkout-btn')).not.toBeNull()
+    expect(q(el, '.checkout-btn')).toBeNull()
     for (const sel of ['.stripe-btn', '.klarna-btn', '.vipps-btn', '.applepay-btn']) expect(q(el, sel), sel).toBeNull()
 
     methods.resolve([{ name: 'Vipps' }])

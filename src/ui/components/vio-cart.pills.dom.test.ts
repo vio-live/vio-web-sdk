@@ -52,6 +52,16 @@ const $$ = (el: HTMLElement, sel: string) => [...el.shadowRoot!.querySelectorAll
 /** The pills, as they read: «title value». */
 const pills = (el: HTMLElement) => $$(el, '.discount-pill').map((n) => text(n))
 const xOf = (pill: HTMLElement) => pill.querySelector<HTMLButtonElement>('.discount-pill-remove')
+/** The ways to pay, held back until the test lets them come (or fail): every lookup in flight answers then. */
+function methodsOnTheirWay(how: 'answer' | 'fail' = 'answer'): (value: unknown) => void {
+  const waiting: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+  vi.mocked(Vio.checkout.getAvailablePaymentMethods).mockImplementation(
+    () => new Promise((resolve, reject) => waiting.push({ resolve, reject })) as any,
+  )
+  return (value) => {
+    for (const w of waiting.splice(0)) how === 'fail' ? w.reject(value) : w.resolve(value)
+  }
+}
 
 beforeEach(() => {
   vi.spyOn(Vio.checkout, 'getAvailablePaymentMethods').mockResolvedValue([{ name: 'Vipps' }] as any)
@@ -275,8 +285,54 @@ describe('«Til kassen»', () => {
     }
   })
 
-  it('its ways to pay not known (not yet, or the lookup failed): there, as always', async () => {
+  it('its ways to pay not known (the lookup failed, or answered nothing): there, as always', async () => {
     const el = await cart([DRESS], {}, null)
+    expect($(el, '.checkout-btn')).not.toBeNull()
+  })
+
+  it('while they load: not drawn — no flash of a button a Vipps-only brand then loses; there once they come, if the brand takes more', async () => {
+    const answer = methodsOnTheirWay()
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.show()
+    await settle(el)
+    expect(el.methodsLoading).toBe(true)
+    expect($(el, '.checkout-btn')).toBeNull()
+    expect($(el, '.methods-pending')).not.toBeNull()
+    answer([{ name: 'Vipps' }, { name: 'Klarna' }])
+    await settle(el)
+    await settle(el)
+    expect($(el, '.checkout-btn')).not.toBeNull()
+  })
+
+  it('while they load for a Vipps-only brand: never drawn, before or after', async () => {
+    const answer = methodsOnTheirWay()
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.show()
+    await settle(el)
+    expect($(el, '.checkout-btn')).toBeNull()
+    answer([{ name: 'Vipps' }])
+    await settle(el)
+    await settle(el)
+    expect($(el, '.checkout-btn')).toBeNull()
+    expect($(el, '.vipps-btn, .vipps-btn-official')).not.toBeNull()
+  })
+
+  it('a lookup that fails after loading: there again, as for any brand whose ways are not known', async () => {
+    const fail = methodsOnTheirWay('fail')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.show()
+    await settle(el)
+    expect($(el, '.checkout-btn')).toBeNull()
+    fail(new Error('offline'))
+    await settle(el)
+    await settle(el)
     expect($(el, '.checkout-btn')).not.toBeNull()
   })
 

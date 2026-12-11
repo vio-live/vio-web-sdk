@@ -1351,7 +1351,7 @@ export class VioCart extends LitElement {
               </div>
               <div class="footer">
                 ${this.renderCartNotice()}
-                ${this.vippsOnly
+                ${this.vippsOnly || this.methodsPending
                   ? ''
                   : html`<button
                       class="checkout-btn"
@@ -1731,7 +1731,9 @@ export class VioCart extends LitElement {
    * Every brand in the cart takes only Vipps: its button is the way to pay,
    * and «Til kassen» is not drawn. The drawer's brand by the methods it was
    * told (`availableMethods`), any other by its selling block; a brand whose
-   * methods are not known yet keeps «Til kassen».
+   * methods are not known keeps «Til kassen». While the drawer's brand's
+   * methods are on their way it is not drawn either (`methodsPending`): it
+   * would show for a moment and go on a brand that only takes Vipps.
    */
   private get vippsOnly(): boolean {
     const carts = this.cartsWithLines()

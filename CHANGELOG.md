@@ -99,7 +99,8 @@ and *when*, and links there.
   `vio:product-click`) and remembers it (`vio.reel-hint.cart`); `<vio-product-detail>` draws it over its own
   button — new `cart-hint` / `cart-hint-label` — and says how it went with the new event `vio:cart-hint`
   (`shown`, `read`, `added`, `dismissed`; React: `onCartHint`). Same rules as the other three: a touch screen only, never from a
-  preview, off with `player.hints: false` in Vio; 3.5 s after a pause; seen after 1.5 s on screen or when the
+  preview, off with `player.hints: false` in Vio; 3.5 s after a pause (a short one here, 0.3 s, that does not wait for
+  a scroll let go to die out: the reader is already at the button); seen after 1.5 s on screen or when the
   reader adds to the cart while it shows; a touch takes it away, and one taken away unread comes back, three
   times at most in a page view. It waits for a button that can be pressed and is in view — on a phone, where
   the buttons are below the photo, it comes up when the reader has scrolled to them. A drawing: it takes no

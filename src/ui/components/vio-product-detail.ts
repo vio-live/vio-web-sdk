@@ -63,7 +63,7 @@ import {
 import { isMethodEnabled, NO_EXPRESS_BUTTON_METHODS } from '../../core/checkout/method-taxonomy.js'
 import { paymentMarksStyles, renderPaymentMarks } from '../payment-marks.js'
 import { DialogFocus } from '../dialog-focus.js'
-import { HINT_MS, HINT_REST_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
+import { CART_HINT_REST_MS, HINT_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
 import { BottomSheet } from '../bottom-sheet.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { HIGHLIGHT_ICONS, highlightsStyles, renderHighlights } from '../highlights.js'
@@ -106,6 +106,14 @@ const layoutAttribute = {
 const ADDED_TOAST_MS = 8000
 /** The room the text of the first-time hint takes above «Legg i handlekurv» (`cart-hint`). */
 const CART_HINT_TEXT_ROOM_PX = 48
+/**
+ * A product page that moves slower than this (px per ms) with no finger on it
+ * is as good as at rest for the hint: a scroll let go glides on for seconds
+ * on a phone, and the reader is already looking at the button.
+ */
+const CART_HINT_SLOW_PX_MS = 0.3
+/** Two `scroll` events further apart than this are not one movement: the speed between them says nothing. */
+const CART_HINT_SCROLL_GAP_MS = 120
 
 interface SelectedOptions {
   [optionName: string]: string
@@ -445,8 +453,15 @@ export class VioProductDetail extends LitElement {
   private cartHintShows = 0
   /** The press that took it away landed on the button itself: an add that follows was the hint understood. */
   private cartHintTaken = false
-  /** A finger is on the product page: no hint comes up under it. */
-  private cartHintTouching = false
+  /**
+   * A finger is on the product page: no hint comes up under it. A pointer
+   * that is down — or a touch, because a phone takes the pointer away
+   * (`pointercancel`) when the finger starts to scroll and stays down.
+   */
+  private cartHintPressed = false
+  private cartHintFingers = false
+  /** Where the product page was at its last `scroll`, and when: how fast it moves. */
+  private cartHintScrolled: { at: number; top: number } | null = null
   /** Watches whether the button is in view — only while the hint is asked for. */
   private cartHintSight: IntersectionObserver | null = null
   private cartHintTarget: Element | null = null
@@ -2621,19 +2636,21 @@ export class VioProductDetail extends LitElement {
       !this.adding &&
       !this.giftInCart &&
       !this.missingOption() &&
-      !this.cartHintTouching &&
+      !this.cartHintPressed &&
+      !this.cartHintFingers &&
       this.cartHintInSight &&
       this.coarsePointer
     )
   }
 
   /**
-   * The hint by its clock (./first-time-hint.ts, the reel's): after a pause
-   * with everything at rest it comes up for its seconds; what takes it away
-   * before it could be read — a touch, the button out of view — lets it come
-   * back after the next pause. Called with every update while it is asked
-   * for, and by what no update tells: the button coming into view, a finger
-   * lifted, the page scrolling.
+   * The hint by its clock (./first-time-hint.ts, the reel's, with a shorter
+   * pause): once the button is in view, no finger is on the page and the page
+   * is at rest or gliding to a stop, it comes up after the pause and stays
+   * its seconds; what takes it away before it could be read — a touch, the
+   * button out of view — lets it come back after the next pause. Called with
+   * every update while it is asked for, and by what no update tells: the
+   * button coming into view, a finger lifted, the page scrolling.
    */
   private syncCartHint(): void {
     if (!this.cartHint) return
@@ -2663,7 +2680,7 @@ export class VioProductDetail extends LitElement {
       }, HINT_SEEN_MS)
       this.cartHintTimer = setTimeout(() => this.endCartHint(), HINT_MS)
       this.tellCartHint('shown')
-    }, HINT_REST_MS)
+    }, CART_HINT_REST_MS)
   }
 
   /**
@@ -2693,7 +2710,9 @@ export class VioProductDetail extends LitElement {
     this.cartHintOn = false
     this.cartHintRead = false
     this.cartHintShows = 0
-    this.cartHintTouching = false
+    this.cartHintPressed = false
+    this.cartHintFingers = false
+    this.cartHintScrolled = null
     this.cartHintSight?.disconnect()
     this.cartHintSight = null
     this.cartHintTarget = null
@@ -2704,6 +2723,9 @@ export class VioProductDetail extends LitElement {
       root.removeEventListener('pointerdown', this.onCartHintPress, true)
       root.removeEventListener('pointerup', this.onCartHintRelease, true)
       root.removeEventListener('pointercancel', this.onCartHintRelease, true)
+      root.removeEventListener('touchstart', this.onCartHintTouch, true)
+      root.removeEventListener('touchend', this.onCartHintTouch, true)
+      root.removeEventListener('touchcancel', this.onCartHintTouch, true)
       root.removeEventListener('scroll', this.onCartHintScroll, true)
     }
     // Taken back by the page while it showed.
@@ -2722,6 +2744,10 @@ export class VioProductDetail extends LitElement {
       root.addEventListener('pointerdown', this.onCartHintPress, { capture: true, passive: true })
       root.addEventListener('pointerup', this.onCartHintRelease, true)
       root.addEventListener('pointercancel', this.onCartHintRelease, true)
+      // The fingers themselves: they stay down through a scroll, when the pointer has been taken away.
+      root.addEventListener('touchstart', this.onCartHintTouch, { capture: true, passive: true })
+      root.addEventListener('touchend', this.onCartHintTouch, { capture: true, passive: true })
+      root.addEventListener('touchcancel', this.onCartHintTouch, { capture: true, passive: true })
       // `scroll` does not bubble: heard on its way down, whatever scrolls in here.
       root.addEventListener('scroll', this.onCartHintScroll, { capture: true, passive: true })
     }
@@ -2761,7 +2787,7 @@ export class VioProductDetail extends LitElement {
 
   /** A touch on the product page takes the hint away — and no hint comes up while the finger is down. */
   private onCartHintPress = (e: Event): void => {
-    this.cartHintTouching = true
+    this.cartHintPressed = true
     const on = this.cartHintOn
     const add = this.cartHintTarget
     this.cartHintTaken = on && !!add && e.composedPath().includes(add)
@@ -2770,13 +2796,34 @@ export class VioProductDetail extends LitElement {
   }
 
   private onCartHintRelease = (): void => {
-    this.cartHintTouching = false
+    this.cartHintPressed = false
     this.syncCartHint()
   }
 
-  /** The page moves under a finger or by itself: the pause starts over when it is at rest. */
-  private onCartHintScroll = (): void => {
+  /** Fingers on the glass, or the last one off it (then no pointer is down either, whatever the pointer events said). */
+  private onCartHintTouch = (e: Event): void => {
+    const touches = (e as TouchEvent).touches
+    this.cartHintFingers = !!touches && touches.length > 0
+    if (!this.cartHintFingers) this.cartHintPressed = false
+    this.syncCartHint()
+  }
+
+  /**
+   * The page moves: the pause starts over — unless it is only gliding to a
+   * stop (slower than `CART_HINT_SLOW_PX_MS`), which is as good as at rest. A
+   * finger that moves it holds the hint back by itself (`cartHintReady`).
+   */
+  private onCartHintScroll = (e: Event): void => {
     if (this.cartHintOn) return
+    const target = e.target
+    const top = target instanceof Element ? target.scrollTop : 0
+    const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const last = this.cartHintScrolled
+    this.cartHintScrolled = { at, top }
+    if (last) {
+      const ms = at - last.at
+      if (ms > 0 && ms <= CART_HINT_SCROLL_GAP_MS && Math.abs(top - last.top) / ms <= CART_HINT_SLOW_PX_MS) return
+    }
     if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
     this.cartHintTimer = undefined
     this.syncCartHint()

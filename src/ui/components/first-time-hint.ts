@@ -15,6 +15,12 @@ export const HINT_MS = 3500
 /** The pause before one comes up: the screen at rest, nothing under a finger. */
 export const HINT_REST_MS = 800
 /**
+ * The same pause for the hint on «Legg i handlekurv»: shorter, because a
+ * reader who has just got to the button presses it within a second — a hint
+ * that waits as long as the reel's comes when it is no longer needed.
+ */
+export const CART_HINT_REST_MS = 300
+/**
  * A hint is seen once the reader had it in front of them this long (or did
  * what it shows while it showed). One taken away sooner comes back after the
  * pause — `HINT_TRIES` times at most, so it never nags.

@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { mount, unmountAll, settle } from '../test-harness.js'
 import { Vio } from '../../core/client.js'
 import { VioProductDetail } from './vio-product-detail.js'
-import { HINT_MS, HINT_REST_MS, HINT_SEEN_MS, HINT_TRIES } from './first-time-hint.js'
+import { CART_HINT_REST_MS, HINT_MS, HINT_SEEN_MS, HINT_TRIES } from './first-time-hint.js'
 
 /**
  * `cart-hint` (Angelo, 2026-12-11: «enseñarles el cómo agregar al carrito»):
@@ -141,7 +141,7 @@ describe('vio-product-detail — a page that does not ask for the hint gets none
     phone()
     const el = await open({})
     await sight(el)
-    await pass(el, HINT_REST_MS + HINT_MS + 2000)
+    await pass(el, CART_HINT_REST_MS + HINT_MS + 2000)
     expect(el.cartHint).toBe(false)
     expect(el.hasAttribute('cart-hint')).toBe(false)
     expect(hint(el)).toBeNull()
@@ -163,7 +163,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     expect(el.cartHint).toBe(true)
     await sight(el)
     // Not at once: the page is at rest for a moment first.
-    await pass(el, HINT_REST_MS - 100)
+    await pass(el, CART_HINT_REST_MS - 100)
     expect(hint(el)).toBeNull()
     await pass(el, 100)
     const drawn = hint(el)!
@@ -186,7 +186,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     await pass(el, HINT_SEEN_MS - 100)
     expect(said).toEqual(['shown'])
     await pass(el, 100)
@@ -197,7 +197,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     expect(row(el).className).toBe('qty-cta-row')
     expect(el.cartHint).toBe(false)
     expect(el.hasAttribute('cart-hint')).toBe(false)
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
     expect(said).toEqual(['shown', 'read'])
     // …and nothing of it is left watching.
@@ -208,7 +208,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     phone()
     const el = await open({ cartHint: true, cartHintLabel: 'Legg den i kurven her' })
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)!.querySelector('b')?.textContent).toBe('Legg den i kurven her')
     el.close()
     await pass(el, 500)
@@ -217,7 +217,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     el.cartHint = true
     await click(el)
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)).not.toBeNull()
     expect(hint(el)!.querySelector('b')).toBeNull()
     expect(hint(el)!.querySelector('i svg')).not.toBeNull()
@@ -230,7 +230,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     el.setAttribute('cart-hint-label', 'Trykk her')
     await click(el)
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)!.querySelector('b')?.textContent).toBe('Trykk her')
     await pass(el, HINT_MS)
     expect(el.hasAttribute('cart-hint')).toBe(false)
@@ -240,7 +240,7 @@ describe('vio-product-detail — asked for it (`cart-hint`), the first-time hint
     phone(true)
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)).not.toBeNull()
   })
 })
@@ -249,7 +249,7 @@ describe('vio-product-detail — where the hint does not show', () => {
   it('never with a mouse', async () => {
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
     expect(said).toEqual([])
   })
@@ -257,14 +257,14 @@ describe('vio-product-detail — where the hint does not show', () => {
   it('not while the button is out of view: it waits for the reader to get to it', async () => {
     phone()
     const el = await open()
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
     // Half of it in view is not the button in view.
     await sight(el, 0.5)
-    await pass(el, HINT_REST_MS + 200)
+    await pass(el, CART_HINT_REST_MS + 200)
     expect(hint(el)).toBeNull()
     await sight(el, 1)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)).not.toBeNull()
     // Scrolled away while it showed, before it could be read: taken away, to come back.
     await sight(el, 0)
@@ -278,14 +278,14 @@ describe('vio-product-detail — where the hint does not show', () => {
     product = sized
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + 1000)
+    await pass(el, CART_HINT_REST_MS + 1000)
     expect(hint(el)).toBeNull()
     const pill = [...root(el).querySelectorAll<HTMLButtonElement>('.option-pill')].find((b) => b.textContent?.trim() === 'M')!
     touch(pill)
     pill.click()
     touch(pill, 'pointerup')
     await pass(el, 0)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)).not.toBeNull()
     expect(said).toEqual(['shown'])
   })
@@ -295,33 +295,98 @@ describe('vio-product-detail — where the hint does not show', () => {
     product = soldOut
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(add(el).disabled).toBe(true)
     expect(hint(el)).toBeNull()
     expect(said).toEqual([])
   })
 
-  it('not while the page moves or a finger is on it: the pause starts over when it is at rest', async () => {
+  /** The product page scrolls to `top`, `ms` after its last move (the clock a scroll's speed is read from is the test's). */
+  const scrollTo = (el: Detail, clock: { now: number }, top: number, ms: number) => {
+    const page = root(el).querySelector<HTMLElement>('.modal')!
+    clock.now += ms
+    Object.defineProperty(page, 'scrollTop', { configurable: true, value: top })
+    page.dispatchEvent(new Event('scroll'))
+  }
+  const clockOf = () => {
+    const clock = { now: 1000 }
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now)
+    return clock
+  }
+
+  it('not while the page moves fast: the pause starts over with every move', async () => {
+    phone()
+    const clock = clockOf()
+    const el = await open()
+    await sight(el)
+    // A scroll let go at speed: 30 px every 16 ms, for longer than the pause.
+    for (let i = 1; i <= 30; i++) {
+      scrollTo(el, clock, i * 30, 16)
+      await pass(el, 16)
+    }
+    expect(hint(el)).toBeNull()
+    await pass(el, CART_HINT_REST_MS - 100)
+    expect(hint(el)).toBeNull()
+    await pass(el, 100)
+    expect(hint(el)).not.toBeNull()
+  })
+
+  it('a page gliding to a stop does not hold it back: it comes while the last of the scroll is still moving', async () => {
+    phone()
+    const clock = clockOf()
+    const el = await open()
+    // Fast at first, the button not yet in view; then it is, and the page only creeps on (2 px every 16 ms).
+    scrollTo(el, clock, 0, 16)
+    scrollTo(el, clock, 40, 16)
+    await sight(el)
+    for (let i = 1; i <= 30; i++) {
+      scrollTo(el, clock, 40 + i * 2, 16)
+      await pass(el, 16)
+    }
+    expect(hint(el)).not.toBeNull()
+    expect(said).toEqual(['shown'])
+  })
+
+  it('one move after a long stillness says nothing about speed: the pause starts over', async () => {
+    phone()
+    const clock = clockOf()
+    const el = await open()
+    await sight(el)
+    await pass(el, CART_HINT_REST_MS - 100)
+    scrollTo(el, clock, 1, 5000)
+    await pass(el, CART_HINT_REST_MS - 100)
+    expect(hint(el)).toBeNull()
+    await pass(el, 100)
+    expect(hint(el)).not.toBeNull()
+  })
+
+  it('not while a finger is on the page: a pointer held down, or a touch that scrolls after its pointer was taken away', async () => {
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS - 200)
-    root(el).querySelector('.modal')!.dispatchEvent(new Event('scroll'))
-    await pass(el, HINT_REST_MS - 200)
+    const page = root(el).querySelector('.modal')!
+    touch(page)
+    await pass(el, CART_HINT_REST_MS + 1000)
     expect(hint(el)).toBeNull()
-    await pass(el, 200)
+    touch(page, 'pointerup')
+    await pass(el, CART_HINT_REST_MS)
     expect(hint(el)).not.toBeNull()
     await pass(el, HINT_MS)
 
-    // A finger that stays down holds it back.
+    // A phone: the finger goes down, starts to scroll (the browser takes the pointer away), and stays down.
     el.cartHint = true
     await pass(el, 0)
     await sight(el)
-    touch(root(el).querySelector('.modal')!)
-    await pass(el, HINT_REST_MS + 1000)
+    const fingers = (type: string, count: number) => page.dispatchEvent(Object.assign(new Event(type, { bubbles: true, composed: true }), { touches: new Array(count).fill({}) }))
+    fingers('touchstart', 1)
+    touch(page)
+    touch(page, 'pointercancel')
+    await pass(el, CART_HINT_REST_MS + 1000)
     expect(hint(el)).toBeNull()
-    touch(root(el).querySelector('.modal')!, 'pointerup')
-    await pass(el, HINT_REST_MS)
+    fingers('touchend', 0)
+    await pass(el, CART_HINT_REST_MS - 100)
+    expect(hint(el)).toBeNull()
+    await pass(el, 100)
     expect(hint(el)).not.toBeNull()
   })
 
@@ -337,7 +402,7 @@ describe('vio-product-detail — where the hint does not show', () => {
     // A card that does not ask (a card in the article, say).
     await click(el)
     await sight(el)
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
     expect(said).toEqual([])
   })
@@ -349,7 +414,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     const el = await open()
     await sight(el)
     for (let n = 1; n <= HINT_TRIES; n++) {
-      await pass(el, HINT_REST_MS)
+      await pass(el, CART_HINT_REST_MS)
       expect(hint(el), `showing ${n}`).not.toBeNull()
       await pass(el, HINT_SEEN_MS - 300)
       await touchAway(el)
@@ -357,7 +422,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
       expect(el.cartHint).toBe(n < HINT_TRIES)
     }
     expect(said).toEqual(['shown', 'dismissed', 'shown', 'dismissed', 'shown', 'dismissed'])
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
     expect(said).toHaveLength(6)
   })
@@ -366,7 +431,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + HINT_SEEN_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_SEEN_MS)
     await touchAway(el)
     expect(hint(el)).toBeNull()
     expect(el.cartHint).toBe(false)
@@ -379,7 +444,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     const added = vi.fn()
     document.addEventListener('vio:added-to-cart', added)
     await sight(el)
-    await pass(el, HINT_REST_MS + 300)
+    await pass(el, CART_HINT_REST_MS + 300)
     expect(hint(el)).not.toBeNull()
     // A real press: the finger goes down on the button (the drawing takes no touch), then the click.
     touch(add(el))
@@ -400,7 +465,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + 300)
+    await pass(el, CART_HINT_REST_MS + 300)
     add(el).click()
     await pass(el, 0)
     expect(said).toEqual(['shown', 'added'])
@@ -412,7 +477,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS - 300)
+    await pass(el, CART_HINT_REST_MS - 300)
     touch(add(el))
     add(el).click()
     await pass(el, 0)
@@ -424,13 +489,13 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     phone()
     const el = await open()
     await sight(el)
-    await pass(el, HINT_REST_MS + 200)
+    await pass(el, CART_HINT_REST_MS + 200)
     expect(hint(el)).not.toBeNull()
     el.cartHint = false
     await pass(el, 0)
     expect(hint(el)).toBeNull()
     expect(said).toEqual(['shown', 'dismissed'])
-    await pass(el, HINT_REST_MS + HINT_MS)
+    await pass(el, CART_HINT_REST_MS + HINT_MS)
     expect(hint(el)).toBeNull()
   })
 
@@ -441,7 +506,7 @@ describe('vio-product-detail — what takes the hint away, and what it tells', (
     const on = (e: Event) => heard.push({ from: e.composedPath()[0], detail: (e as CustomEvent).detail })
     document.addEventListener('vio:cart-hint', on)
     await sight(el)
-    await pass(el, HINT_REST_MS)
+    await pass(el, CART_HINT_REST_MS)
     document.removeEventListener('vio:cart-hint', on)
     expect(heard).toEqual([{ from: el, detail: { state: 'shown', productId: 9, sponsorId: 4 } }])
   })

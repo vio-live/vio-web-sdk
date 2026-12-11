@@ -200,8 +200,10 @@ export class VioCart extends LitElement {
   /**
    * The design's own values where the page keeps the SDK's token — set on
    * the drawer as cart variables: the greys of the brand over the lines and
-   * of a gift's struck price (`--vio-color-text-tertiary`), the brand's
-   * letter-spacing (`--vio-tracking-label`) and the quantity buttons' border
+   * of the struck prices (`--vio-color-text-tertiary`), the grey of «Sum»,
+   * «Rabatt», «Frakt», «Dine rabatter» and a gift's note
+   * (`--vio-color-text-secondary`), the brand's letter-spacing
+   * (`--vio-tracking-label`) and the quantity buttons' border
    * (`--vio-color-border`). A token the page themed (`applyVioTheme`, its own
    * CSS) gets nothing set over it, so the page's value shows. Read when the
    * drawer opens.
@@ -320,15 +322,16 @@ export class VioCart extends LitElement {
 
     .handle { display: none; }
 
-    /* Mobile: bottom sheet (slide up, rounded top, drag handle). */
+    /* Mobile: bottom sheet (slide up, rounded top, drag handle). It starts
+       78 px from the top, as the design has it; on a short screen (a phone on
+       its side) 12% of the height, so the lines keep their room. */
     @media (max-width: 600px) {
       .drawer {
-        top: auto;
+        top: min(78px, 12vh);
         right: 0;
         left: 0;
         bottom: 0;
         width: 100%;
-        height: 88vh;
         border-radius: var(--vio-radius-xl, 16px) var(--vio-radius-xl, 16px) 0 0;
         transform: translateY(100%);
         box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.08);
@@ -340,19 +343,22 @@ export class VioCart extends LitElement {
       .handle {
         display: flex;
         justify-content: center;
-        padding: 10px 0 4px;
+        padding: 9px 0 0;
       }
       .handle::before {
         content: '';
-        width: 40px;
+        width: 36px;
         height: 4px;
         background: var(--vio-color-border, #e5e5e5);
         border-radius: var(--vio-radius-sm, 2px);
       }
     }
 
+    /* 60 px, under the handle on a phone; the close button a 44 px target. */
     .header {
-      padding: var(--vio-space-lg, 24px);
+      box-sizing: border-box;
+      min-height: 60px;
+      padding: 4px 10px 4px var(--vio-space-lg, 24px);
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
       display: flex;
       justify-content: space-between;
@@ -365,6 +371,12 @@ export class VioCart extends LitElement {
       margin: 0;
     }
     .close {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
       background: none;
       border: none;
       cursor: pointer;
@@ -381,8 +393,9 @@ export class VioCart extends LitElement {
       overflow-y: auto;
     }
 
+    /* No room under the last line: its own padding is the space to the next brand or to the summary. */
     .sponsor-group {
-      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px);
+      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px) 0;
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
     }
     .sponsor-group:last-child { border-bottom: none; }
@@ -392,14 +405,16 @@ export class VioCart extends LitElement {
       letter-spacing: var(--vio-cart-brand-tracking, var(--vio-tracking-label, 0.14em));
       color: var(--vio-cart-brand-color, var(--vio-color-text-tertiary, #5f5f5f));
       font-weight: 600;
-      margin: 0 0 var(--vio-space-md, 16px);
+      line-height: 1.2;
+      /* 6 px under it, then the line's 12: 18 px to the first line. */
+      margin: 0 0 6px;
     }
 
     .item {
       display: grid;
       grid-template-columns: 72px 1fr;
       gap: var(--vio-space-md, 16px);
-      padding: var(--vio-space-md, 16px) 0;
+      padding: 12px 0;
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
     }
     .item:last-child { border-bottom: none; }
@@ -450,6 +465,10 @@ export class VioCart extends LitElement {
     }
     .qty-btn:hover { border-color: var(--vio-color-text, #0a0a0a); }
     .item-price { font-size: 14px; font-weight: 700; }
+    /* The price before, struck through, on a line and in «Frakt»: the design's
+       grey unless the page themed its tertiary colour (designDefaults). */
+    .item .list-price { color: var(--vio-cart-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
+    .shipping-row .shipping-before { color: var(--vio-cart-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
     /* A line the code gives away: «GAVE» over its name, what it is under it, no steppers. */
     .gift-badge {
       display: inline-flex;
@@ -465,10 +484,29 @@ export class VioCart extends LitElement {
       line-height: 1;
     }
     .gift-badge svg { width: 10px; height: 10px; }
-    .item.is-gift .item-name { font-size: 13px; line-height: 1.35; margin: 6px 0 2px; }
-    .gift-meta { font-size: 11px; color: var(--vio-color-text-secondary, #5f5f5f); }
-    .item.is-gift .item-row { align-items: baseline; gap: 8px; }
-    .item.is-gift .list-price { font-size: 11px; font-weight: 400; color: var(--vio-cart-gift-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
+    /* Photo, what it is, and its price in a column of its own on the right,
+       in the middle of the line's height. The name wraps as it needs. */
+    .item.is-gift {
+      grid-template-columns: 72px 1fr auto;
+      padding: 12px 0 16px;
+    }
+    .gift-text {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      min-width: 0;
+    }
+    .item.is-gift .item-name { font-size: 13px; line-height: 1.35; margin: 5px 0 8px; }
+    .gift-meta { font-size: 11px; line-height: 1.3; color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f)); }
+    .gift-price {
+      align-self: center;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      line-height: 1.2;
+    }
+    .item.is-gift .list-price { font-size: 11px; font-weight: 400; }
     .item.is-gift .net-price { font-size: 14px; font-weight: 700; color: var(--vio-saving-color, #2f6b2f); }
     .gift-fix { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 
@@ -510,7 +548,10 @@ export class VioCart extends LitElement {
        the payment button (Angelo, 2026-12-04: with everything in the fixed
        footer the lines got a sliver of the sheet on a phone). */
     .summary {
-      padding: var(--vio-space-lg, 24px);
+      padding: 16px var(--vio-space-lg, 24px) 20px;
+    }
+    .summary .discount-list.is-pills .discount-list-heading {
+      color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f));
     }
     .footer {
       flex-shrink: 0;
@@ -522,15 +563,16 @@ export class VioCart extends LitElement {
       display: flex;
       justify-content: space-between;
       margin-bottom: var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
-    .subtotal-label { color: var(--vio-color-text-secondary, #666); }
+    /* «Sum», «Rabatt», «Frakt»: 13 px in the design's grey (designDefaults); «Sum»'s amount 14 px. */
+    .subtotal-label { color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f)); }
     .shipping-row,
     .total-row {
       display: flex;
       justify-content: space-between;
       margin: calc(var(--vio-space-md, 16px) * -0.5) 0 var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
     /* «Totalt»: under a line, bigger than the rows over it. */
     .total-row {
@@ -547,14 +589,14 @@ export class VioCart extends LitElement {
       font-size: 12px;
       color: var(--vio-color-text-secondary, #666);
     }
-    .subtotal-value { font-weight: 700; font-size: 16px; }
+    .subtotal-value { font-weight: 700; font-size: 14px; }
     /* What the discount code takes off, between «Sum» and «Frakt». */
     .discount-row {
       display: flex;
       justify-content: space-between;
       gap: 12px;
       margin: calc(var(--vio-space-md, 16px) * -0.5) 0 var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
     .discount-row .subtotal-label { overflow-wrap: anywhere; }
     /* Under a gift line with more than its one unit, and over the buttons when the cart cannot be paid for. */
@@ -863,8 +905,9 @@ export class VioCart extends LitElement {
     }
     const set: string[] = []
     if (kept('--vio-color-text-tertiary', VioTokens.color.text.tertiary)) {
-      set.push('--vio-cart-brand-color: #5f5f5f', '--vio-cart-gift-before-color: #6b6b6b')
+      set.push('--vio-cart-brand-color: #5f5f5f', '--vio-cart-before-color: #6b6b6b')
     }
+    if (kept('--vio-color-text-secondary', VioTokens.color.text.secondary)) set.push('--vio-cart-label-color: #5f5f5f')
     if (kept('--vio-tracking-label', VioTokens.tracking.label)) set.push('--vio-cart-brand-tracking: 0.14em')
     if (kept('--vio-color-border', VioTokens.color.border.subtle)) set.push('--vio-cart-qty-border: #d6d6d6')
     return set.join('; ')
@@ -1784,13 +1827,10 @@ export class VioCart extends LitElement {
     return html`
       <div class="item is-gift" part="cart-gift-line">
         <div class="item-image">${item.imageUrl ? lineThumbnail(item, item.name) : ''}</div>
-        <div>
+        <div class="gift-text">
           <span class="gift-badge" part="cart-gift-badge">${GIFT_ICON}${DISCOUNT_TEXT.giftBadge}</span>
           <div class="item-name">${item.name}</div>
-          <div class="item-row">
-            <span class="gift-meta" part="cart-gift-meta">${DISCOUNT_TEXT.giftLineNote} · ${item.quantity} ${DISCOUNT_TEXT.units}</span>
-            <span class="item-price">${renderLinePrice(priced)}</span>
-          </div>
+          <span class="gift-meta" part="cart-gift-meta">${DISCOUNT_TEXT.giftLineNote} · ${item.quantity} ${DISCOUNT_TEXT.units}</span>
           ${item.quantity > 1
             ? html`<div class="gift-fix">
                   <button
@@ -1806,6 +1846,7 @@ export class VioCart extends LitElement {
                 <p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
             : ''}
         </div>
+        <span class="item-price gift-price">${renderLinePrice(priced)}</span>
       </div>
     `
   }

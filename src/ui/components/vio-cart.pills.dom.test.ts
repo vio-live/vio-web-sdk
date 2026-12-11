@@ -350,13 +350,21 @@ describe('the text under the total', () => {
 })
 
 describe('the rest of the cart, as the design has it', () => {
-  /** The declarations of one rule of the cart's styles. */
+  /** The declarations of every rule of the cart's styles whose selector list names `selector`, in order. */
+  const rules = (selector: string): string[] => {
+    const css = ([(customElements.get('vio-cart') as any).styles].flat(Infinity).map((x: any) => x.cssText).join('\n') as string)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    const found: string[] = []
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if ((selectors ?? '').split(',').some((one) => one.trim() === selector)) found.push((body ?? '').replace(/\s+/g, ' '))
+    }
+    return found
+  }
+  /** The first of them. */
   const rule = (selector: string): string => {
-    const css = [(customElements.get('vio-cart') as any).styles].flat(Infinity).map((x: any) => x.cssText).join('\n') as string
-    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const found = css.match(new RegExp(`(?:^|[\\s}])${escaped}\\s*\\{([^}]*)\\}`))
-    if (!found) throw new Error(`no rule ${selector}`)
-    return (found[1] ?? '').replace(/\s+/g, ' ')
+    const found = rules(selector)
+    if (found.length === 0) throw new Error(`no rule ${selector}`)
+    return found[0]!
   }
 
   it('title 22 px, photo 72 px, name 13 px / 400, quantity buttons 28 px, brand 10 px', () => {
@@ -376,16 +384,27 @@ describe('the rest of the cart, as the design has it', () => {
     expect(rule('.qty-btn:disabled:hover')).toContain('var(--vio-cart-qty-border, var(--vio-color-border')
   })
 
-  it('the brand and a gift\'s struck price follow the theme\'s tertiary text colour', () => {
+  it('the brand and every struck price — a line\'s, a gift\'s, «Frakt»\'s «fra 59 Kr» — follow the theme\'s tertiary text colour', () => {
     expect(rule('.sponsor-label')).toContain('var(--vio-cart-brand-color, var(--vio-color-text-tertiary')
-    expect(rule('.item.is-gift .list-price')).toContain('var(--vio-cart-gift-before-color, var(--vio-color-text-tertiary')
+    expect(rule('.item .list-price')).toContain('color: var(--vio-cart-before-color, var(--vio-color-text-tertiary')
+    expect(rule('.shipping-row .shipping-before')).toContain('color: var(--vio-cart-before-color, var(--vio-color-text-tertiary')
+    // A gift's keeps its own size, and the same grey: no colour of its own over the line's.
+    expect(rule('.item.is-gift .list-price')).toContain('font-size: 11px')
+    expect(rule('.item.is-gift .list-price')).not.toContain('color')
   })
 
-  it('a page with the SDK\'s own greys: the design\'s — #5f5f5f for the brand, #6b6b6b for a gift\'s struck price', async () => {
+  it('«Sum», «Rabatt», «Frakt», «Dine rabatter» and a gift\'s note follow the theme\'s secondary text colour', () => {
+    expect(rule('.subtotal-label')).toContain('color: var(--vio-cart-label-color, var(--vio-color-text-secondary')
+    expect(rule('.gift-meta')).toContain('color: var(--vio-cart-label-color, var(--vio-color-text-secondary')
+    expect(rule('.summary .discount-list.is-pills .discount-list-heading')).toContain('color: var(--vio-cart-label-color, var(--vio-color-text-secondary')
+  })
+
+  it('a page with the SDK\'s own greys: the design\'s — #5f5f5f for the brand and the labels, #6b6b6b for the struck prices', async () => {
     const el = await withTheSet()
     const drawer = $(el, '.drawer')!
     expect(drawer.style.getPropertyValue('--vio-cart-brand-color').trim()).toBe('#5f5f5f')
-    expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color').trim()).toBe('#6b6b6b')
+    expect(drawer.style.getPropertyValue('--vio-cart-before-color').trim()).toBe('#6b6b6b')
+    expect(drawer.style.getPropertyValue('--vio-cart-label-color').trim()).toBe('#5f5f5f')
     expect(drawer.style.getPropertyValue('--vio-cart-brand-tracking').trim()).toBe('0.14em')
     expect(drawer.style.getPropertyValue('--vio-cart-qty-border').trim()).toBe('#d6d6d6')
   })
@@ -397,7 +416,7 @@ describe('the rest of the cart, as the design has it', () => {
     el.itemCount = 1
     el.open = true
     await settle(el)
-    expect($(el, '.drawer')!.style.getPropertyValue('--vio-cart-gift-before-color').trim()).toBe('#6b6b6b')
+    expect($(el, '.drawer')!.style.getPropertyValue('--vio-cart-before-color').trim()).toBe('#6b6b6b')
   })
 
   it('a page that themed its tertiary colour keeps it: no design grey is set over it', async () => {
@@ -409,7 +428,21 @@ describe('the rest of the cart, as the design has it', () => {
     await settle(el)
     const drawer = $(el, '.drawer')!
     expect(drawer.style.getPropertyValue('--vio-cart-brand-color')).toBe('')
-    expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color')).toBe('')
+    expect(drawer.style.getPropertyValue('--vio-cart-before-color')).toBe('')
+    // The secondary colour it kept still gets the design's grey.
+    expect(drawer.style.getPropertyValue('--vio-cart-label-color').trim()).toBe('#5f5f5f')
+  })
+
+  it('a page that themed its secondary colour keeps it on the labels', async () => {
+    const el = await mount<CartEl>('vio-cart')
+    el.style.setProperty('--vio-color-text-secondary', '#445566')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.open = true
+    await settle(el)
+    const drawer = $(el, '.drawer')!
+    expect(drawer.style.getPropertyValue('--vio-cart-label-color')).toBe('')
+    expect(drawer.style.getPropertyValue('--vio-cart-before-color').trim()).toBe('#6b6b6b')
   })
 
   it('a page that themed its border colour or its label tracking keeps them; the tokens it kept still get the design\'s', async () => {
@@ -424,6 +457,92 @@ describe('the rest of the cart, as the design has it', () => {
     expect(drawer.style.getPropertyValue('--vio-cart-qty-border')).toBe('')
     expect(drawer.style.getPropertyValue('--vio-cart-brand-tracking')).toBe('')
     expect(drawer.style.getPropertyValue('--vio-cart-brand-color').trim()).toBe('#5f5f5f')
+  })
+})
+
+describe('the cart\'s density, as the design has it (390 × 844: «Totalt» over the footer)', () => {
+  const css = () => [(customElements.get('vio-cart') as any).styles].flat(Infinity).map((x: any) => x.cssText).join('\n') as string
+  const declarations = (selector: string, within = css()): string[] => {
+    const found: string[] = []
+    for (const [, selectors, body] of within.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if ((selectors ?? '').split(',').some((one) => one.trim() === selector)) found.push((body ?? '').replace(/\s+/g, ' '))
+    }
+    return found
+  }
+  const phone = (): string => {
+    const all = css()
+    const start = all.indexOf('@media (max-width: 600px)')
+    let depth = 0
+    for (let i = all.indexOf('{', start); i < all.length; i++) {
+      if (all[i] === '{') depth++
+      if (all[i] === '}' && --depth === 0) return all.slice(all.indexOf('{', start) + 1, i)
+    }
+    throw new Error('no phone media query')
+  }
+
+  it('on a phone the sheet starts 78 px from the top (12% of a short screen), not 88% of the height', () => {
+    const [drawer] = declarations('.drawer', phone())
+    expect(drawer).toContain('top: min(78px, 12vh)')
+    expect(drawer).toContain('bottom: 0')
+    expect(drawer).not.toContain('height:')
+  })
+
+  it('the handle 9 px down and 36 × 4; the header 60 px with a 44 px close button', () => {
+    expect(declarations('.handle', phone()).join(' ')).toContain('padding: 9px 0 0')
+    expect(declarations('.handle::before', phone())[0]).toContain('width: 36px')
+    expect(declarations('.handle::before', phone())[0]).toContain('height: 4px')
+    const header = declarations('.header').join(' ')
+    expect(header).toContain('box-sizing: border-box')
+    expect(header).toContain('min-height: 60px')
+    expect(header).toContain('padding: 4px 10px 4px')
+    const close = declarations('.close').join(' ')
+    expect(close).toContain('width: 44px')
+    expect(close).toContain('height: 44px')
+  })
+
+  it('6 px under the brand and 12 px of line padding: 18 px to the first line; a gift 12 over, 16 under; no room under the last line', () => {
+    expect(declarations('.sponsor-label')[0]).toContain('margin: 0 0 6px')
+    expect(declarations('.item')[0]).toContain('padding: 12px 0;')
+    expect(declarations('.item.is-gift')[0]).toContain('padding: 12px 0 16px')
+    expect(declarations('.sponsor-group')[0]).toMatch(/padding: var\(--vio-space-md, 16px\) var\(--vio-space-lg, 24px\) 0;/)
+    expect(declarations('.summary')[0]).toContain('padding: 16px var(--vio-space-lg, 24px) 20px')
+  })
+
+  it('«Sum», «Rabatt» and «Frakt» 13 px; «Sum»\'s amount 14 px / 700', () => {
+    expect(declarations('.subtotal-row')[0]).toContain('font-size: 13px')
+    expect(declarations('.discount-row')[0]).toContain('font-size: 13px')
+    expect(declarations('.shipping-row')[0]).toContain('font-size: 13px')
+    expect(declarations('.subtotal-value')[0]).toContain('font-size: 14px')
+    expect(declarations('.subtotal-value')[0]).toContain('font-weight: 700')
+    // «Totalt» as it was.
+    expect(declarations('.total-label')[0]).toContain('font-size: 15px')
+    expect(declarations('.total-value')[0]).toContain('font-size: 17px')
+  })
+
+  it('a gift\'s price is a column of its own on the right — the struck price over «Gratis» — in the middle of the line', async () => {
+    const el = await withTheSet()
+    const gift = $(el, '.item.is-gift')!
+    const columns = [...gift.children]
+    expect(columns.map((c) => c.className)).toEqual(['item-image', 'gift-text', 'item-price gift-price'])
+    const price = columns[2]!
+    expect(text(price.querySelector('.list-price s'))).toBe('179 Kr')
+    expect(text(price.querySelector('.net-price'))).toBe('Gratis')
+    // The note stays under the name, not beside the price.
+    expect(columns[1]!.querySelector('.gift-meta')).not.toBeNull()
+    expect(columns[1]!.querySelector('.item-price')).toBeNull()
+    expect(declarations('.item.is-gift')[0]).toContain('grid-template-columns: 72px 1fr auto')
+    const column = declarations('.gift-price')[0]
+    expect(column).toContain('align-self: center')
+    expect(column).toContain('flex-direction: column')
+    expect(column).toContain('align-items: flex-end')
+  })
+
+  it('a product\'s name is never cut: it wraps', () => {
+    for (const selector of ['.item-name', '.item.is-gift .item-name', '.gift-text']) {
+      for (const body of declarations(selector)) {
+        expect(body, selector).not.toMatch(/nowrap|ellipsis|line-clamp|overflow: hidden/)
+      }
+    }
   })
 })
 

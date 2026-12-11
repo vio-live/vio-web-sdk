@@ -41,10 +41,13 @@ and *when*, and links there.
   new campaign reference does not take off the codes the shopper kept. A gateway without the list: the code is
   one row with «Fjern», as before.
 - **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
-  name, «Følger med kjøpet ditt · 1 stk» under it and its price struck through, then «Gratis»; no steppers and no
-  × (its pill takes it off; with more than one unit, «−» stays). «Du sparer» is a plain green row between «Frakt»
-  and «Totalt»; «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and
-  the brand over them take the design's sizes. When a code's free shipping leaves every delivery still to pick
+  name and «Følger med kjøpet ditt · 1 stk» under it; its price, struck through over «Gratis», is a column of its
+  own on the right, in the middle of the line. No steppers and no × (its pill takes it off; with more than one
+  unit, «−» stays). «Du sparer» is a plain green row between «Frakt» and «Totalt»; «Totalt» sits under a rule,
+  bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
+  sizes, and the design's density: on a phone the sheet starts 78 px from the top (12% of a short screen), the
+  header is 60 px under the handle, 18 px from the brand to its first line, 12 px around each line, «Sum»,
+  «Rabatt» and «Frakt» at 13 px — so «Totalt» shows over the payment button with one product and a gift. When a code's free shipping leaves every delivery still to pick
   at 0 kr, «Totalt» has no «fra» and no sentence under it; a brand that only takes Vipps reads «Frakt velger
   du i Vipps.».
 - **Cart: no «Til kassen» for a brand that only takes Vipps.** Its Vipps button is the way to pay. A brand with
@@ -278,12 +281,15 @@ and *when*, and links there.
   `-shipping`, `-code`, `-promotion`), `discount-pill-title`, `discount-pill-value`, `discount-pill-remove`,
   `discount-none`, `cart-gift-line`, `cart-gift-badge`, `cart-gift-meta`. New custom properties:
   `--vio-discount-pill-bg`, `--vio-discount-pill-border`, `--vio-discount-pill-color`, `--vio-gift-badge-bg`,
-  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. The brand over the lines and a
-  gift's struck price take the design's greys unless the page themed `--vio-color-text-tertiary`, the brand
-  its letter-spacing unless it themed `--vio-tracking-label`, and the quantity buttons their border unless it
-  themed `--vio-color-border`. A page that
-  counted on «Til kassen» (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any
-  more, and in any cart it shows only once the brand's ways to pay are known.
+  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. The brand over the lines and the
+  struck prices (a line's, a gift's, «Frakt»'s) take the design's greys unless the page themed
+  `--vio-color-text-tertiary`; «Sum», «Rabatt», «Frakt», «Dine rabatter» and a gift's note unless it themed
+  `--vio-color-text-secondary`; the brand its letter-spacing unless it themed `--vio-tracking-label`, and the
+  quantity buttons their border unless it themed `--vio-color-border`. On a phone the sheet is taller (it starts
+  at 78 px, not at 12% of the screen) and the header, the lines and the summary are tighter; a host that styled
+  `::part(cart-gift-line)` sees its price in a column of its own. A page that counted on «Til kassen»
+  (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more, and in any cart it
+  shows only once the brand's ways to pay are known.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

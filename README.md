@@ -1721,7 +1721,11 @@ Also settable as CSS only: `--vio-detail-logo-max-width` (`220px`), `--vio-detai
   `slide`, `image-dots`, `carousel-arrow`, `added-toast` (`added-toast-checkout`,
   `added-toast-continue`).
 - `<vio-cart>`: `cart-shipping`, `cart-total`, `cart-discount` (the «Rabatt» row), `cart-notice`,
-  `cart-gift-note`.
+  `cart-gift-note`, `cart-savings` («Du sparer»); a gift line: `cart-gift-line`, `cart-gift-badge`,
+  `cart-gift-meta`; «Dine rabatter»: `discount-list`, `discount-list-heading`, and — with a gateway that lists
+  the codes one by one — `discount-pills`, `discount-pill` (+ `discount-pill-gift`, `discount-pill-shipping`,
+  `discount-pill-code`, `discount-pill-promotion`), `discount-pill-title`, `discount-pill-value`,
+  `discount-pill-remove`, `discount-none`.
 - `<vio-checkout>`: `sponsor`, `confirmation`, `confirm-title`, `confirm-sponsor`, `confirm-details`,
   `summary-discount`, `summary-gift-note`, `confirm-discount`.
 - `<vio-product-detail>` and `<vio-cart>`, for a brand paid with Kustom: `payment-marks` (the strip

@@ -29,6 +29,19 @@ and *when*, and links there.
   reads «Gratis frakt» (green), and in «Frakt & retur» a delivery the code covers reads «Gratis» over its struck
   price. A code frees the cheapest delivery and those that cost no more; a dearer one keeps its price. A delivery
   that costs 0 reads «Gratis» on every page. Colour: `--vio-detail-free-color`.
+- **Cart: each discount code is its own pill, and comes off on its own.** With a gateway that lists a cart's
+  codes one by one (`applied_codes`), «Dine rabatter» is a row of pills: one per code («Gratis gave −179 Kr»,
+  «Gratis frakt −59 Kr», the code's text or «Kampanjekode», with what it takes off), each with a × that takes
+  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`); its gift line goes with it. The brand's
+  promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only locked
+  promotions are left. After a ×, no code goes on by itself for the rest of the page load, nor on a later one
+  while the cart still carries a code. A gateway without the list: the code is one row with «Fjern», as before.
+- **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
+  name, «Følger med kjøpet ditt · 1 stk» under it and its price struck through, then «Gratis»; no steppers and no
+  × (its pill takes it off; with more than one unit, «−» stays). «Du sparer» is a plain green row between «Frakt»
+  and «Totalt»; «Totalt» sits under a rule, bigger.
+- **Cart: no «Til kassen» for a brand that only takes Vipps.** Its Vipps button is the way to pay. A brand with
+  any other way to pay, or whose ways are not known yet, keeps it.
 - **Reel: every first-time reader is shown each hint.** A hint (swipe to the next video, slide the row of
   products, tap a product) used to be skipped for a reader who had already made that gesture, was remembered as
   seen the moment it came up, and any touch took it away — so a reader who moved fast never saw one. Now each
@@ -253,6 +266,13 @@ and *when*, and links there.
 - **The labels «Gratis frakt» and «Kjøp nå og få en gave» need the backend that says what a campaign's codes
   give.** Until the bootstrap carries `discount.gift` / `discount.freeShipping`, only the percentage and the
   countdown show.
+- **The cart looks different** (see Changed). A host that styled `::part(cart-savings)` as a box, or the steppers
+  of a gift line, sees the new look. New parts: `discount-pills`, `discount-pill` (with `discount-pill-gift`,
+  `-shipping`, `-code`, `-promotion`), `discount-pill-title`, `discount-pill-value`, `discount-pill-remove`,
+  `discount-none`, `cart-gift-line`, `cart-gift-badge`, `cart-gift-meta`. New custom properties:
+  `--vio-discount-pill-bg`, `--vio-discount-pill-border`, `--vio-discount-pill-color`, `--vio-gift-badge-bg`,
+  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. A page that counted on «Til kassen»
+  (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

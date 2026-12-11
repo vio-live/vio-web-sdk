@@ -17,8 +17,10 @@
 
 import { css, html, nothing } from 'lit'
 import type { DiscountPart } from '../core/promotions.js'
-import type { CartAppliedCode, CartShippingDiscount } from '../core/cart/types.js'
+import type { CartAppliedCode, CartGift, CartShippingDiscount } from '../core/cart/types.js'
 import { appliedCodeSaving } from '../core/cart/applied-codes.js'
+import { isGiftLine, lineDiscount } from '../core/cart/discount.js'
+import { lineCompareAt } from '../core/cart/savings.js'
 import { formatPrice } from '../core/types.js'
 import { DISCOUNT_TEXT, percentText } from './discount-texts.js'
 
@@ -191,11 +193,65 @@ export function discountPills(input: {
   return pills
 }
 
-/** «Du sparer»: what the discounts and the free shipping take off together; 0 without any. */
-export function savingsOf(parts: ReadonlyArray<DiscountPart>, shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null): number {
-  const goods = parts.reduce((sum, p) => sum + (p.amount > 0 ? p.amount : 0), 0)
-  const shipping = (Array.isArray(shippingDiscounts) ? shippingDiscounts : []).reduce((sum, d) => sum + amountOf(d), 0)
-  return cents(goods + shipping)
+/** A cart line as «Du sparer» reads it. */
+export interface SavingLine {
+  productId?: number
+  unitPrice: number
+  quantity: number
+  /** What the codes, the campaign or the brand's promotion take off the line (all its units). */
+  discount?: number
+  /** One unit's «før-pris»; counts only above `unitPrice`. */
+  compareAtPrice?: number
+}
+
+/** The products a cart's codes give away: its applied codes' and the gifts the SDK put in. */
+export function giftProductsOf(cart: { appliedCodes?: ReadonlyArray<CartAppliedCode> | null; gifts?: ReadonlyArray<CartGift> | null } | null | undefined): number[] {
+  const ids = new Set<number>()
+  for (const code of Array.isArray(cart?.appliedCodes) ? cart!.appliedCodes : []) for (const id of code?.giftProductIds ?? []) ids.add(id)
+  for (const gift of Array.isArray(cart?.gifts) ? cart!.gifts : []) if (gift && !gift.declined) ids.add(gift.productId)
+  return [...ids]
+}
+
+/**
+ * The units of a line that are given away: every one of a gift line (its
+ * discount is its whole price); on a line of a product a code gives away, the
+ * units its discount pays in full (the shopper kept a paid one beside the
+ * gift); none on any other line — a code that takes half off two units gives
+ * none away.
+ */
+export function giftUnitsOf(line: SavingLine, giftProducts: ReadonlyArray<number> = []): number {
+  const quantity = Math.max(0, Math.floor(Number(line?.quantity) || 0))
+  if (isGiftLine(line)) return quantity
+  const unit = Number(line?.unitPrice) || 0
+  if (!(unit > 0) || line?.productId === undefined || !giftProducts.includes(line.productId)) return 0
+  return Math.min(quantity, Math.floor((lineDiscount(line) + 0.005) / unit))
+}
+
+/**
+ * «Du sparer» (Angelo, 2026-12-11): all the shopper saves, as the design
+ * counts it —
+ *
+ * - the shop's own price cut on the units that are paid for: (før-pris −
+ *   price) × those units, only where the før-pris is above the price. The
+ *   price is the one before any code, so what a code takes off is never
+ *   counted as a cut as well;
+ * - every discount on the lines — codes, the campaign, the brand's
+ *   promotions, gifts. A unit given away counts once, its value here, never
+ *   its før-pris on top;
+ * - the shipping saved, as the shipping row strikes it (`shippingSaved`).
+ *
+ * 0 without any: the row is not drawn.
+ */
+export function youSaveOf(input: { lines: ReadonlyArray<SavingLine>; giftProducts?: ReadonlyArray<number>; shippingSaved?: number }): number {
+  let saved = 0
+  for (const line of input.lines ?? []) {
+    const cut = lineCompareAt(line) - (Number(line?.unitPrice) || 0)
+    const paid = Math.max(0, Math.floor(Number(line?.quantity) || 0) - giftUnitsOf(line, input.giftProducts))
+    if (cut > 0) saved += cut * paid
+    saved += lineDiscount(line)
+  }
+  const shipping = Number(input.shippingSaved) || 0
+  return cents(saved + (shipping > 0 ? shipping : 0))
 }
 
 const ICONS = {

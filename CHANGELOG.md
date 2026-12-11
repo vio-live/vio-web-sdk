@@ -43,8 +43,11 @@ and *when*, and links there.
 - **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
   name and «Følger med kjøpet ditt · 1 stk» under it; its price, struck through over «Gratis», is a column of its
   own on the right, in the middle of the line. No steppers and no × (its pill takes it off; with more than one
-  unit, «−» stays). «Du sparer» is a plain green row between «Frakt» and «Totalt»; «Totalt» sits under a rule,
-  bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
+  unit, «−» stays). «Du sparer» is a plain green row between «Frakt» and «Totalt», and says all the shopper
+  saves: the shop's own price cuts on the units paid for ((før-pris − price) × those units, from the price
+  before any code), every discount on the lines — codes, the campaign, the brand's promotions, gifts, a gift's
+  value once and never its før-pris on top — and the shipping «Frakt» strikes through. Not drawn when that is
+  0. «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
   sizes, and the design's density: on a phone the sheet starts 78 px from the top (12% of a short screen), the
   header is 60 px under the handle, 18 px from the brand to its first line, 12 px around each line, «Sum»,
   «Rabatt» and «Frakt» at 13 px — so «Totalt» shows over the payment button with one product and a gift. When a code's free shipping leaves every delivery still to pick
@@ -289,7 +292,9 @@ and *when*, and links there.
   at 78 px, not at 12% of the screen) and the header, the lines and the summary are tighter; a host that styled
   `::part(cart-gift-line)` sees its price in a column of its own. A page that counted on «Til kassen»
   (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more, and in any cart it
-  shows only once the brand's ways to pay are known.
+  shows only once the brand's ways to pay are known. «Du sparer» is bigger than before where a line has a
+  før-pris (it counts the cut now), and shows on a cart whose only saving is a cut; it no longer counts a free
+  shipping while the rate is not known (nothing is struck in «Frakt» then).
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

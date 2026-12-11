@@ -8,8 +8,10 @@
  * - a «Rabatt» row with what the code takes off, between «Sum» (the list
  *   prices) and «Totalt» (what is paid), so the rows add up.
  *
- * The price before and the price now, on the line, is all that is said of a
- * price cut: no «Du sparer» row adds them up (Angelo, 2026-11-26).
+ * The price before and the price now, on the line, is all the checkout's
+ * summary and the receipt say of a price cut. The cart's «Du sparer» adds
+ * the cuts on what is paid for to the discounts and the shipping saved
+ * (`youSaveOf`, discount-list.ts; Angelo, 2026-12-11).
  *
  * A line with neither is printed exactly as before.
  */

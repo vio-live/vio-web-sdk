@@ -460,6 +460,83 @@ describe('the rest of the cart, as the design has it', () => {
   })
 })
 
+describe('«Du sparer»: all the shopper saves (Angelo, 2026-12-11)', () => {
+  /** A product the shop cut: 279 → 209. */
+  const MASCARA = { id: 'm', productId: 200, sponsorId: SPONSOR, brand: 'Merke', name: 'Mascara', quantity: 1, unitPrice: 209, compareAtPrice: 279, currency: 'NOK', imageUrl: '' }
+  const BRUSH = { ...GIFT, id: 'b', name: 'Børste' }
+  const saved = (el: HTMLElement) => text($(el, '.savings-row'))
+
+  it('the cut on the paid unit, the gift and the shipping: 70 + 179 + 59 = 308 Kr', async () => {
+    const el = await cart([{ ...MASCARA, shipping: rate(59) }, BRUSH], {
+      discountSource: 'CAMPAIGN',
+      appliedCodes: [GIFT_CODE, SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(saved(el)).toBe('Du sparer 308 Kr')
+  })
+
+  it('the gift taken off: the cut and the shipping, 70 + 59 = 129 Kr', async () => {
+    const el = await cart([{ ...MASCARA, shipping: rate(59) }], {
+      discountSource: 'CAMPAIGN',
+      appliedCodes: [SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(saved(el)).toBe('Du sparer 129 Kr')
+  })
+
+  it('a line without a før-pris: only the gift and the shipping, 179 + 59 = 238 Kr', async () => {
+    const el = await withTheSet()
+    expect(saved(el)).toBe('Du sparer 238 Kr')
+  })
+
+  it('two units of the cut product: the cut twice, 140 + 179 + 59 = 378 Kr', async () => {
+    const el = await cart([{ ...MASCARA, quantity: 2, shipping: rate(59) }, BRUSH], {
+      appliedCodes: [GIFT_CODE, SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(saved(el)).toBe('Du sparer 378 Kr')
+  })
+
+  it('a gift whose product has a før-pris of its own counts its value once: 179, not its før-pris on top', async () => {
+    const el = await cart([{ ...MASCARA, shipping: rate(59) }, { ...BRUSH, compareAtPrice: 249 }], {
+      appliedCodes: [GIFT_CODE, SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(saved(el)).toBe('Du sparer 308 Kr')
+  })
+
+  it('a paid unit kept beside the gift, both with a før-pris: the cut on the paid one only, 70 + 70 + 179 + 59 = 378 Kr', async () => {
+    const el = await cart([{ ...MASCARA, shipping: rate(59) }, { ...BRUSH, quantity: 2, compareAtPrice: 249 }], {
+      appliedCodes: [GIFT_CODE, SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(saved(el)).toBe('Du sparer 378 Kr')
+  })
+
+  it('a code on a cut line: the cut from the price before the code, then the code — never the code twice', async () => {
+    // 279 → 209 by the shop, −20,90 by the code: 70 + 20,90.
+    const el = await cart([{ ...MASCARA, discount: 20.9 }], { discountCode: 'TI', appliedCodes: [] })
+    expect(saved(el)).toBe('Du sparer 90,90 Kr')
+  })
+
+  it('half off two units of a product no code gives away: both units are paid, both get the cut', async () => {
+    // 150 → 100 by the shop on 2 units (100), −100 by the code (50 each).
+    const el = await cart([{ ...MASCARA, quantity: 2, unitPrice: 100, compareAtPrice: 150, discount: 100 }], { discountCode: 'HALV', appliedCodes: [] })
+    expect(saved(el)).toBe('Du sparer 200 Kr')
+  })
+
+  it('a rate not known yet: no shipping counted, nothing struck in «Frakt»', async () => {
+    const el = await cart([MASCARA], { shippingDiscounts: [CODE_SHIPPING], appliedCodes: [SHIP_CODE] })
+    expect(text($(el, '.shipping-row'))).toBe('Frakt Beregnes i kassen')
+    expect(saved(el)).toBe('Du sparer 70 Kr')
+  })
+
+  it('nothing saved: no row', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(59) }], { appliedCodes: [] })
+    expect($(el, '.savings-row')).toBeNull()
+  })
+})
+
 describe('the cart\'s density, as the design has it (390 × 844: «Totalt» over the footer)', () => {
   const css = () => [(customElements.get('vio-cart') as any).styles].flat(Infinity).map((x: any) => x.cssText).join('\n') as string
   const declarations = (selector: string, within = css()): string[] => {

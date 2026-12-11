@@ -71,7 +71,8 @@ import {
   renderDiscountList,
   renderDiscountPills,
   renderSavingsRow,
-  savingsOf,
+  youSaveOf,
+  giftProductsOf,
   type DiscountPill,
 } from '../discount-list.js'
 import { promotionHintLead } from '../discount-texts.js'
@@ -1660,6 +1661,8 @@ export class VioCart extends LitElement {
       this.primaryCurrency,
     )
     const shipping = discounted ? discounted.after : rate
+    // What the row strikes («fra 59 Kr» over «Gratis»: 59) is the shipping «Du sparer» counts.
+    const shippingSaved = discounted && rate !== null && rate > 0 ? Math.max(0, rate - discounted.after) : 0
     const fra = from ? 'fra ' : ''
     // Every delivery left to pick costs 0 after the code: the total is what is paid — no «fra», nothing to pick.
     const exact = shipping !== null && shipping <= 0 && this.codeFreesEveryCartsShipping()
@@ -1674,7 +1677,7 @@ export class VioCart extends LitElement {
             ? 'Gratis'
             : `${fra}${formatPrice(shipping, this.primaryCurrency)}`}</span>
       </div>
-      ${savings ? this.renderSavings() : ''}
+      ${savings ? this.renderSavings(shippingSaved) : ''}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span class="total-label">Totalt</span>
@@ -1914,11 +1917,15 @@ export class VioCart extends LitElement {
     </div>`
   }
 
-  /** «Du sparer»: the discounts and the free shipping together. */
-  private renderSavings() {
+  /** «Du sparer»: the shop's cuts on what is paid for, every discount and the shipping the row strikes (`youSaveOf`). */
+  private renderSavings(shippingSaved: number) {
     const carts = this.cartsWithLines()
-    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
-    return renderSavingsRow(savingsOf(parts, carts.flatMap((c) => c.shippingDiscounts ?? [])), this.primaryCurrency)
+    const saved = youSaveOf({
+      lines: carts.flatMap((c) => c.items),
+      giftProducts: carts.flatMap((c) => giftProductsOf(c)),
+      shippingSaved,
+    })
+    return renderSavingsRow(saved, this.primaryCurrency)
   }
 
   /**

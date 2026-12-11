@@ -125,6 +125,37 @@ function cartShippingIsFrom(items: ReadonlyArray<{ shipping?: unknown; available
   )
 }
 
+/**
+ * Whether a code's free shipping leaves EVERY delivery the shopper can still
+ * pick for this cart at 0 — so its shipping is exactly 0, not a «from».
+ *
+ * Commerce frees a delivery per option, up to the free shipping's cap: the
+ * one the cart has, or, before one is chosen, every option the cap covers
+ * (Vipps Express offers those at 0, the dearer ones at their price). The
+ * cart is not told the cap: only what the free shipping takes off now — the
+ * chosen delivery, or the cheapest option before one is chosen. So it is
+ * sure only when every option it is offered (each line's `availableShippings`
+ * and its chosen `shipping`) costs at most that: none dearer is left. An
+ * option of unknown price, or none listed, is not sure.
+ */
+function codeFreesEveryOption(
+  items: ReadonlyArray<{ shipping?: unknown; availableShippings?: unknown[] }>,
+  shippingDiscounts: ReadonlyArray<{ source?: string; amount?: number; currency?: string }> | undefined,
+  currency: string,
+): boolean {
+  const byCode = (shippingDiscounts ?? []).filter(
+    (d) => d?.source === 'CODE' && (!d.currency || !currency || d.currency.toUpperCase() === currency.toUpperCase()),
+  )
+  if (byCode.length === 0) return false
+  const off = byCode.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+  const options = items.flatMap((item) => [...(item.shipping ? [item.shipping] : []), ...(item.availableShippings ?? [])])
+  if (options.length === 0) return false
+  return options.every((rate) => {
+    const price = ratePrice(rate, currency)
+    return price !== null && price <= off + 0.005
+  })
+}
+
 /** The code the carts carry, as their answers say it: its text, `''` for a campaign's, `undefined` without one. */
 function codeOnCarts(carts: ReadonlyArray<{ discountCode?: string; discountSource?: string }>): string | undefined {
   for (const cart of carts) {
@@ -1550,6 +1581,8 @@ export class VioCart extends LitElement {
     )
     const shipping = discounted ? discounted.after : rate
     const fra = from ? 'fra ' : ''
+    // Every delivery left to pick costs 0 after the code: the total is what is paid — no «fra», nothing to pick.
+    const exact = shipping !== null && shipping <= 0 && this.codeFreesEveryCartsShipping()
     return html`
       <div class="shipping-row" part="cart-shipping">
         <span class="subtotal-label">Frakt</span>
@@ -1565,7 +1598,7 @@ export class VioCart extends LitElement {
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span class="total-label">Totalt</span>
-            <span class="total-value">${fra}${formatPrice(this.payableTotal + shipping, this.primaryCurrency)}</span>
+            <span class="total-value">${exact ? '' : fra}${formatPrice(this.payableTotal + shipping, this.primaryCurrency)}</span>
           </div>`
         : this.discountAcrossSponsors > 0
           ? // «Sum» is the list prices: with a discount, what the lines cost is said too.
@@ -1574,10 +1607,25 @@ export class VioCart extends LitElement {
               <span class="total-value">${formatPrice(this.payableTotal, this.primaryCurrency)}</span>
             </div>`
           : ''}
-      <p class="shipping-hint" part="cart-shipping-hint">${this.everyCartPicksShippingAtCheckout()
-        ? 'Frakt velger du i kassen.'
-        : 'Frakt velger du i Vipps eller i neste steg.'}</p>
+      ${exact ? '' : html`<p class="shipping-hint" part="cart-shipping-hint">${this.shippingHint()}</p>`}
     `
+  }
+
+  /**
+   * Where the shopper picks the delivery: in the checkout when no cart has
+   * Vipps to pick it in; only in Vipps when every brand takes only Vipps;
+   * else in either.
+   */
+  private shippingHint(): string {
+    if (this.everyCartPicksShippingAtCheckout()) return 'Frakt velger du i kassen.'
+    if (this.vippsOnly) return 'Frakt velger du i Vipps.'
+    return 'Frakt velger du i Vipps eller i neste steg.'
+  }
+
+  /** On every cart with lines, a code's free shipping leaves every delivery still to pick at 0 (`codeFreesEveryOption`). */
+  private codeFreesEveryCartsShipping(): boolean {
+    const carts = this.cartsWithLines()
+    return carts.length > 0 && carts.every((cart) => codeFreesEveryOption(cart.items, cart.shippingDiscounts, cart.currency || this.primaryCurrency))
   }
 
   /** Every cart with lines has its delivery picked in the checkout (no Vipps to pick it in). */

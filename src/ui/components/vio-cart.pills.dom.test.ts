@@ -265,6 +265,90 @@ describe('the totals', () => {
   })
 })
 
+describe('the text under the total', () => {
+  const hint = (el: HTMLElement) => text($(el, '.shipping-hint'))
+  const withCodeShipping = (items: Array<Record<string, unknown>>, methods: string[] | null = ['Vipps', 'Klarna'], off = 59) =>
+    cart(items, { appliedCodes: [SHIP_CODE], shippingDiscounts: [{ ...CODE_SHIPPING, amount: off }] }, methods)
+
+  it('a code\'s free shipping that leaves every delivery still to pick at 0: the total is exact — no «fra», no sentence', async () => {
+    for (const shipping of [
+      { availableShippings: [rate(59)] },
+      { availableShippings: [rate(59), rate(59)] },
+      { shipping: rate(59), availableShippings: [rate(39), rate(59)] },
+    ]) {
+      const el = await withCodeShipping([{ ...DRESS, ...shipping }])
+      expect(text($(el, '.total-row')), JSON.stringify(shipping)).toBe('Totalt 1 199 Kr')
+      expect($(el, '.shipping-hint'), JSON.stringify(shipping)).toBeNull()
+      unmountAll()
+    }
+  })
+
+  it('a code that only frees the cheapest delivery: a dearer one is left — the total stays «fra», and the sentence too', async () => {
+    const el = await withCodeShipping([{ ...DRESS, availableShippings: [rate(59), rate(99)] }])
+    expect(text($(el, '.shipping-row .shipping-before'))).toBe('fra 59 Kr')
+    expect(text($(el, '.total-row'))).toBe('Totalt fra 1 199 Kr')
+    expect(hint(el)).toBe('Frakt velger du i Vipps eller i neste steg.')
+  })
+
+  it('the chosen delivery free, a dearer one still to pick: the sentence stays', async () => {
+    const el = await withCodeShipping([{ ...DRESS, shipping: rate(59), availableShippings: [rate(59), rate(99)] }])
+    expect(text($(el, '.total-row'))).toBe('Totalt 1 199 Kr')
+    expect(hint(el)).toBe('Frakt velger du i Vipps eller i neste steg.')
+  })
+
+  it('not sure: a delivery of unknown price, or none listed — as before', async () => {
+    const unknown = await withCodeShipping([{ ...DRESS, availableShippings: [rate(59), { id: 'x', name: 'Hent selv' }] }])
+    expect(hint(unknown)).toBe('Frakt velger du i Vipps eller i neste steg.')
+    unmountAll()
+    const none = await withCodeShipping([{ ...DRESS }])
+    expect($(none, '.shipping-hint')).not.toBeNull()
+  })
+
+  it('a free shipping that is not a code\'s (the brand\'s promotion): as before', async () => {
+    const el = await cart([{ ...DRESS, availableShippings: [rate(59)] }], {
+      appliedCodes: [],
+      shippingDiscounts: [{ source: 'PROMOTION', title: 'Gratis frakt', amount: 59, currency: 'NOK' }],
+    }, ['Vipps', 'Klarna'])
+    expect(hint(el)).toBe('Frakt velger du i Vipps eller i neste steg.')
+  })
+
+  it('two brands, only one with every delivery free: the sentence stays, the total «fra» as the other brand\'s is', async () => {
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map([
+      [SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [{ ...DRESS, availableShippings: [rate(59)] }], appliedCodes: [SHIP_CODE], shippingDiscounts: [CODE_SHIPPING] }],
+      [9, { sponsorId: 9, currency: 'NOK', items: [{ ...DRESS, id: 'o', sponsorId: 9, availableShippings: [rate(49), rate(99)] }], appliedCodes: [] }],
+    ])
+    el.itemCount = 2
+    el.availableMethods = ['Vipps', 'Klarna']
+    el.open = true
+    await settle(el)
+    expect(text($(el, '.total-row'))).toContain('fra')
+    expect($(el, '.shipping-hint')).not.toBeNull()
+  })
+
+  it('a brand that only takes Vipps, its shipping not free: «Frakt velger du i Vipps.»', async () => {
+    const el = await cart([{ ...DRESS, availableShippings: [rate(49), rate(99)] }], { appliedCodes: [] }, ['Vipps'])
+    expect(hint(el)).toBe('Frakt velger du i Vipps.')
+    unmountAll()
+    // Not free for sure (a dearer delivery left): the same.
+    const dearer = await withCodeShipping([{ ...DRESS, availableShippings: [rate(59), rate(99)] }], ['Vipps'])
+    expect(hint(dearer)).toBe('Frakt velger du i Vipps.')
+  })
+
+  it('a brand that only takes Vipps, every delivery free by the code: no sentence', async () => {
+    const el = await withCodeShipping([{ ...DRESS, availableShippings: [rate(59)] }], ['Vipps'])
+    expect($(el, '.shipping-hint')).toBeNull()
+  })
+
+  it('a brand that takes more than Vipps, or ways not known yet: today\'s sentence', async () => {
+    for (const methods of [['Vipps', 'Klarna'], null]) {
+      const el = await cart([{ ...DRESS, availableShippings: [rate(49)] }], { appliedCodes: [] }, methods)
+      expect(hint(el), String(methods)).toBe('Frakt velger du i Vipps eller i neste steg.')
+      unmountAll()
+    }
+  })
+})
+
 describe('«Til kassen»', () => {
   it('a brand that only takes Vipps: not drawn — its Vipps button is the way to pay', async () => {
     const el = await cart([DRESS], {}, ['Vipps'])

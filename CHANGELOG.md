@@ -16,13 +16,23 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.55.0 — 2026-12-11
+
+What arrives in a cart or a checkout that is already open comes in softly instead of jumping (#226).
+
 ### Changed
 - **Cart and checkout: what comes in after they are open comes in softly.** The pills of the codes, the gift a
   code gives, a discount, saving or shipping row, a notice or an error used to appear at once and push the rest
   down in one jump. Now a row opens to its height while it fades in (0.28 s), so what is under it glides; a pill
   beside the others, a line's new price and the buttons to pay only fade in. Not on the sheet's first paint, not
   for a reader who asked their device for less motion, and never a payment provider's own frame. Nothing to set.
-  See README › *What comes into the open cart or checkout comes in softly*.
+  See README › *What comes into the open cart or checkout comes in softly*. (#226)
+
+### ⚠️ Upgrade notes
+- **Cart and checkout: a row that arrives late takes 0.28 s to reach its place.** Nothing to do on a page. A
+  host's own automated check that reads the height or the position of a row the moment it appears can read it
+  mid-way: wait for the element's animations to end (`el.getAnimations()`), or run the check with reduced
+  motion, where everything is in place at once as before.
 
 ## 0.54.0 — 2026-12-11
 

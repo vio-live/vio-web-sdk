@@ -51,6 +51,9 @@ import {
 import { shippingDescriptionOf } from '../../core/api/commerce.js'
 import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
 import { campaignFreeShippingAppliesIn, type CampaignFreeShipping } from '../../core/campaign-free-shipping.js'
+import { percentOff, type CampaignOffer } from '../../core/campaign-offer.js'
+import { isPickUpRate } from '../../core/ships-free.js'
+import { OfferClock, hasOfferBadges, offerBadgeStyles, renderCountdown, renderOfferBadges, type OfferBadges } from '../offer-badges.js'
 import {
   formatPrice,
   getGlobalCountryCode,
@@ -246,6 +249,28 @@ export class VioProductDetail extends LitElement {
   /** The card whose click opened this product asked for the pinned row. */
   @state() private pinnedBuyAsked = false
   /**
+   * The product page as the «Produktark» design draws it (Angelo, 2026-12-11),
+   * with what the page's campaign offers the brand said on it: over the photo,
+   * how much lower the price is («−25%»), «Gratis frakt» and «Kjøp nå og få
+   * en gave»; at the end of the price row, the countdown to the campaign's
+   * end («Kampanjen slutter om»). With it the photos take the whole width —
+   * no peek of the next, whatever `--vio-detail-carousel-peek` says — with a
+   * dot per photo that can be tapped; «Kjøp nå med Vipps» comes before
+   * quantity + «Legg i handlekurv», in the pinned row too (`pinned-buy`);
+   * and the sizes are the design's. Off by default: the product page of
+   * always.
+   *
+   * `<vio-reel>` asks for it by itself for the products it opens (`showOffer`
+   * in its card's `vio:product-click`), as it asks for `pinned-buy`: for the
+   * product the click opens, and the next click says again. A page that wants
+   * it for every product sets the attribute. What the campaign offers is
+   * `Vio.campaignOffer(sponsorId)`, read when drawing. A delivery that is
+   * free is said under the price and in «Frakt & retur» with or without this.
+   */
+  @property({ type: Boolean, attribute: 'show-offer', reflect: true }) showOffer = false
+  /** The card whose click opened this product asked for the offer design. */
+  @state() private showOfferAsked = false
+  /**
    * «Kjøp nå med Vipps» when the brand's cart already has lines: `express`
    * (default) adds the product and pays the WHOLE cart with Vipps Express —
    * the line under the button says how many items and what total — or
@@ -326,6 +351,8 @@ export class VioProductDetail extends LitElement {
   private readonly slotRegistration = new SlotRegistration(this, 'detail')
   /** Redraws the price when the open product's promotion starts or ends. */
   private readonly promotionTimer = new PromotionTimer(this)
+  /** Keeps the countdown to the campaign's end right, second by second (`show-offer`). */
+  private readonly offerClock = new OfferClock(this)
   /** The price display's info note is open (ADR-0046). */
   @state() private priceNoteOpen = false
   /** What the click that opened the detail carried ('' when nothing), and for which product. */
@@ -562,6 +589,7 @@ export class VioProductDetail extends LitElement {
       cartHint?: boolean
       cartHintLabel?: string
       pinnedBuy?: boolean
+      showOffer?: boolean
     }>
     const productIdNum = parseInt(ev.detail.productId, 10)
     // Skip non-numeric IDs (affiliate products) — host handles those.
@@ -601,6 +629,8 @@ export class VioProductDetail extends LitElement {
     }
     // Where quantity + «Legg i handlekurv» go for this product: every click says (a reel's card asks to pin them).
     this.pinnedBuyAsked = ev.detail.pinnedBuy === true
+    // …and whether it is drawn as the offer design, with what the page's campaign gives (a reel's card asks).
+    this.showOfferAsked = ev.detail.showOffer === true
     this.show()
     void this.fetchProduct()
   }
@@ -1049,8 +1079,9 @@ export class VioProductDetail extends LitElement {
     .sr-method { font-size: 13px; }
     .sr-time { margin: 0 0 14px; }
     .sr-price { font-weight: 600; color: var(--vio-color-text, #0a0a0a); white-space: nowrap; }
-    /* A delivery made free here: the soft green of «Gratis frakt», «~~29 Kr~~ Gratis»
-       and, when the page's campaign gives it, a solid pill under its name. */
+    /* A delivery made free here: the soft green of «Gratis frakt», «Gratis» over
+       its struck price and, when the page's campaign gives it, a solid pill
+       under its name. */
     .sr-rates li.sr-free {
       margin: 4px -10px;
       padding: 10px;
@@ -1071,8 +1102,10 @@ export class VioProductDetail extends LitElement {
       letter-spacing: 0.02em;
       line-height: 1.3;
     }
-    .sr-was { margin-right: 2px; font-weight: 400; color: var(--vio-color-text-secondary, #666); }
-    .sr-gratis { font-weight: 700; color: var(--vio-discount-strong, #27500a); }
+    /* «Gratis» with the price it replaces struck under it; read out price first («Ordinær pris 29 Kr, Gratis»). */
+    .sr-price-free { display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 1px; line-height: 1.3; }
+    .sr-was { font-size: 11px; font-weight: 400; color: var(--vio-color-text-secondary, #666); }
+    .sr-gratis { font-weight: 600; color: var(--vio-detail-free-color, var(--vio-discount-strong, #2f6b2f)); }
     .sr-links { display: flex; gap: 16px; padding-left: 32px; }
     .sr-links a { color: inherit; }
     /* Name and price read as one block (stock on the name's line, right);
@@ -1131,6 +1164,8 @@ export class VioProductDetail extends LitElement {
       font-size: 13px;
       color: var(--vio-color-text-secondary, #666);
     }
+    /* «Gratis frakt» when the cheapest delivery is free: in green, as in «Frakt & retur». */
+    .delivery-free { font-weight: 600; color: var(--vio-detail-free-color, var(--vio-discount-strong, #2f6b2f)); }
     .stock {
       font-size: 12px;
       text-transform: uppercase;
@@ -1708,6 +1743,112 @@ export class VioProductDetail extends LitElement {
       color: var(--vio-color-accent, #c14a3b);
       font-size: 14px;
     }
+
+    /* ── show-offer: the «Produktark» design (2026-12-11) ─────────────────────
+       Everything below needs .offer on the panel: without the switch the
+       product page is the one of always. The design's sizes win over the
+       page's own variables here — the photos take the whole width whatever
+       --vio-detail-carousel-peek says. Fonts and text colours stay the page's. */
+    .modal.offer {
+      --vio-detail-padding-x: 21px;
+      --vio-detail-carousel-peek: 0px;
+      --vio-detail-image-bg: #f7f7f7;
+      --vio-detail-topbar-height: 56px;
+      --vio-detail-logo-name-size: 11px;
+      --vio-detail-title-size: 24px;
+      --vio-detail-headline-gap: 12px;
+      --vio-detail-button-height: 48px;
+      --vio-offer-align: flex-start;
+      --vio-offer-shadow: 0.18;
+    }
+    @media (max-width: 600px) {
+      .modal.offer { border-radius: 20px 20px 0 0; }
+      .modal.offer .handle { padding: 9px 0 0; }
+      .modal.offer .handle::before { width: 36px; background: #d6d6d6; }
+    }
+    .modal.offer .topbar { padding: 6px 10px 6px var(--vio-detail-padding-x); }
+    .modal.offer .topbar-name { letter-spacing: 0.16em; }
+    /* The close: a 44 px target, its cross where it was. */
+    .modal.offer .close { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+    .modal.offer .body { gap: 18px; padding-bottom: 32px; }
+
+    /* The labels over the photo: part of the gallery, and they take no touch.
+       They and the dots are above the photo, and the gallery keeps its layers
+       to itself: nothing of it goes over the bar at the top when the page scrolls. */
+    .modal.offer .gallery { isolation: isolate; }
+    .gallery-offer { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; pointer-events: none; }
+    /* A dot per photo, dark on the light box, each with a 22 px target that brings its photo. */
+    .modal.offer .carousel-dots { bottom: 8px; gap: 0; z-index: 2; }
+    .carousel-dot-hit {
+      all: unset;
+      box-sizing: border-box;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .carousel-dot-hit:focus-visible { outline: 2px solid var(--vio-color-text, #0a0a0a); outline-offset: -4px; border-radius: 50%; }
+    .modal.offer .carousel-dot {
+      width: 7px;
+      height: 7px;
+      background: #c4c4c4;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+      transform: none;
+    }
+    .modal.offer .carousel-dot.active { background: #111; }
+
+    .modal.offer .title-row { align-items: flex-start; gap: 12px; }
+    .modal.offer .name { line-height: 1.2; letter-spacing: normal; }
+    .modal.offer .stock { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; }
+    .modal.offer .title-row .stock { padding-top: 6px; }
+    .modal.offer .stock.in-stock { color: var(--vio-detail-free-color, #2f6b2f); }
+    /* The prices at the start of their row, on one baseline; the countdown at its end. */
+    .modal.offer .price-row { align-items: flex-end; justify-content: space-between; gap: 12px; }
+    .price-figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; line-height: 1.25; }
+    .modal.offer .price-row .offer-countdown { flex: none; }
+    .modal.offer .compare-at { font-size: 14px; color: #6b6b6b; }
+    .modal.offer .headline + .purchase,
+    .modal.offer .headline + .buy-options.options-apart { margin-top: calc(8px - var(--vio-detail-info-gap, 20px)); }
+    .modal.offer .headline + .purchase.options-apart { margin-top: 0; }
+
+    /* The buy block: Vipps 18 px under the line of the price, its note 8 px
+       under it, the row 12 px on, who sells 14 px on. */
+    .modal.offer .buy, .modal.offer .buy-bar { gap: 12px; }
+    .modal.offer .buy > .delivery-note + .buy-vipps-official,
+    .modal.offer .buy > .delivery-note + .buy-vipps,
+    .modal.offer .buy > .delivery-note + .buy-pending { margin-top: 6px !important; }
+    .modal.offer .buy-vipps-official + .vipps-note,
+    .modal.offer .buy-vipps + .vipps-note { margin-top: -4px !important; }
+    .modal.offer .buy > .seller-note { margin-top: 2px !important; }
+    .modal.offer .buy-vipps { min-height: 48px; }
+    .modal.offer .qty-cta-row { gap: 14px; }
+    .modal.offer .qty-stepper { box-sizing: border-box; width: 115px; height: 48px; justify-content: space-between; }
+    .modal.offer .qty-btn { width: 38px; height: 46px; padding: 0; }
+    .modal.offer .qty-value { width: auto; }
+    .modal.offer .add-to-cart { padding: 0 8px; font-weight: 700; letter-spacing: 0.18em; }
+
+    /* The folds: 52 px headings, one right after the other, 24 px under the buy block. */
+    .modal.offer .purchase { gap: 24px; }
+    .modal.offer .description-block + .description-block { margin-top: -24px; }
+    .modal.offer .description-block > summary,
+    .modal.offer .description-preview .desc-head { min-height: 52px; padding: 0; letter-spacing: 0.16em; }
+    .modal.offer .desc-more { margin: 4px 0 24px; }
+    .modal.offer .sr-title { letter-spacing: 0.16em; }
+    .modal.offer .sr-rates li { min-height: 26px; padding: 10px 0; }
+    .modal.offer .sr-icon { width: 22px; height: 22px; stroke-width: 1.6; }
+    /* A free delivery is a row like the others here: «Gratis» says it. */
+    .modal.offer .sr-rates li.sr-free {
+      margin: 0;
+      border: 0;
+      border-bottom: 1px solid var(--vio-color-border, #eee);
+      border-radius: 0;
+      background: none;
+    }
+    .modal.offer .sr-rates li.sr-free:last-child { border-bottom: 0; }
   `,
     highlightsStyles('detail'),
     ratingStyles,
@@ -1717,6 +1858,7 @@ export class VioProductDetail extends LitElement {
     promotionPriceStyles,
     priceDisplayStyles,
     paymentMarksStyles,
+    offerBadgeStyles,
   ]
 
   /** Stops reporting the taps on the buttons (`vio:cta-click`). */
@@ -1847,6 +1989,8 @@ export class VioProductDetail extends LitElement {
       }
     }
     if (!this.cartHint && (changed.has('cartHint') || changed.has('open'))) this.dropCartHint()
+    // The countdown runs only while it is drawn: an open product page with the offer design.
+    this.offerClock.end = this.offerShown && this.open ? (this.campaignOffer()?.endsAt ?? null) : null
     if (changed.has('gallery') || (changed.has('open') && this.open)) this.galleryMode = this.resolveGalleryMode()
     if (changed.has('descriptionMode') || (changed.has('open') && this.open)) {
       const value = this.themeChoice(this.descriptionMode, '--vio-detail-description-mode')
@@ -2661,6 +2805,11 @@ export class VioProductDetail extends LitElement {
   /** Quantity + «Legg i handlekurv» are pinned to the bottom of the product page: the page says so, or the card that opened this product. */
   private get buyPinned(): boolean {
     return this.pinnedBuy || this.pinnedBuyAsked
+  }
+
+  /** The product page is drawn as the offer design (`show-offer`): the page says so, or the card that opened this product. */
+  private get offerShown(): boolean {
+    return this.showOffer || this.showOfferAsked
   }
 
   /** A finger is what presses here: with a mouse the button needs no showing. */
@@ -3526,13 +3675,87 @@ export class VioProductDetail extends LitElement {
                 ?disabled=${current === count - 1}
                 @click=${() => this.stepCarousel(1)}
               >›</button>
-              <div class="carousel-dots" part="image-dots" aria-hidden="true">
+              ${this.offerShown
+                ? // The design's dots: each one a button that brings its photo.
+                  html`<div class="carousel-dots" part="image-dots">
+                    ${images.map(
+                      (_, idx) => html`<button
+                        type="button"
+                        class="carousel-dot-hit"
+                        aria-label=${`Vis bilde ${idx + 1}`}
+                        aria-current=${idx === current ? 'true' : 'false'}
+                        data-vio-cta=${idx === current ? nothing : 'gallery_swipe'}
+                        @click=${() => (this.activeImageIndex = idx)}
+                      ><span class="carousel-dot ${idx === current ? 'active' : ''}"></span></button>`,
+                    )}
+                  </div>`
+                : html`<div class="carousel-dots" part="image-dots" aria-hidden="true">
                 ${images.map((_, idx) => html`<span class="carousel-dot ${idx === current ? 'active' : ''}"></span>`)}
-              </div>
+              </div>`}
             `
           : ''}
+        ${this.renderGalleryOffer()}
       </div>
     `
+  }
+
+  /**
+   * Over the photo, top left (`show-offer`): what the page's campaign offers
+   * on this product. Part of the gallery — it scrolls away with it — and it
+   * takes no touch: a swipe that starts on a label moves the photos.
+   */
+  private renderGalleryOffer() {
+    if (!this.offerShown) return nothing
+    const labels = this.offerLabels()
+    return hasOfferBadges(labels) ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(labels)}</div>` : nothing
+  }
+
+  /**
+   * What the labels over the photo say: how much lower the price the page
+   * shows is than the struck one beside it; «Gratis frakt» when the cheapest
+   * delivery is free here — as the line under the price says it — or a code
+   * of the page's campaign frees the delivery of any cart of the brand; and
+   * the gift such a code adds (not on the page of the gift the cart has).
+   */
+  private offerLabels(): OfferBadges {
+    const offer = this.campaignOffer()
+    return {
+      percent: this.shownPercentOff(),
+      freeShipping: !this.shippingAtCheckout && (this.cheapestDeliveryFree() || this.offerFreesShipping()),
+      gift: offer?.gift === true && !this.giftInCart,
+    }
+  }
+
+  /**
+   * How much lower the price shown is than the struck price shown, as a whole
+   * percentage: the chosen variant's, or the brand's live promotion's own
+   * price and the one before it. null without a struck price.
+   */
+  private shownPercentOff(): number | null {
+    const promo = this.promotionPurchase()?.view ?? null
+    const display = this.priceDisplayNow(promo)
+    if (display) {
+      // The brand's price display: the reference it strikes, with the percentage its own line says.
+      const struck = [display.view.original, display.view.lowest].find((r) => r?.struck)
+      if (!struck) return null
+      const percent = struck.saveType === 'percent' ? Math.abs(struck.off) : percentOff(display.view.main, struck.price)
+      return percent !== null && percent >= 1 && percent <= 99 ? percent : null
+    }
+    return percentOff(promo ? promo.price : this.unitPrice, promo ? promo.before : this.compareAt)
+  }
+
+  /**
+   * What the page's campaign offers the product's brand before its cart has a
+   * line (`Vio.campaignOffer`). Read when drawing: a bootstrap that comes
+   * later is picked up.
+   */
+  private campaignOffer(): CampaignOffer | null {
+    try {
+      const facade = Vio as unknown as { campaignOffer?: typeof Vio.campaignOffer }
+      return typeof facade.campaignOffer === 'function' ? facade.campaignOffer.call(Vio, this.sponsorId) : null
+    } catch {
+      return null
+    }
   }
 
   /**
@@ -3626,12 +3849,14 @@ export class VioProductDetail extends LitElement {
       identity?.termsUrl ? html`<a href=${identity.termsUrl} target="_blank" rel="noopener noreferrer" data-vio-cta="terms_link">Kjøpsvilkår</a>` : null,
     ].filter(Boolean)
     // A delivery the page's campaign or the cart's code makes free reads
-    // «~~29 Kr~~ Gratis», and the campaign's carries its pill (ADR-0051).
+    // «Gratis» over its struck price, and the campaign's carries its pill
+    // (ADR-0051) — not in the offer design, where the photo's label says it.
     const cart = Vio.cart.getCart(this.sponsorId)
     const off = cart && cart.items.length > 0 ? (cart.shippingDiscounts ?? []).filter((d) => Number(d?.amount) > 0) : []
     const offBy = (source: string) => Math.max(0, ...off.filter((d) => d?.source === source).map((d) => Number(d.amount)))
     const campaignCap = Math.max(this.campaignFreeCap(this.campaignFreeShippingOfPage()) ?? 0, offBy('CAMPAIGN')) || null
-    const codeOff = offBy('CODE')
+    // …and so does one a code of the page's campaign frees before the cart has a line.
+    const codeOff = Math.max(offBy('CODE'), this.offerFreeCap() ?? 0)
     return html`<details class="description-block shipping-returns" part="shipping-returns">
       <summary data-vio-cta="shipping_returns_open">Frakt &amp; retur</summary>
       <div class="description shipping-returns-body">
@@ -3650,14 +3875,14 @@ export class VioProductDetail extends LitElement {
                     <span class="sr-carrier">${carrier || method || 'Frakt'}</span>
                     ${carrier && method ? html`<span class="sr-method">${method}</span>` : nothing}
                     ${perRateTime && r.description ? html`<span class="sr-method">${r.description}</span>` : nothing}
-                    ${freeBy === 'campaign'
+                    ${freeBy === 'campaign' && !this.offerShown
                       ? html`<span class="sr-free-tag" part="shipping-free-tag">${DISCOUNT_TEXT.campaignFreeShippingTag}</span>`
                       : nothing}
                   </span>
-                  <span class="sr-price">${freeBy
+                  <span class=${freeBy ? 'sr-price sr-price-free' : 'sr-price'}>${freeBy
                     ? html`<s class="sr-was"><span class="promo-vh">${DISCOUNT_TEXT.listPrice} </span>${formatPrice(r.price, r.currency)}</s> <span class="sr-gratis">${DISCOUNT_TEXT.shippingFree}</span>`
                     : r.price <= 0
-                      ? 'Gratis'
+                      ? html`<span class="sr-gratis">${DISCOUNT_TEXT.shippingFree}</span>`
                       : formatPrice(r.price, r.currency)}</span>
                 </li>`
               })}
@@ -3681,19 +3906,58 @@ export class VioProductDetail extends LitElement {
    */
   private renderDeliveryNote() {
     const ship = this.shippingFrom
+    const free = this.cheapestDeliveryFree()
     const shipping = this.shippingAtCheckout
       ? 'Frakt beregnes i kassen'
       : ship
-        ? ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price || this.campaignFreeCovers(ship.price)
+        ? free
           ? 'Gratis frakt'
           : `Frakt fra ${formatPrice(ship.price, ship.currency)}`
         : ''
     return html`<div class="delivery-note" part="delivery-note">
-      ${shipping ? html`<span part="delivery-shipping">${shipping}</span><span aria-hidden="true"> · </span>` : ''}<span
+      ${shipping
+        ? html`<span class=${free ? 'delivery-free' : nothing} part="delivery-shipping">${shipping}</span><span aria-hidden="true"> · </span>`
+        : ''}<span
         part="delivery-withdrawal"
         >14 dagers angrerett</span
       >
     </div>`
+  }
+
+  /**
+   * The cheapest delivery costs nothing here: by itself, because the cart's
+   * free shipping takes it off or — before the cart has a line — because the
+   * page's campaign frees it, without a code (ADR-0051) or with one of its
+   * codes (`offerFreeCap`). What «Gratis frakt» under the price, and over the
+   * photo, stands on. Never when the checkout picks the delivery, or without
+   * a rate to speak of.
+   */
+  private cheapestDeliveryFree(): boolean {
+    const ship = this.shippingFrom
+    if (!ship || this.shippingAtCheckout) return false
+    if (ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price || this.campaignFreeCovers(ship.price)) return true
+    const cap = this.offerFreeCap()
+    return cap !== null && ship.price <= cap
+  }
+
+  /** Before the cart has a line: a code of the page's campaign frees the delivery of any cart of the brand (`Vio.campaignOffer`). */
+  private offerFreesShipping(): boolean {
+    return !this.cartHasLines() && this.campaignOffer()?.freeShipping === true
+  }
+
+  /**
+   * What that code takes off at most: Commerce frees the cheapest delivery
+   * and any that costs no more — how a code's free shipping stands before a
+   * delivery is chosen — so it is the price of the cheapest delivery among
+   * the product's rates here. Collecting the order in a shop is not a
+   * delivery (`isPickUpRate`). A dearer delivery keeps its price: the page
+   * cannot know it free. null without the code, once the cart has a line
+   * (its answer counts then), or without a delivery among the rates.
+   */
+  private offerFreeCap(): number | null {
+    if (!this.offerFreesShipping()) return null
+    const prices = this.shippingRates.filter((r) => !isPickUpRate(r.name) && Number.isFinite(r.price)).map((r) => r.price)
+    return prices.length ? Math.min(...prices) : null
   }
 
   /** The seller's Company name; the brand when there is none; nothing while asking. */
@@ -3779,7 +4043,7 @@ export class VioProductDetail extends LitElement {
   override render() {
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
-      <div class="modal" role="dialog" aria-modal="true" aria-label="Produkt" tabindex="-1">
+      <div class=${this.offerShown ? 'modal offer' : 'modal'} role="dialog" aria-modal="true" aria-label="Produkt" tabindex="-1">
         <div class="handle" data-vio-cta="close" data-vio-cta-label="" @click=${this.close} aria-hidden="true"></div>
         <div class="topbar" part="topbar">
           <div class="topbar-sponsor ${this.logoSquare ? 'is-square' : ''}" part="sponsor">${this.renderTopbarSponsor()}</div>
@@ -3821,6 +4085,7 @@ export class VioProductDetail extends LitElement {
             ${activeImage?.url
               ? html`${this.heroStandIn(activeImage, images.length > 1)}${this.renderImage(activeImage, 'detail', { alt: p.title, hero: true })}`
               : ''}
+            ${this.renderGalleryOffer()}
           </div>
           ${images.length > 1
             ? html`
@@ -3865,7 +4130,11 @@ export class VioProductDetail extends LitElement {
         </div>
       </div>
       ${this.buyPinned
-        ? html`<div class="buy-bar" part="buy-bar">${this.renderQuantityRow()}${this.renderExpressPending()}${this.renderVippsButton()}</div>`
+        ? html`<div class="buy-bar" part="buy-bar">${this.offerShown
+            ? // The design's order: Vipps first, then the row. Its note stays in the page: with it here the
+              // row covered the price and the countdown when the page opens, on a phone of 390 × 844.
+              html`${this.renderExpressPending()}${this.renderVippsButton()}${this.renderQuantityRow()}`
+            : html`${this.renderQuantityRow()}${this.renderExpressPending()}${this.renderVippsButton()}`}</div>`
         : nothing}
     `
   }
@@ -3948,18 +4217,18 @@ export class VioProductDetail extends LitElement {
       } else if (this.priceDisplayNow(promo)) {
         // The brand's price display (ADR-0046): the main price and its reference lines; the badge beside it.
         const display = this.priceDisplayNow(promo)!
-        parts.push(html`<div class="price-row price-display">
+        parts.push(this.renderPriceRow('price-row price-display', html`
               <span class="price" part="price">${renderPriceDisplay(display.view, display.config, {
                 currency: p.price.currency_code,
                 noteOpen: this.priceNoteOpen,
                 onToggleNote: () => (this.priceNoteOpen = !this.priceNoteOpen),
               })}</span>
               ${promo ? renderPromotionBadge(promo) : ''}
-            </div>`)
+            `))
         this.pushPromotionBlock(parts, promo, condition)
         this.pushFreeShippingNote(parts)
       } else {
-        parts.push(html`<div class="price-row">
+        parts.push(this.renderPriceRow('price-row', html`
               <span class="price ${promo ? 'promo' : ''}" part="price">${promo
                 ? html`<span class="promo-vh">${DISCOUNT_TEXT.promotionPrice} </span>`
                 : ''}${formatPrice(shownPrice, p.price.currency_code)}</span>
@@ -3975,7 +4244,7 @@ export class VioProductDetail extends LitElement {
                 ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(Math.round((1 - shownPrice / compare) * 100))}</span>`
                 : ''}
               ${promo ? renderPromotionBadge(promo) : ''}
-            </div>`)
+            `))
         this.pushPromotionBlock(parts, promo, condition)
         this.pushFreeShippingNote(parts)
       }
@@ -3983,6 +4252,16 @@ export class VioProductDetail extends LitElement {
     return html`<div class="headline">
             ${parts}
           </div>`
+  }
+
+  /**
+   * The price row. With `show-offer`, the prices keep to its start and the
+   * countdown to the campaign's end stands at its end, as long as there is
+   * one to show (`OfferClock`).
+   */
+  private renderPriceRow(cls: string, prices: unknown) {
+    if (!this.offerShown) return html`<div class=${cls}>${prices}</div>`
+    return html`<div class=${cls}><div class="price-figures">${prices}</div>${renderCountdown(this.offerClock.left, 'dark')}</div>`
   }
 
   /**
@@ -4089,8 +4368,9 @@ export class VioProductDetail extends LitElement {
    * In «Frakt & retur», what makes a rate free: the page's campaign
    * (ADR-0051, from the bootstrap, with or without lines in the cart: the
    * product bought here comes from the campaign) or a free shipping from a
-   * code the brand's cart has, up to what it takes off. null for a rate
-   * that costs what it says (and for one that is free anyway).
+   * code — the one the brand's cart has or, before it has a line, the one the
+   * page's campaign gives (`offerFreeCap`) —, up to what it takes off. null
+   * for a rate that costs what it says (and for one that is free anyway).
    */
   private rateFreeBy(price: number, campaignCap: number | null, codeOff: number): 'campaign' | 'code' | null {
     if (!(price > 0)) return null
@@ -4107,8 +4387,11 @@ export class VioProductDetail extends LitElement {
    */
   private pushFreeShippingNote(parts: unknown[]): void {
     const free = this.cartFreeShipping()
-    if (free) parts.push(renderFreeShippingNote(free.code))
-    else if (this.campaignFreeShippingHere()) parts.push(renderFreeShippingNote(null))
+    const code = free ? free.code : null
+    if (!free && !this.campaignFreeShippingHere()) return
+    // The offer design says a plain «Gratis frakt» over the photo: here only what names its code.
+    if (!code && this.offerShown && this.offerLabels().freeShipping) return
+    parts.push(renderFreeShippingNote(code))
   }
 
   /**

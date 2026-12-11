@@ -349,6 +349,61 @@ describe('the text under the total', () => {
   })
 })
 
+describe('the rest of the cart, as the design has it', () => {
+  /** The declarations of one rule of the cart's styles. */
+  const rule = (selector: string): string => {
+    const css = [(customElements.get('vio-cart') as any).styles].flat(Infinity).map((x: any) => x.cssText).join('\n') as string
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const found = css.match(new RegExp(`(?:^|[\\s}])${escaped}\\s*\\{([^}]*)\\}`))
+    if (!found) throw new Error(`no rule ${selector}`)
+    return (found[1] ?? '').replace(/\s+/g, ' ')
+  }
+
+  it('title 22 px, photo 72 px, name 13 px / 400, quantity buttons 28 px, brand 10 px', () => {
+    expect(rule('.heading')).toContain('font-size: 22px')
+    expect(rule('.item')).toContain('grid-template-columns: 72px 1fr')
+    expect(rule('.item-name')).toContain('font-size: 13px')
+    expect(rule('.item-name')).toContain('font-weight: 400')
+    expect(rule('.qty-btn')).toContain('width: 28px')
+    expect(rule('.qty-btn')).toContain('height: 28px')
+    expect(rule('.sponsor-label')).toContain('font-size: 10px')
+  })
+
+  it('the brand and a gift\'s struck price follow the theme\'s tertiary text colour', () => {
+    expect(rule('.sponsor-label')).toContain('var(--vio-cart-brand-color, var(--vio-color-text-tertiary')
+    expect(rule('.item.is-gift .list-price')).toContain('var(--vio-cart-gift-before-color, var(--vio-color-text-tertiary')
+  })
+
+  it('a page with the SDK\'s own greys: the design\'s — #5f5f5f for the brand, #6b6b6b for a gift\'s struck price', async () => {
+    const el = await withTheSet()
+    const drawer = $(el, '.drawer')!
+    expect(drawer.style.getPropertyValue('--vio-cart-brand-color').trim()).toBe('#5f5f5f')
+    expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color').trim()).toBe('#6b6b6b')
+  })
+
+  it('…and the same where the page\'s tertiary colour is the SDK\'s default', async () => {
+    const el = await mount<CartEl>('vio-cart')
+    el.style.setProperty('--vio-color-text-tertiary', '#999999')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.open = true
+    await settle(el)
+    expect($(el, '.drawer')!.style.getPropertyValue('--vio-cart-gift-before-color').trim()).toBe('#6b6b6b')
+  })
+
+  it('a page that themed its tertiary colour keeps it: no design grey is set over it', async () => {
+    const el = await mount<CartEl>('vio-cart')
+    el.style.setProperty('--vio-color-text-tertiary', '#123456')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.open = true
+    await settle(el)
+    const drawer = $(el, '.drawer')!
+    expect(drawer.style.getPropertyValue('--vio-cart-brand-color')).toBe('')
+    expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color')).toBe('')
+  })
+})
+
 describe('«Til kassen»', () => {
   it('a brand that only takes Vipps: not drawn — its Vipps button is the way to pay', async () => {
     const el = await cart([DRESS], {}, ['Vipps'])

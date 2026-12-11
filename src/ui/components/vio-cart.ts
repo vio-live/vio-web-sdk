@@ -13,6 +13,7 @@
  */
 
 import { lineThumbnail } from '../line-thumbnail.js'
+import { VioTokens } from '../tokens.js'
 import { LitElement, css, html } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ensureVippsButton } from '../../core/checkout/payments/vipps-button.js'
@@ -196,6 +197,14 @@ export class VioCart extends LitElement {
   @state() private pillRemoveFailed = false
   /** Asking for the brand's methods: a neutral placeholder instead of every method's button (see methodEnabled). */
   @state() private methodsLoading = false
+  /**
+   * The design's greys — the brand over its lines and a gift's struck price —
+   * set on the drawer while the page keeps the SDK's own tertiary text
+   * colour; nothing when it themed it (`--vio-color-text-tertiary`, as
+   * `applyVioTheme` does), so the page's colour shows. Read when the drawer
+   * opens.
+   */
+  @state() private designGreys = ''
   @state() private vippsOfficial = false
   /** A Vipps payment is being started from here: one at a time. */
   private vippsStarting = false
@@ -349,7 +358,7 @@ export class VioCart extends LitElement {
     }
     .heading {
       font-family: var(--vio-font-serif, Georgia, serif);
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 400;
       margin: 0;
     }
@@ -376,17 +385,17 @@ export class VioCart extends LitElement {
     }
     .sponsor-group:last-child { border-bottom: none; }
     .sponsor-label {
-      font-size: 11px;
+      font-size: 10px;
       text-transform: uppercase;
       letter-spacing: var(--vio-tracking-label, 0.1em);
-      color: var(--vio-color-text-tertiary, #999);
+      color: var(--vio-cart-brand-color, var(--vio-color-text-tertiary, #5f5f5f));
       font-weight: 500;
       margin: 0 0 var(--vio-space-md, 16px);
     }
 
     .item {
       display: grid;
-      grid-template-columns: 80px 1fr;
+      grid-template-columns: 72px 1fr;
       gap: var(--vio-space-md, 16px);
       padding: var(--vio-space-md, 16px) 0;
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
@@ -406,9 +415,9 @@ export class VioCart extends LitElement {
       font-weight: 500;
     }
     .item-name {
-      font-size: 14px;
+      font-size: 13px;
       margin: 4px 0;
-      font-weight: 500;
+      font-weight: 400;
       line-height: 1.3;
     }
     .item-row {
@@ -425,8 +434,8 @@ export class VioCart extends LitElement {
       font-size: 12px;
     }
     .qty-btn {
-      width: 24px;
-      height: 24px;
+      width: 28px;
+      height: 28px;
       border: 1px solid var(--vio-color-border, #e5e5e5);
       background: #fff;
       border-radius: var(--vio-radius-sm, 2px);
@@ -457,7 +466,7 @@ export class VioCart extends LitElement {
     .item.is-gift .item-name { font-size: 13px; line-height: 1.35; margin: 6px 0 2px; }
     .gift-meta { font-size: 11px; color: var(--vio-color-text-secondary, #5f5f5f); }
     .item.is-gift .item-row { align-items: baseline; gap: 8px; }
-    .item.is-gift .list-price { font-size: 11px; font-weight: 400; color: var(--vio-color-text-tertiary, #6b6b6b); }
+    .item.is-gift .list-price { font-size: 11px; font-weight: 400; color: var(--vio-cart-gift-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
     .item.is-gift .net-price { font-size: 14px; font-weight: 700; color: var(--vio-saving-color, #2f6b2f); }
     .gift-fix { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 
@@ -831,6 +840,23 @@ export class VioCart extends LitElement {
       this.loadingPaymentMethods = false
       this.methodsLoading = false
     }
+  }
+
+  override willUpdate(changed: Map<string, unknown>): void {
+    super.willUpdate?.(changed)
+    if (changed.has('open') && this.open) this.designGreys = this.readDesignGreys()
+  }
+
+  /** `designGreys`: the design's greys unless the page themed the tertiary text colour. */
+  private readDesignGreys(): string {
+    let value = ''
+    try {
+      value = getComputedStyle(this).getPropertyValue('--vio-color-text-tertiary').trim().toLowerCase()
+    } catch {
+      return ''
+    }
+    const themed = value !== '' && value !== VioTokens.color.text.tertiary.toLowerCase()
+    return themed ? '' : '--vio-cart-brand-color: #5f5f5f; --vio-cart-gift-before-color: #6b6b6b'
   }
 
   /** The methods are on their way and none is known yet. */
@@ -1279,7 +1305,7 @@ export class VioCart extends LitElement {
 
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1">
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1" style=${this.designGreys}>
         <div class="handle" data-vio-cta="close" data-vio-cta-label="" @click=${this.close} aria-hidden="true"></div>
         <div class="header">
           <h2 class="heading">${this.confirmedOrder ? 'Takk!' : this.heading}</h2>

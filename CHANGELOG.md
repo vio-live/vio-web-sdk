@@ -16,6 +16,14 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+- **Cart and checkout: what comes in after they are open comes in softly.** The pills of the codes, the gift a
+  code gives, a discount, saving or shipping row, a notice or an error used to appear at once and push the rest
+  down in one jump. Now a row opens to its height while it fades in (0.28 s), so what is under it glides; a pill
+  beside the others, a line's new price and the buttons to pay only fade in. Not on the sheet's first paint, not
+  for a reader who asked their device for less motion, and never a payment provider's own frame. Nothing to set.
+  See README › *What comes into the open cart or checkout comes in softly*.
+
 ## 0.54.0 — 2026-12-11
 
 The React components set their props again (#223), and three last details of the reel (#224): a lowered price in

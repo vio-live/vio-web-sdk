@@ -61,6 +61,7 @@ import { DialogFocus } from '../dialog-focus.js'
 import { trackCtaClicks } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
 import { BottomSheet } from '../bottom-sheet.js'
+import { SoftEntrance } from '../soft-entrance.js'
 import { errorText, friendlyPaymentError, paymentErrorText, withoutOtherMethodHint, CART_PAID_MESSAGE, CART_CHANGED_WHILE_PAYING_MESSAGE } from '../checkout-errors.js'
 import { isCheckoutSuperseded } from '../../core/checkout/checkout-manager.js'
 import { isGiftOnlyCart } from '../../core/cart/discount.js'
@@ -125,6 +126,34 @@ function isKeyRefused(err: unknown): boolean {
 }
 /** Said when the chosen delivery could not be saved on the cart before a hosted payment. */
 const SHIPPING_NOT_SAVED_MESSAGE = 'Kunne ikke lagre fraktmetoden. Prøv igjen.'
+
+/**
+ * What comes softly into a checkout that is already open (../soft-entrance.ts).
+ * Rows open to their height and fade in: a line of the order (the gift a code
+ * gives), a row of the summary (a discount), what a promotion still asks
+ * for, the shipping options, a notice or an error. Marks only fade in: the
+ * ways to pay (they take the place of the spinner), a line's new price, the
+ * brand in the top bar. Never a payment provider's own frame, nor the
+ * screens that replace the checkout (verifying, the receipt).
+ */
+const CHECKOUT_ENTERING_ROWS = [
+  '.order-line',
+  '.order-row',
+  '.promo-hint',
+  '.promo-suggestion',
+  '.summary-note',
+  '.discount-error',
+  '.field-error',
+  '.payment-notice',
+  '.payment-error',
+  '.vipps-only-note',
+  '.discount-dead-end',
+  '.ship-block',
+  '.ship-opt',
+  '.nexi-ship',
+].join(', ')
+const CHECKOUT_ENTERING_MARKS = ['.payment-grid', '.payment-btn', '.promo-chip', '.list-price', '.net-price', '.promo-net-price', '.topbar-sponsor'].join(', ')
+const CHECKOUT_NOT_ENTERING = '.klarna-widget, .provider-receipt, .confirmation, .verifying'
 
 export class VioCheckout extends LitElement {
   @property({ type: Boolean, reflect: true }) open = false
@@ -362,6 +391,20 @@ export class VioCheckout extends LitElement {
     dragZones: '.handle, .topbar',
     close: () => this.close(),
     canClose: () => !this.paymentInFlight,
+  })
+  /**
+   * What comes into the open checkout comes in softly, as in the cart
+   * (Angelo, 2026-12-11; ../soft-entrance.ts): a line of the order — the gift
+   * —, a discount row, the shipping options, a notice or an error open to
+   * their height and fade in; the ways to pay and a line's new price only
+   * fade in. Never a payment provider's own frame, nor the screens that
+   * replace the whole checkout.
+   */
+  private readonly entrance = new SoftEntrance({
+    root: () => this.renderRoot,
+    rows: CHECKOUT_ENTERING_ROWS,
+    marks: CHECKOUT_ENTERING_MARKS,
+    skip: CHECKOUT_NOT_ENTERING,
   })
   /** A payment is being started or confirmed right now: the overlay must not close under it. */
   private get paymentInFlight(): boolean {
@@ -1824,6 +1867,7 @@ export class VioCheckout extends LitElement {
     // A payment event still waiting for its buyer reference goes out now, without it.
     for (const settle of [...this.pendingSuccessEmits]) settle()
     this.bottomSheet.disconnect()
+    this.entrance.disconnect()
     super.disconnectedCallback()
   }
 
@@ -1832,6 +1876,7 @@ export class VioCheckout extends LitElement {
       this.dialogFocus.update(this.open)
       this.bottomSheet.update(this.open)
     }
+    this.entrance.update(this.open)
     // A discount code went on the cart (the summary's field, the page's own)
     // while another method was chosen: back to the list, where only Vipps is on.
     const chosen = this.checkoutState?.paymentMethod
@@ -4744,7 +4789,7 @@ export class VioCheckout extends LitElement {
             </div>
             ${this.availableShippingsList.length > 0
               ? html`
-                  <div style="margin-top: 16px;">
+                  <div class="ship-block" style="margin-top: 16px;">
                     <label style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 8px;">
                       Fraktmetode *
                     </label>

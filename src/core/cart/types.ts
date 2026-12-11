@@ -226,6 +226,23 @@ export interface SponsorCartState {
    * `discountCode` / `discountSource`, and comes off as a whole.
    */
   appliedCodes?: CartAppliedCode[]
+  /**
+   * The codes the shopper took off this backend cart (`cartId`), so the SDK
+   * never puts them back by itself — not on a later page load, and not when
+   * it puts the campaign's set on the cart again (Commerce puts the whole
+   * set on: those come straight off, by their refs, and their gifts are not
+   * put in). New codes of the set still go on.
+   *
+   * - `refs`: taken off with a pill's × (`removeAppliedCode`), or — every
+   *   one the cart listed then — with `removeDiscountCode()`;
+   * - `codes` / `campaignRefs`: taken off whole from a cart that does not
+   *   list its codes (a gateway that predates `applied_codes`): the code's
+   *   text, or the campaign's reference (bootstrap `discount.ref`) it went
+   *   on with — neither goes on that cart by itself again.
+   *
+   * Forgotten when the cart is emptied or gets another backend cart.
+   */
+  removedCodes?: { cartId: string; refs: string[]; codes?: string[]; campaignRefs?: string[] }
 }
 
 /** One code on a cart (`applied_codes[]` of GetCart). */

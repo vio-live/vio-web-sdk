@@ -334,6 +334,19 @@ function clearCartDiscount(cart: SponsorCartState): void {
   delete cart.discountSource
 }
 
+/** What the shopper took off a cart (`removedCodes`), when it is about the backend cart it has now. */
+function removedOn(cart: SponsorCartState | undefined): NonNullable<SponsorCartState['removedCodes']> | undefined {
+  const removed = cart?.removedCodes
+  return removed && cart?.cartId && removed.cartId === cart.cartId ? removed : undefined
+}
+
+/** A discount the shopper took off whole from a cart that does not list its codes: its text, or its campaign's reference. */
+function removedWhole(cart: SponsorCartState | undefined, wanted: WantedDiscount): boolean {
+  const removed = removedOn(cart)
+  if (!removed) return false
+  return wanted.ref !== undefined ? !!removed.campaignRefs?.includes(wanted.ref) : !!removed.codes?.includes(wanted.code)
+}
+
 /** A refusal as the cart remembers it (`discountRefusal`): the code; for a campaign's, its reference and no code. */
 function refusalOf(key: string, reason: string): NonNullable<SponsorCartState['discountRefusal']> {
   return isCampaignKey(key) ? { code: '', ref: key.slice(CAMPAIGN_KEY.length), reason } : { code: key, reason }
@@ -811,6 +824,11 @@ export class CartManager extends EventTarget {
     // The code was on the backend cart that is gone; the next one is given the page's again.
     clearCartDiscount(cart)
     delete cart.appliedCodes
+    // What the shopper took off was off that cart: the new one gets the codes — and their gifts — again.
+    if (cart.removedCodes) {
+      delete cart.removedCodes
+      for (const gift of cart.gifts ?? []) delete gift.declined
+    }
     this.discountAnswers.delete(sponsorId)
     for (const item of cart.items) delete item.cartItemId
     for (const key of [...this.qtySyncs.keys()]) {
@@ -1210,6 +1228,8 @@ export class CartManager extends EventTarget {
       // No line takes anything off any more: no promotion is on, whatever
       // the cart was last told (the read that follows says what it is close to).
       if (cart.promotions && !cart.items.some((i) => (i.discount ?? 0) > 0)) delete cart.promotions
+      // An emptied cart: the codes the shopper took off may go on again when it fills.
+      if (cart.items.length === 0) delete cart.removedCodes
     }
     this.persist()
     this.emit()
@@ -2008,7 +2028,10 @@ export class CartManager extends EventTarget {
    * `sponsorId`'s) and give none to the carts to come for the rest of this
    * page load — the page's configured code and the campaigns' included. A
    * cart it came off loses the gifts the SDK put in it for the code, and has
-   * its lines read again. A campaign's code comes off too (its entry says
+   * its lines read again, and keeps what came off (`removedCodes`: every
+   * ref it listed, or — a cart that lists none — its code or its campaign's
+   * reference): none of it goes on that cart by itself on a later page load
+   * either. A campaign's code comes off too (its entry says
    * `source: 'CAMPAIGN'` and no code). Never throws.
    */
   async removeDiscountCode(sponsorId?: number): Promise<DiscountCodeRemoval> {
@@ -2023,6 +2046,10 @@ export class CartManager extends EventTarget {
         const live = await this.liveCart(id)
         // The backend cart is gone (or was rebuilt without the code): nothing to take off.
         if (!live || cartDiscountKey(this.cartsBySponsor.get(id)) !== removal.key) continue
+        // What comes off, as the cart knows it before: every code it lists — or, a cart that lists none, its code.
+        const before = this.cartsBySponsor.get(id)
+        const listed = (before?.appliedCodes ?? []).map((c) => c.ref).filter(Boolean)
+        const whole = removal.code ? { codes: [removal.code] } : before?.discountRef ? { campaignRefs: [before.discountRef] } : {}
         const answer = await this.discountCall(id, { kind: 'removing', cartId: live.cartId, key: removal.key, asked: true }, () =>
           this.removeRequest(live.cartId, removal, live.opts),
         )
@@ -2030,6 +2057,8 @@ export class CartManager extends EventTarget {
           carts.push({ sponsorId: id, code, ...source, status: 'refused', ...(answer.message ? { message: answer.message } : {}), answer })
           continue
         }
+        // None of them goes on this cart by itself again — not on a later page load either.
+        this.rememberRemoved(id, live.cartId, listed.length > 0 ? { refs: listed } : whole)
         this.forgetDiscount(id, live.cartId, removal.key)
         carts.push({ sponsorId: id, code, ...source, status: 'removed', answer })
         // The lines no longer carry what the code took off them.
@@ -2053,7 +2082,10 @@ export class CartManager extends EventTarget {
    * cart. The cart's last code comes off the same way. Once it is off, no
    * code goes on this brand's cart by itself again this page load — other
    * brands' carts still get theirs (`codesTakenOff`) — and, while the cart
-   * carries another code, not on a later load either (`putDiscount`).
+   * carries another code, not on a later load either (`putDiscount`). Its
+   * ref is kept with the cart (`removedCodes`): when the SDK puts the
+   * campaign's set on this cart again, on any later load, it comes straight
+   * off, its gifts not put in (`takeRemovedCodesOff`).
    *
    * The cart is read first: the list this tab remembers is shared with the
    * other tabs (storage) and may be old. The ref is sent only when the cart,
@@ -2078,8 +2110,12 @@ export class CartManager extends EventTarget {
       const result: AppliedCodeRemoval = entry
         ? await this.takeAppliedCodeOff(sponsorId, cart, entry)
         : { removed: true, status: 'removed', message: 'not on the cart' }
-      // Off: no code goes on this brand's cart by itself again this page load — only this brand's.
-      if (result.removed) this.codesTakenOff.add(sponsorId)
+      if (result.removed) {
+        // Off: no code goes on this brand's cart by itself again this page load — only this brand's.
+        this.codesTakenOff.add(sponsorId)
+        // And this one never goes on this cart by itself again, on any page load (`removedCodes`).
+        this.rememberRemoved(sponsorId, cart.cartId, { refs: [ref] })
+      }
       return result
     } finally {
       const left = (this.codesComingOff.get(sponsorId) ?? 1) - 1
@@ -2180,6 +2216,73 @@ export class CartManager extends EventTarget {
     }
     this.persist()
     this.emit()
+  }
+
+  /**
+   * The shopper took codes off the sponsor's backend cart `cartId`: kept
+   * with the cart (`removedCodes`), next to what it already kept for that
+   * cart — what it kept for another backend cart goes. Nothing when the
+   * cart has moved to another backend cart meanwhile.
+   */
+  private rememberRemoved(
+    sponsorId: number,
+    cartId: string | undefined,
+    what: { refs?: string[]; codes?: string[]; campaignRefs?: string[] },
+  ): void {
+    const cart = this.cartsBySponsor.get(sponsorId)
+    if (!cart || !cartId || cart.cartId !== cartId) return
+    const was = removedOn(cart)
+    const both = (a?: string[], b?: string[]) => [...new Set([...(a ?? []), ...(b ?? [])])]
+    const codes = both(was?.codes, what.codes)
+    const campaignRefs = both(was?.campaignRefs, what.campaignRefs)
+    cart.removedCodes = {
+      cartId,
+      refs: both(was?.refs, what.refs),
+      ...(codes.length > 0 ? { codes } : {}),
+      ...(campaignRefs.length > 0 ? { campaignRefs } : {}),
+    }
+    this.persist()
+  }
+
+  /**
+   * An ApplyDiscount the SDK made by itself — Commerce puts a campaign's
+   * whole set on — put back codes the shopper took off this cart
+   * (`removedCodes.refs`): they come straight off again, by their refs, and
+   * their gifts are not put in (`declined`; a gift a code that stays also
+   * gives is put in). Runs inside that ApplyDiscount's call, so nothing else
+   * of the cart's discount goes meanwhile; the read after the call shows
+   * what is left. Never throws.
+   */
+  private async takeRemovedCodesOff(sponsorId: number, cartId: string, opts: CartQueryOptions): Promise<void> {
+    const refs = removedOn(this.cartsBySponsor.get(sponsorId))?.refs ?? []
+    if (refs.length === 0) return
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const read: any = await this.readBackendCart(sponsorId, { cartId, opts })
+      const listed = Array.isArray(read?.applied_codes) ? appliedCodesOf(read.applied_codes) : []
+      const back = listed.filter((code) => refs.includes(code.ref))
+      if (back.length === 0) return
+      const cart = this.cartsBySponsor.get(sponsorId)
+      if (!cart || cart.cartId !== cartId) return
+      const kept = new Set(listed.filter((code) => !refs.includes(code.ref)).flatMap((code) => code.giftProductIds))
+      const given = new Set(back.flatMap((code) => code.giftProductIds).filter((id) => !kept.has(id)))
+      for (const gift of cart.gifts ?? []) {
+        if (!given.has(gift.productId)) continue
+        delete gift.added
+        gift.declined = true
+      }
+      this.persist()
+      for (const code of back) {
+        const answer = await gqlDeleteAppliedCode(cartId, code.ref, opts)
+        if (!answer.executed && typeof console !== 'undefined') {
+          console.warn(`[CartManager] a code the shopper took off came back with the campaign's and could not be taken off the cart of sponsor ${sponsorId}`, answer.message)
+        }
+      }
+    } catch (err) {
+      if (typeof console !== 'undefined') {
+        console.warn(`[CartManager] the codes the shopper took off could not be kept off the cart of sponsor ${sponsorId}`, err)
+      }
+    }
   }
 
   /**
@@ -2414,7 +2517,9 @@ export class CartManager extends EventTarget {
    * reference, with that campaign. A code nobody typed only on a brand one
    * of whose ways to pay takes codes (`automaticAllowed`). None at all on a
    * brand whose shopper took a code off with a × (`codesTakenOff`), or is
-   * taking one off.
+   * taking one off; not the page's code nor the campaign's reference the
+   * shopper took off this cart whole (`removedCodes`, a cart that does not
+   * list its codes).
    */
   private wantedDiscount(sponsorId: number): WantedDiscount | undefined {
     if (this.codesTakenOff.has(sponsorId) || this.codesComingOff.has(sponsorId)) return undefined
@@ -2424,7 +2529,10 @@ export class CartManager extends EventTarget {
     try {
       const configured = Configuration.isInitialized ? Configuration.get().discountCode : undefined
       const pageCode = configured ?? rememberedDiscountCode()
-      if (pageCode) return this.automaticAllowed(sponsorId) ? { code: pageCode } : undefined
+      if (pageCode) {
+        const wanted = { code: pageCode }
+        return this.automaticAllowed(sponsorId) && !removedWhole(this.cartsBySponsor.get(sponsorId), wanted) ? wanted : undefined
+      }
       return this.campaignWanted(sponsorId, this.hooks.campaignDiscount?.(sponsorId))
     } catch {
       return undefined
@@ -2445,7 +2553,9 @@ export class CartManager extends EventTarget {
     const campaignId = Number(from?.campaignId)
     if (!ref || !Number.isInteger(campaignId) || campaignId <= 0) return undefined
     if (!gatewayHas('discount_campaign') || !this.automaticAllowed(sponsorId)) return undefined
-    return { ref, campaignId }
+    const wanted = { ref, campaignId }
+    // The shopper took it off this cart whole (a cart that does not list its codes): not again.
+    return removedWhole(this.cartsBySponsor.get(sponsorId), wanted) ? undefined : wanted
   }
 
   /**
@@ -2608,7 +2718,9 @@ export class CartManager extends EventTarget {
     // A cart that still carries a code — named by its fields or only by its
     // `applied_codes` — gets none by itself: a code of a campaign's set the
     // shopper took off (`removeAppliedCode`) does not come back while another
-    // of the set is on the cart, this page load or the next.
+    // of the set is on the cart, this page load or the next. (On a cart
+    // without any, the set goes on, and what the shopper took off comes
+    // straight off again: `takeRemovedCodesOff`.)
     if (!now?.cartId || now.items.length === 0 || cartDiscountKey(now) || carriesAppliedCodes(now)) return false
     if (!this.shouldAskDiscount(sponsorId, now.cartId, wantedKey(wanted))) return false
     const outcome = await this.assertDiscount(sponsorId, wanted, refresh, false)
@@ -2852,6 +2964,8 @@ export class CartManager extends EventTarget {
           this.persist()
         }
       }
+      // A code nobody asked for by name (a campaign's set, the page's own): what the shopper took off this cart stays off.
+      if (outcome.status === 'applied' && !call.asked) await this.takeRemovedCodesOff(sponsorId, cartId, opts)
       if (outcome.status !== 'applied' && typeof console !== 'undefined') {
         // The purchase goes on without the discount: said here; a field that asked says it to the shopper.
         const what = wanted.ref !== undefined ? 'the campaign\'s discount code' : `discount code "${wanted.code}"`

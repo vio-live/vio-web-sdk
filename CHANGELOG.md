@@ -41,8 +41,13 @@ and *when*, and links there.
   brand's promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only
   locked promotions are left. After a ×, no code goes on that brand's cart by itself for the rest of the page
   load (other brands' carts still get theirs), nor on a later one while the cart still carries a code, and a
-  new campaign reference does not take off the codes the shopper kept. A gateway without the list: the code is
-  one row with «Fjern», as before.
+  new campaign reference does not take off the codes the shopper kept. A code taken off does not come back on a
+  later page load either: its ref is kept with the cart (`removedCodes`, for that backend cart), and when the
+  SDK puts the campaign's set on the cart again — Commerce puts the whole set on — it comes straight off by its
+  ref, and its gift is not put in; a new code of the set stays. The same for every code a removal without a ref
+  takes off (`removeDiscountCode()`). Forgotten when the cart is emptied or gets another backend cart. A gateway
+  without the list: the code is one row with «Fjern», as before, and once taken off, neither the page's code
+  nor that campaign reference goes on that cart by itself again (a new reference does).
 - **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
   name and «Følger med kjøpet ditt · 1 stk» under it; its price, struck through over «Gratis», is a column of its
   own on the right, in the middle of the line. No steppers and no × (its pill takes it off; with more than one
@@ -305,6 +310,9 @@ and *when*, and links there.
   før-pris (it counts the cut now), and shows on a cart whose only saving is a cut. A code that takes money off,
   or gives a gift, and frees the delivery is now two pills (two × that both take the code off): a host that
   counted the pills, or `discount_remove` clicks per code, sees two for it.
+- **A code the shopper takes off stays off on the next page loads.** The carts in storage carry a new field,
+  `removedCodes` (`Vio.cart.getCart(...)`): a shopper who took the campaign's code off no longer gets it back
+  by reloading. The campaign's other codes, and new ones, still go on.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

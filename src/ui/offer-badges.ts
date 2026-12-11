@@ -12,7 +12,8 @@
  *
  * The host component adds `offerBadgeStyles` to its styles and places the
  * pieces: `.offer-badges` is a column (`--vio-offer-align`: `flex-start` on
- * the photo, `flex-end` on the video).
+ * the photo, `flex-end` on the video). The percentage is in the red a lowered
+ * price has (`--vio-promo-price-color`; `--vio-offer-accent` sets it apart).
  */
 import { css, html, nothing, svg, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from 'lit'
 import { timeLeftUntil, type TimeLeft } from '../core/campaign-offer.js'
@@ -181,7 +182,7 @@ export const offerBadgeStyles = css`
     box-shadow: 0 1px 4px rgba(0, 0, 0, var(--vio-offer-shadow, .25));
   }
   .offer-badge svg { flex: none; }
-  .offer-badge.percent { padding: 5px 9px; font-size: 12px; letter-spacing: .04em; background: var(--vio-offer-accent, #8f7318); color: #fff; }
+  .offer-badge.percent { padding: 5px 9px; font-size: 12px; letter-spacing: .04em; background: var(--vio-offer-accent, var(--vio-promo-price-color, #c40000)); color: #fff; }
   .offer-badge.free { background: #e8efe6; color: #2d4b33; }
   .offer-badge.gift { background: #fff; color: #1a1a1a; }
   .offer-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }

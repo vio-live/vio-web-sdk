@@ -203,7 +203,9 @@ export const reelComing = (at: -1 | 0 | 1, shape: ReelSlideShape) => html`
 
 /**
  * The shapes. Sizes are the real parts' (measured on the reel, 2026-12-10):
- * a shape and the part that takes its place fill the same box.
+ * a shape and the part that takes its place fill the same box — in the reel's
+ * own units (`--_u`, `--_title`: the row of cards and the title follow the
+ * frame's width), so they still do in a narrow frame.
  */
 export const reelSkeletonStyles = css`
   /* A card's blocks are the theme's: its muted ground, a little nearer its text; the highlight is the card's own ground. */
@@ -225,20 +227,20 @@ export const reelSkeletonStyles = css`
   .card.loading { overflow: hidden; cursor: default; }
   /* The shapes lie over the text's place (the same box: the text's own padding), out of its flow. */
   .card .txt { position: relative; }
-  .sk-set { position: absolute; inset: 8px 8px 8px 0; display: flex; flex-direction: column; pointer-events: none; }
+  .sk-set { position: absolute; inset: calc(8 * var(--_u)) calc(8 * var(--_u)) calc(8 * var(--_u)) 0; display: flex; flex-direction: column; pointer-events: none; }
   /* The product is here: its shapes go, as its text comes in over the same places. */
   .card:not(.loading) .sk-set { opacity: 0; }
-  .sk-brand { width: 38%; height: 8px; margin: 2.3px 0; }
-  .sk-name { width: 86%; height: 10px; margin: 3.25px 0; }
+  .sk-brand { width: 38%; height: calc(8 * var(--_u)); margin: calc(2.3 * var(--_u)) 0; }
+  .sk-name { width: 86%; height: calc(10 * var(--_u)); margin: calc(3.25 * var(--_u)) 0; }
   .sk-name-2 { width: 54%; }
-  .sk-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sk-row { display: flex; align-items: center; gap: calc(6 * var(--_u)); min-width: 0; }
   /* In a narrow card the blocks of a row give way, like the words they stand for. */
   .sk-row .sk { flex: 0 1 auto; min-width: 0; }
-  .sk-prices { height: 26.6px; margin-top: 2px; }
-  .sk-price { width: 62px; height: 17px; }
-  .sk-was { width: 34px; height: 9px; }
-  .sk-tags { height: 20.6px; margin-top: 4px; }
-  .sk-tag { width: 90px; height: 20.6px; border-radius: 0; }
+  .sk-prices { height: calc(26.6 * var(--_u)); margin-top: calc(2 * var(--_u)); }
+  .sk-price { width: calc(62 * var(--_u)); height: calc(17 * var(--_u)); }
+  .sk-was { width: calc(34 * var(--_u)); height: calc(9 * var(--_u)); }
+  .sk-tags { height: calc(20.6 * var(--_u)); margin-top: calc(4 * var(--_u)); }
+  .sk-tag { width: calc(90 * var(--_u)); height: calc(20.6 * var(--_u)); border-radius: 0; }
   /* The one highlight: a band of the card's own ground crossing it, so every block lights as it passes. */
   .card.loading::before {
     content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
@@ -285,8 +287,9 @@ export const reelSkeletonStyles = css`
   /* A column, so the two lines keep their margins apart (as two lines of text keep their own height). */
   .pending .names { display: flex; flex-direction: column; align-items: flex-start; }
   .sk-whose { width: 72px; height: 8px; margin: 3px 0; }
-  .sk-title { width: 150px; max-width: 100%; height: 12px; margin: 3.4px 0; }
-  .sk-label { width: 98px; height: 9px; }
+  /* A line of the title: its block is .8 of the letter's size, in the middle of the line (1.25). */
+  .sk-title { width: 150px; max-width: 100%; font-size: var(--_title); height: .8em; margin: .225em 0; }
+  .sk-label { width: calc(98 * var(--_u)); height: calc(9 * var(--_u)); }
 
   /* The first surface took the place of the reel's own shapes, where they were: its row of cards was already
      there and does not come in again (data-carried) — what is new in the row does. */
@@ -339,12 +342,12 @@ export const reelSkeletonStyles = css`
   .coming-title {
     position: relative; max-width: 100%;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-size: 15px; line-height: 1.25;
+    font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-size: var(--_title); line-height: 1.25;
     -webkit-user-select: none; user-select: none;
   }
   .coming-words { visibility: hidden; }
-  .coming-title .sk { position: absolute; left: 0; top: 3.4px; width: 150px; max-width: 100%; height: 12px; }
-  .coming-title .sk + .sk { top: 22.15px; width: 108px; }
+  .coming-title .sk { position: absolute; left: 0; top: .225em; width: 150px; max-width: 100%; height: .8em; }
+  .coming-title .sk + .sk { top: 1.475em; width: 108px; }
   /* The room the frame's own buttons take, top right (they stay as they are): the title wraps before them. */
   .coming-room { flex: 0 0 auto; height: 36px; width: calc(var(--_c, 2) * 36px + (var(--_c, 2) - 1) * 4px); }
   .coming-bottom { position: absolute; left: 0; right: 0; bottom: 0; }
@@ -357,12 +360,12 @@ export const reelSkeletonStyles = css`
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .coming-band { background: linear-gradient(to top, rgba(0,0,0,.62) 55%, rgba(0,0,0,.372) 78%, transparent); }
   }
-  .coming-carousel { position: relative; padding: 12px 0; }
-  .coming-label { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; margin-bottom: 0; }
-  .sk-count { width: 94px; height: 9px; margin-right: 76px; }
-  .coming-rail { display: flex; gap: 9px; height: 132px; padding: 0 14px; overflow: hidden; }
+  .coming-carousel { position: relative; padding: calc(12 * var(--_u)) 0; }
+  .coming-label { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 calc(14 * var(--_u)); margin-bottom: 0; }
+  .sk-count { width: calc(94 * var(--_u)); height: calc(9 * var(--_u)); margin-right: 76px; }
+  .coming-rail { display: flex; gap: calc(9 * var(--_u)); height: calc(132 * var(--_u)); padding: 0 calc(14 * var(--_u)); overflow: hidden; }
   .coming-card {
-    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: 132px;
+    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: calc(132 * var(--_u));
     display: flex; padding: 0; overflow: hidden; opacity: .4;
     background: var(--vio-color-surface, #fff); border-radius: var(--_card-radius);
   }
@@ -373,10 +376,11 @@ export const reelSkeletonStyles = css`
   /* …and the row stands on that card, as far as the real row can go (the last ones cannot get to its start). */
   .coming-card:first-child {
     --_w: min(var(--vio-reel-card-width, 95.3%), 384px);
-    margin-left: calc(-1 * min(var(--_k, 0) * (var(--_w) + 9px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 9px - 100%)));
+    --_g: calc(9 * var(--_u));
+    margin-left: calc(-1 * min(var(--_k, 0) * (var(--_w) + var(--_g)), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * var(--_g) - 100%)));
   }
-  .coming-img { flex: 0 0 auto; align-self: center; width: 72px; height: 96px; margin: 0 10px; background: var(--_sk); }
-  .coming-txt { position: relative; min-width: 0; flex: 1; padding: 8px 8px 8px 0; }
+  .coming-img { flex: 0 0 auto; align-self: center; width: calc(72 * var(--_u)); height: calc(96 * var(--_u)); margin: 0 calc(10 * var(--_u)); background: var(--_sk); }
+  .coming-txt { position: relative; min-width: 0; flex: 1; padding: calc(8 * var(--_u)) calc(8 * var(--_u)) calc(8 * var(--_u)) 0; }
   .coming-bar {
     display: flex; align-items: center; gap: 10px; height: calc(24px + max(14px, env(safe-area-inset-bottom)));
     padding: 0 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));

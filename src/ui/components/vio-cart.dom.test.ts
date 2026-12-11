@@ -106,6 +106,7 @@ describe('vio-cart — the totals scroll with the lines, the buttons stay at the
     const el = await open(['Vipps'])
     const footer = el.shadowRoot!.querySelector('.footer')!
     expect(footer.querySelector('.subtotal-row, .shipping-row, .total-row, .discount-list, .highlights')).toBeNull()
-    expect(footer.querySelector('.checkout-btn')).toBeTruthy()
+    // A Vipps-only brand: its button is the way to pay («Til kassen» is not drawn for it).
+    expect(footer.querySelector('.vipps-btn, .vipps-btn-official')).toBeTruthy()
   })
 })

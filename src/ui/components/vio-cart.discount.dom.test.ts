@@ -8,9 +8,11 @@
  *
  * How it shows: a line the code takes something off has its list price
  * struck through and then what it costs — «Gratis» when the code gives it
- * away, and then its «+» does nothing (a gift is one unit). A cart of the
- * gift alone costs nothing: nothing in the footer starts a payment for it,
- * and a line says why. A cart without a discount is drawn as it always was.
+ * away, and then it is a gift line: «GAVE» over its name, «Følger med
+ * kjøpet ditt · 1 stk» under it, no steppers and no × (a gift is one unit,
+ * and comes off with its code). A cart of the gift alone costs nothing:
+ * nothing in the footer starts a payment for it, and a line says why. A cart
+ * without a discount is drawn as it always was.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, unmountAll, settle } from '../test-harness.js'
@@ -93,7 +95,7 @@ describe('what is paid', () => {
 })
 
 describe('how a line shows', () => {
-  it('the gift: its list price struck through, then «Gratis» — and its «+» does nothing', async () => {
+  it('the gift: its list price struck through, then «Gratis» — and nothing to raise or take out on the line', async () => {
     const adjust = vi.spyOn(Vio.cart, 'adjustQuantity').mockImplementation(() => {})
     const el = await cart([CREAM, MASK])
     const [cream, mask] = lines(el)
@@ -102,15 +104,8 @@ describe('how a line shows', () => {
     expect(text(mask!.querySelector('.item-price .net-price'))).toBe('Gratis')
     // To a screen reader the struck price is «Ordinær pris 52 Kr».
     expect(text(mask!.querySelector('.item-price .list-price'))).toBe('Ordinær pris 52 Kr')
-    expect(plus(mask!).disabled).toBe(true)
-    expect(plus(mask!).title).toBe('Maks én gave per bestilling')
-    plus(mask!).click()
-    expect(adjust).not.toHaveBeenCalled()
-
-    // It can be taken out, like any line.
-    const removeItem = vi.spyOn(Vio.cart, 'removeItem').mockImplementation(() => {})
-    mask!.querySelector<HTMLButtonElement>('[data-vio-cta="remove"]')!.click()
-    expect(removeItem).toHaveBeenCalledWith('m', SPONSOR)
+    // A gift line: no steppers and no × — its code's pill takes it off.
+    expect(mask!.querySelector('[data-vio-cta="quantity_plus"], [data-vio-cta="quantity_minus"], [data-vio-cta="remove"]')).toBeNull()
 
     // The line beside it is a line like any other.
     expect(text(cream!.querySelector('.item-price'))).toBe('349 Kr')
@@ -141,6 +136,9 @@ describe('a cart of a gift alone', () => {
   it('nothing to pay: «Til kassen» is off, nothing starts a payment, and a line says what to do', async () => {
     const express = vi.spyOn(Vio.checkout, 'startVippsExpress').mockResolvedValue({ payment_url: 'https://vipps.test' } as any)
     const el = await cart([MASK])
+    // A brand that takes more than Vipps: «Til kassen» is drawn (a Vipps-only brand has only its button).
+    el.availableMethods = ['Vipps', 'Kustom']
+    await settle(el)
     const opened = vi.fn()
     el.addEventListener('vio:checkout-open', opened)
 
@@ -158,6 +156,8 @@ describe('a cart of a gift alone', () => {
 
   it('with something to pay beside it, the cart is paid as any other — and says nothing', async () => {
     const el = await cart([CREAM, MASK])
+    el.availableMethods = ['Vipps', 'Kustom']
+    await settle(el)
     const opened = vi.fn()
     el.addEventListener('vio:checkout-open', opened)
     const checkout = el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!

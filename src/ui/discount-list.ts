@@ -6,13 +6,19 @@
  * green, so what the shopper gets reads at a glance and none of it looks like
  * a field still to fill in.
  *
+ * With a gateway that lists the cart's codes one by one (`applied_codes`)
+ * they are pills in a wrap — one per code, each with its × that takes off
+ * only that one, and the promotions and free shippings that apply, without
+ * one (`discountPills`, `renderDiscountPills`). Without it, rows, as before.
+ *
  * Pure: the entries are worked out from the carts' answers
  * (`discountListEntries`), the cart element draws them (`renderDiscountList`).
  */
 
 import { css, html, nothing } from 'lit'
 import type { DiscountPart } from '../core/promotions.js'
-import type { CartShippingDiscount } from '../core/cart/types.js'
+import type { CartAppliedCode, CartShippingDiscount } from '../core/cart/types.js'
+import { appliedCodeSaving } from '../core/cart/applied-codes.js'
 import { formatPrice } from '../core/types.js'
 import { DISCOUNT_TEXT, percentText } from './discount-texts.js'
 
@@ -103,6 +109,88 @@ function listEntries(input: DiscountListInput): DiscountListEntry[] {
   return entries
 }
 
+/** One pill of «Dine rabatter» (a gateway that lists the codes one by one). */
+export interface DiscountPill {
+  /** `gift`: a code that gives a product away; `shipping`: a free shipping; `code`: a code that takes money off; `promotion`: the brand's own. */
+  kind: 'promotion' | 'gift' | 'shipping' | 'code'
+  title: string
+  /** What it takes off («−179 Kr»); empty when not known, or not shown (a brand that shows its lowest price). */
+  value: string
+  /**
+   * Its ×: the cart it is on and the code's ref — without a ref, the cart's
+   * code as a whole («Fjern»). Absent: not the shopper's to take off (a
+   * promotion, the campaign's free shipping).
+   */
+  remove?: { sponsorId: number; ref?: string; label: string }
+}
+
+/** What tells one pill's × from another's (its removal in flight, its failure). */
+export function pillKey(remove: NonNullable<DiscountPill['remove']>): string {
+  return `${remove.sponsorId}:${remove.ref ?? ''}`
+}
+
+/**
+ * The pill of one code of a cart, from what Commerce says of it: «Gratis
+ * gave» for a code that gives a product away, else «Gratis frakt» for the
+ * code whose free shipping the cart's is, else its text when the shopper may
+ * see it — or `campaignLabel` — with what it takes off: the goods (a gift's
+ * value included) and, the code whose free shipping it is, the shipping (the
+ * cart's `CODE` entry of `shipping_discounts`).
+ */
+export function codePill(
+  code: CartAppliedCode,
+  ctx: {
+    sponsorId: number
+    shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null
+    /** What a code whose text is not shown is called («Kampanjekode»). */
+    campaignLabel: string
+    currency?: string
+    amounts?: boolean
+  },
+): DiscountPill {
+  const off = appliedCodeSaving(code, ctx.shippingDiscounts)
+  const value = ctx.amounts !== false && off > 0 ? minus(off, ctx.currency) : ''
+  const sponsorId = ctx.sponsorId
+  if (code.giftProductIds.length > 0) {
+    return { kind: 'gift', title: DISCOUNT_TEXT.giftPill, value, remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeGiftLabel } }
+  }
+  if (code.freeShipping) {
+    return { kind: 'shipping', title: DISCOUNT_TEXT.freeShipping, value, remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeShippingLabel } }
+  }
+  return {
+    kind: 'code',
+    title: code.code || ctx.campaignLabel,
+    value,
+    remove: { sponsorId, ref: code.ref, label: code.code ? `${DISCOUNT_TEXT.fieldRemoveLabel} ${code.code}` : DISCOUNT_TEXT.fieldRemoveLabel },
+  }
+}
+
+/**
+ * The pills, in the order they show: the promotions that apply, the codes
+ * (`codes`, one pill each, worked out per cart), the free shippings of the
+ * brand's promotion and of the campaign.
+ */
+export function discountPills(input: {
+  parts: ReadonlyArray<DiscountPart>
+  codes: ReadonlyArray<DiscountPill>
+  shippingDiscounts?: ReadonlyArray<CartShippingDiscount>
+  currency?: string
+  amounts?: boolean
+}): DiscountPill[] {
+  const amounts = input.amounts !== false
+  const pills: DiscountPill[] = []
+  for (const part of input.parts) {
+    if (part.kind !== 'promotion' || !(part.amount > 0)) continue
+    pills.push({ kind: 'promotion', title: part.title || DISCOUNT_TEXT.promotionRow, value: amounts ? minus(part.amount, input.currency) : '' })
+  }
+  pills.push(...input.codes)
+  for (const d of Array.isArray(input.shippingDiscounts) ? input.shippingDiscounts : []) {
+    if (d?.source !== 'PROMOTION' && d?.source !== 'CAMPAIGN') continue
+    pills.push({ kind: 'shipping', title: DISCOUNT_TEXT.freeShipping, value: amounts && amountOf(d) > 0 ? minus(amountOf(d), d.currency || input.currency) : '' })
+  }
+  return pills
+}
+
 /** «Du sparer»: what the discounts and the free shipping take off together; 0 without any. */
 export function savingsOf(parts: ReadonlyArray<DiscountPart>, shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null): number {
   const goods = parts.reduce((sum, p) => sum + (p.amount > 0 ? p.amount : 0), 0)
@@ -116,6 +204,20 @@ const ICONS = {
   truck: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h11v10H3z"></path><path d="M14 9h4l3 3v4h-7"></path><circle cx="7" cy="17" r="2"></circle><circle cx="17" cy="17" r="2"></circle></svg>`,
   lock: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>`,
 }
+
+/** The pills' icons (thinner, smaller): a gift, a truck, a tag, a tick, and the ×. */
+const PILL_ICONS = {
+  gift: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11h18v10H3z"></path><path d="M2 7h20v4H2z"></path><path d="M12 7v14"></path><path d="M12 7c-2-4-6-4-6-1.5S9 7 12 7c3 0 6-1 6-1.5S14 3 12 7z"></path></svg>`,
+  truck: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h12v10H2z"></path><path d="M14 9h4l4 4v3h-8z"></path><circle cx="6" cy="17.5" r="1.8"></circle><circle cx="18" cy="17.5" r="1.8"></circle></svg>`,
+  tag: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg>`,
+  check: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>`,
+  close: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>`,
+}
+
+/** The gift's icon, for the badge over a gift line. */
+export const GIFT_ICON = PILL_ICONS.gift
+
+const PILL_ICON: Record<DiscountPill['kind'], keyof typeof PILL_ICONS> = { gift: 'gift', shipping: 'truck', code: 'tag', promotion: 'check' }
 
 /** The list, or nothing without rows. `onRemove`: the code's «Fjern»; `removing`: it is being taken off. */
 export function renderDiscountList(entries: ReadonlyArray<DiscountListEntry>, opts: { onRemove?: () => void; removing?: boolean } = {}) {
@@ -145,6 +247,63 @@ export function renderDiscountList(entries: ReadonlyArray<DiscountListEntry>, op
           : ''}
       </div>`
     })}
+  </div>`
+}
+
+/**
+ * «Dine rabatter» as pills: one per discount that applies, each code's with
+ * its ×; under them the promotions still locked, as rows. Without a pill
+ * but with locked ones: «Ingen aktive rabatter» in their place. Nothing at
+ * all without either. `removing(pill)`: its code is being taken off;
+ * `busy`: a code is (every × waits); `error`: what to say under them.
+ */
+export function renderDiscountPills(
+  pills: ReadonlyArray<DiscountPill>,
+  locked: ReadonlyArray<DiscountListEntry>,
+  opts: { onRemove?: (pill: DiscountPill) => void; removing?: (pill: DiscountPill) => boolean; busy?: boolean; error?: string } = {},
+) {
+  if (pills.length === 0 && locked.length === 0) return nothing
+  return html`<div class="discount-list is-pills" part="discount-list" role="group" aria-label=${DISCOUNT_TEXT.discountListLabel}>
+    <p class="discount-list-heading" part="discount-list-heading">${DISCOUNT_TEXT.discountListLabel}</p>
+    ${pills.length > 0
+      ? html`<ul class="discount-pills" part="discount-pills">
+          ${pills.map((pill) => {
+            const removing = !!opts.removing?.(pill)
+            const removable = !!pill.remove && !!opts.onRemove
+            return html`<li
+              class=${`discount-pill is-${pill.kind}${removable ? ' has-remove' : ''}${removing ? ' is-removing' : ''}`}
+              part=${`discount-pill discount-pill-${pill.kind}`}
+            >
+              <span class="discount-pill-icon">${PILL_ICONS[PILL_ICON[pill.kind]]}</span>
+              <span class=${pill.kind === 'code' ? 'discount-pill-title discount-code' : 'discount-pill-title'} part="discount-pill-title">${pill.title}</span>
+              ${pill.value ? html`<span class="discount-pill-value" part="discount-pill-value">${pill.value}</span>` : ''}
+              ${removable
+                ? html`<button
+                    type="button"
+                    class="discount-pill-remove"
+                    part="discount-pill-remove"
+                    data-vio-cta="discount_remove"
+                    data-vio-cta-label=${pill.remove!.label}
+                    aria-label=${pill.remove!.label}
+                    aria-busy=${removing ? 'true' : 'false'}
+                    ?disabled=${removing || !!opts.busy}
+                    @click=${() => opts.onRemove!(pill)}
+                  >${PILL_ICONS.close}</button>`
+                : ''}
+            </li>`
+          })}
+        </ul>`
+      : html`<p class="discount-none" part="discount-none">${DISCOUNT_TEXT.noDiscounts}</p>`}
+    ${locked.map(
+      (entry) => html`<div class="discount-entry is-locked" part="discount-entry discount-locked">
+        <span class="discount-entry-icon">${ICONS.lock}</span>
+        <span class="discount-entry-text">
+          <span class="discount-entry-title" part="discount-entry-title">${entry.title}</span>
+          <span class="discount-entry-detail" part="discount-entry-detail">${entry.detail}</span>
+        </span>
+      </div>`,
+    )}
+    ${opts.error ? html`<p class="discount-pill-error" part="discount-error" role="alert">${opts.error}</p>` : ''}
   </div>`
 }
 
@@ -183,11 +342,11 @@ export const freeShippingNoteStyles = css`
   .free-shipping-code { font-weight: 700; color: var(--vio-discount-strong, #27500a); overflow-wrap: anywhere; }
 `
 
-/** «Du sparer 1 106 Kr», or nothing when nothing is saved. */
+/** «Du sparer 1 106 Kr» — a plain green row between «Frakt» and «Totalt» — or nothing when nothing is saved. */
 export function renderSavingsRow(savings: number, currency?: string) {
   if (!(savings > 0)) return nothing
   return html`<div class="savings-row" part="cart-savings">
-    <span>${DISCOUNT_TEXT.youSave}</span>
+    <span class="savings-label">${DISCOUNT_TEXT.youSave}</span>
     <span class="savings-value">${formatPrice(savings, currency)}</span>
   </div>`
 }
@@ -195,7 +354,9 @@ export function renderSavingsRow(savings: number, currency?: string) {
 /**
  * Its styles; add to the cart's own. The soft green is themable:
  * `--vio-discount-bg`, `--vio-discount-border`, `--vio-discount-color`,
- * `--vio-discount-strong`.
+ * `--vio-discount-strong`; the pills on their own with
+ * `--vio-discount-pill-bg`, `--vio-discount-pill-border` and
+ * `--vio-discount-pill-color`, and «Du sparer» with `--vio-saving-color`.
  */
 export const discountListStyles = css`
   .discount-list { margin: 0 0 var(--vio-space-md, 16px); }
@@ -240,17 +401,76 @@ export const discountListStyles = css`
     cursor: pointer;
   }
   .discount-entry-remove:disabled { opacity: 0.45; cursor: not-allowed; }
+  .discount-list.is-pills .discount-list-heading {
+    margin: 0 0 8px;
+    color: var(--vio-color-text-secondary, #5f5f5f);
+  }
+  .discount-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .discount-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    height: 22px;
+    max-width: 100%;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--vio-discount-pill-bg, #f1f6ec);
+    border: 1px solid var(--vio-discount-pill-border, #cfe0c3);
+    color: var(--vio-discount-pill-color, #2d4b33);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .discount-pill.has-remove { padding-right: 1px; }
+  .discount-pill.is-removing { opacity: 0.55; }
+  .discount-pill-icon { display: inline-flex; flex: 0 0 auto; }
+  .discount-pill-icon svg { width: 10px; height: 10px; }
+  .discount-pill-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .discount-pill-value { font-weight: 500; }
+  .discount-pill-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .discount-pill-remove svg { width: 8px; height: 8px; }
+  .discount-pill-remove:hover:not(:disabled) { background: rgba(45, 75, 51, 0.1); }
+  .discount-pill-remove:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+  .discount-pill-remove:disabled { opacity: 0.45; cursor: not-allowed; }
+  .discount-none {
+    margin: 0;
+    font-size: 12px;
+    color: var(--vio-color-text-secondary, #6b6b6b);
+  }
+  .discount-list.is-pills .discount-entry.is-locked { margin: 8px 0 0; }
+  .discount-pill-error {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--vio-color-error, #b42318);
+  }
   .savings-row {
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    margin: 8px 0;
-    padding: 10px 12px;
-    border-radius: var(--vio-radius-md, 6px);
-    background: var(--vio-discount-bg, #f3f8ee);
-    border: 1px solid var(--vio-discount-border, #dcebc8);
-    color: var(--vio-discount-color, #3b6d11);
+    align-items: baseline;
+    margin: -4px 0 0;
+    font-size: 13px;
     font-weight: 600;
+    color: var(--vio-saving-color, #2f6b2f);
   }
-  .savings-value { font-size: 18px; color: var(--vio-discount-strong, #27500a); }
 `

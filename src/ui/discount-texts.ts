@@ -42,6 +42,12 @@ export const DISCOUNT_TEXT = {
   giftMaxOneShort: 'Maks én gave per bestilling',
   /** On a product's page when the product is the cart's gift already: «Legg i handlekurv» is off. */
   giftInCart: 'Produktet er allerede med som gave. Maks én gave per bestilling.',
+  /** The badge over a gift line's name in the cart. */
+  giftBadge: 'GAVE',
+  /** Under a gift line's name, before its units («Følger med kjøpet ditt · 1 stk»). */
+  giftLineNote: 'Følger med kjøpet ditt',
+  /** After a count of units («1 stk»). */
+  units: 'stk',
 
   // ── With a code on the cart, only Vipps ───────────────────────────────────
   /** Under the ways to pay that are off while a discount code is on the cart (they would charge list prices). */
@@ -88,6 +94,14 @@ export const DISCOUNT_TEXT = {
   discountsTotal: 'Rabatter',
   /** What the discounts and the free shipping save together. */
   youSave: 'Du sparer',
+  /** In «Dine rabatter» when none of the cart's discounts applies (only promotions still locked). */
+  noDiscounts: 'Ingen aktive rabatter',
+  /** The pill of a code that gives a product away. */
+  giftPill: 'Gratis gave',
+  /** What the × of the gift's pill is, read out. */
+  removeGiftLabel: 'Fjern gave-rabatt',
+  /** What the × of the free shipping's pill is, read out. */
+  removeShippingLabel: 'Fjern gratis frakt',
 
   // ── Why a code was refused (said for a code the shopper typed; never for the page's own) ──
   couponNotFound: 'Rabattkoden finnes ikke.',

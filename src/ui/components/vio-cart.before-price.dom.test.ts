@@ -91,6 +91,9 @@ describe('the footer', () => {
 
   it('no row adds the cuts up: the rows are the ones a cart always had, then «Til kassen»', async () => {
     const el = await cart([{ ...CREAM, shipping: rate(49) }, BALM])
+    // A brand that takes more than Vipps: «Til kassen» is drawn (a Vipps-only brand has only its button).
+    el.availableMethods = ['Vipps', 'Kustom']
+    await settle(el)
     expect(el.shadowRoot!.textContent).not.toMatch(/Du sparer/i)
     const order = [...el.shadowRoot!.querySelectorAll('.summary > div, .footer > .checkout-btn')].map((n) => n.className)
     expect(order).toEqual(['subtotal-row', 'shipping-row', 'total-row', 'checkout-btn'])

@@ -246,7 +246,8 @@ describe('typing a code', () => {
     expect(plus.disabled).toBe(false)
     plus.click()
     expect(adjust).toHaveBeenCalledWith('c', SPONSOR, 1)
-    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!.disabled).toBe(false)
+    // A Vipps-only brand pays with its Vipps button («Til kassen» is not drawn for it).
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.vipps-btn')!.disabled).toBe(false)
 
     cartCode = 'SOMMER10'
     answer.resolve(applied('SOMMER10'))
@@ -293,7 +294,8 @@ describe('typing a code', () => {
     expect(codeInList(el)).toBe(false)
     expect(text(el.shadowRoot!.querySelector('.subtotal-row'))).toBe(before)
     expect(el.shadowRoot!.querySelector('.discount-row, .cart-notice, .line-list-price')).toBeNull()
-    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!.disabled).toBe(false)
+    // A Vipps-only brand pays with its Vipps button («Til kassen» is not drawn for it).
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.vipps-btn')!.disabled).toBe(false)
   })
 
   it('a refusal in words the SDK does not know, or something that is not a code: the generic sentence', async () => {
@@ -401,7 +403,8 @@ describe('the page\'s own code (discountCode) — nobody typed it', () => {
     expect(errorText(el)).toBeUndefined()
     expect(seen()).not.toContain('gratis_face_mask')
     expect(el.shadowRoot!.querySelector('.cart-notice, .discount-row')).toBeNull()
-    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!.disabled).toBe(false)
+    // A Vipps-only brand pays with its Vipps button («Til kassen» is not drawn for it).
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('.vipps-btn')!.disabled).toBe(false)
   })
 
   it('a code typed while the page\'s own is being asked is sent — and what comes of it is said', async () => {

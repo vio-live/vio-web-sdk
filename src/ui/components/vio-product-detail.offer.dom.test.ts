@@ -150,6 +150,7 @@ afterEach(async () => {
   unmountAll()
   Vio.cart.clearAllCarts()
   facade().cachedBootstrap = null
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -462,5 +463,129 @@ describe('vio-product-detail — a delivery the campaign frees', () => {
     expect(labels(el)).toEqual(['percent'])
     expect(text(shipping(el))).toBe('Frakt beregnes i kassen')
     expect(shipping(el)!.classList.contains('delivery-free')).toBe(false)
+  })
+})
+
+describe('vio-product-detail — the offer design with the pinned row: the price is in the first view', () => {
+  const panel = (el: HTMLElement) => root(el).querySelector<HTMLElement>('.modal')!
+  const under = (el: HTMLElement) => panel(el).style.getPropertyValue('--_offer-under')
+  const styles = () => [(VioProductDetail as any).styles].flat(Infinity).map((s: any) => s.cssText).join('\n') as string
+  const rect = (bottom: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect
+  /** Where the photo ends and where the line about the delivery ends, as a browser would lay them out. */
+  function layOut(photoEnds: number, lineEnds: number) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.classList.contains('carousel-track') || this.classList.contains('gallery-main')) return rect(photoEnds)
+      if (this.classList.contains('delivery-note')) return rect(lineEnds)
+      return rect(0)
+    })
+  }
+  async function draw(el: Detail) {
+    el.requestUpdate()
+    await settle(el)
+  }
+
+  it('what stands under the photo is written on the panel with every draw: the photo takes what is left above the row', async () => {
+    const el = await open({}, { showOffer: true, pinnedBuy: true })
+    // A name of three lines, the price row and the line about the delivery: 190.5 px.
+    layOut(514, 704.5)
+    await draw(el)
+    expect(under(el)).toBe('191px')
+    // A name of one line leaves the photo more.
+    layOut(571.5, 704.4)
+    await draw(el)
+    expect(under(el)).toBe('133px')
+    // Closed: nothing is kept for the next product.
+    el.open = false
+    await settle(el)
+    expect(under(el)).toBe('')
+  })
+
+  it('…and again when the name wraps anew', async () => {
+    let wraps: () => void = () => {}
+    const watched: Element[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(tell: () => void) {
+          wraps = tell
+        }
+        observe(el: Element) {
+          watched.push(el)
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const el = await open({}, { showOffer: true, pinnedBuy: true })
+    expect(watched.at(-1)).toBe(root(el).querySelector('.headline'))
+    layOut(500, 720)
+    wraps()
+    expect(under(el)).toBe('220px')
+  })
+
+  it('only with both: not without `show-offer`, nor with it when the row is not pinned', async () => {
+    layOut(514, 704.5)
+    const pinned = await open({}, { pinnedBuy: true })
+    expect(under(pinned)).toBe('')
+    expect(panel(pinned).classList.contains('offer')).toBe(false)
+    unmountAll()
+
+    const offer = await open({}, { showOffer: true })
+    expect(under(offer)).toBe('')
+    expect(root(offer).querySelector('.body')!.classList.contains('pins-buy')).toBe(false)
+    unmountAll()
+
+    const both = await open({ showOffer: true, pinnedBuy: true })
+    expect(under(both)).toBe('191px')
+    expect(root(both).querySelector('.modal.offer .body.pins-buy .gallery')).not.toBeNull()
+  })
+
+  it('the photo is as tall as the sheet leaves it — in the small-viewport unit, `vh` behind it —, never under 240 px, and shown whole', () => {
+    const css = styles()
+    expect(css).toMatch(/\.modal\.offer \{\s*--_offer-sheet: 92vh;\s*--_offer-top: 69px;\s*--_offer-under: 191px;/)
+    expect(css).toMatch(/@supports \(height: 1svh\) \{\s*\.modal\.offer \{ --_offer-sheet: 92svh; \}/)
+    const rule = css.match(/\.modal\.offer \.body\.pins-buy \.carousel-slide,\s*\.modal\.offer \.body\.pins-buy \.gallery-main \{([^}]*)\}/)?.[1] ?? ''
+    // Never taller than the page lets a photo be, never under the minimum.
+    expect(rule).toMatch(/max-height: min\(\s*var\(--vio-detail-image-max-height, 85vh\),\s*max\(\s*240px,/)
+    expect(rule).toContain('var(--_offer-sheet) - var(--_offer-top)')
+    expect(rule).toContain('env(safe-area-inset-bottom, 0px)')
+    expect(rule).toContain('var(--_offer-under)')
+    expect(css).toMatch(/\.modal\.offer \.body\.pins-buy \{ --vio-detail-image-fit: contain; \}/)
+  })
+
+  it('the first-time hint: its text above the whole bar when «Kjøp nå med Vipps» is above the row, the hand on the row', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: /pointer: coarse/.test(q), addEventListener() {}, removeEventListener() {} }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const el = await open({ showOffer: true, pinnedBuy: true, cartHint: true })
+    await new Promise((done) => setTimeout(done, 400))
+    await settle(el)
+    const hint = bar(el)!.querySelector('.qty-cta-row.hinted .cart-hint')!
+    expect(hint.querySelector('i')).not.toBeNull()
+    // The row comes after the Vipps button: what lifts the text over the bar.
+    expect(root(el).querySelector('.modal.offer .buy-bar > * + .qty-cta-row .cart-hint b')).toBe(hint.querySelector('b'))
+    expect(styles()).toMatch(
+      /\.modal\.offer \.buy-bar > \* \+ \.qty-cta-row \.cart-hint b \{\s*bottom: calc\(100% \+ var\(--vio-detail-button-height, 48px\) \+ 37px\);/,
+    )
+    // It takes no touch, wherever it is drawn.
+    expect(styles()).toMatch(/\.cart-hint \{[^}]*pointer-events: none;/)
+  })
+
+  it('…and right above the row, as always, when nothing is above it: without `show-offer`, or a brand without Vipps', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: /pointer: coarse/.test(q), addEventListener() {}, removeEventListener() {} }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const lifted = '.modal.offer .buy-bar > * + .qty-cta-row .cart-hint b'
+    const plain = await open({ pinnedBuy: true, cartHint: true })
+    await new Promise((done) => setTimeout(done, 400))
+    await settle(plain)
+    expect(bar(plain)!.querySelector('.qty-cta-row.hinted .cart-hint b')).not.toBeNull()
+    expect(root(plain).querySelector(lifted)).toBeNull()
+    unmountAll()
+
+    methods = ['Klarna']
+    const noVipps = await open({ showOffer: true, pinnedBuy: true, cartHint: true })
+    await new Promise((done) => setTimeout(done, 400))
+    await settle(noVipps)
+    expect(bar(noVipps)!.querySelector('.qty-cta-row.hinted .cart-hint b')).not.toBeNull()
+    expect(root(noVipps).querySelector(lifted)).toBeNull()
   })
 })

@@ -353,6 +353,9 @@ export class VioProductDetail extends LitElement {
   private readonly promotionTimer = new PromotionTimer(this)
   /** Keeps the countdown to the campaign's end right, second by second (`show-offer`). */
   private readonly offerClock = new OfferClock(this)
+  /** Tells when the name or the price takes another height: the photo's room follows it (`syncOfferPhotoRoom`). */
+  private offerRoomWatch: ResizeObserver | null = null
+  private offerRoomWatched: Element | null = null
   /** The price display's info note is open (ADR-0046). */
   @state() private priceNoteOpen = false
   /** What the click that opened the detail carried ('' when nothing), and for which product. */
@@ -1801,6 +1804,54 @@ export class VioProductDetail extends LitElement {
     }
     .modal.offer .carousel-dot.active { background: #111; }
 
+    /* With the buy row pinned (pinned-buy) the photo gives way to what is
+       under it: its 4:5 when the screen has the room, shorter when it has
+       not, so the name, the price with the countdown and the line about the
+       delivery are above the pinned row when the page opens. What is left of
+       the sheet's height after the bar at the top, the pinned row with Vipps
+       in it and what stands under the photo (--_offer-under: measured when
+       drawn — until then, a name of three lines). Never under 240 px, where
+       the labels and the dots still fit, and the photo is shown whole. */
+    .modal.offer {
+      --_offer-sheet: 92vh;
+      --_offer-top: 69px;
+      --_offer-under: 191px;
+    }
+    @supports (height: 1svh) {
+      .modal.offer { --_offer-sheet: 92svh; }
+    }
+    @media (min-width: 601px) {
+      .modal.offer { --_offer-sheet: 100vh; --_offer-top: 56px; }
+      @supports (height: 1svh) {
+        .modal.offer { --_offer-sheet: 100svh; }
+      }
+    }
+    .modal.offer .body.pins-buy { --vio-detail-image-fit: contain; }
+    .modal.offer .body.pins-buy .carousel-slide,
+    .modal.offer .body.pins-buy .gallery-main {
+      max-height: min(
+        var(--vio-detail-image-max-height, 85vh),
+        max(
+          240px,
+          calc(
+            var(--_offer-sheet) - var(--_offer-top) - 121px - max(12px, env(safe-area-inset-bottom, 0px)) -
+              var(--_offer-under) - 6px
+          )
+        )
+      );
+    }
+    /* The main photo over its thumbnails keeps the page's width when its height
+       is held: a browser may hold its proportion instead and draw it narrower. */
+    .modal.offer .body.pins-buy .gallery-main {
+      width: calc(
+        100% - 2 *
+          (
+            var(--vio-detail-image-inset, var(--vio-detail-padding-x, var(--vio-space-lg, 24px))) -
+              var(--vio-detail-padding-x, var(--vio-space-lg, 24px))
+          )
+      );
+    }
+
     .modal.offer .title-row { align-items: flex-start; gap: 12px; }
     .modal.offer .name { line-height: 1.2; letter-spacing: normal; }
     .modal.offer .stock { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; }
@@ -1830,6 +1881,12 @@ export class VioProductDetail extends LitElement {
     .modal.offer .qty-btn { width: 38px; height: 46px; padding: 0; }
     .modal.offer .qty-value { width: auto; }
     .modal.offer .add-to-cart { padding: 0 8px; font-weight: 700; letter-spacing: 0.18em; }
+    /* «Kjøp nå med Vipps» is above the pinned row here: the first-time hint's
+       text goes above the whole bar, over the page — on no button, nor on the
+       quantity — and the hand stays on «Legg i handlekurv». */
+    .modal.offer .buy-bar > * + .qty-cta-row .cart-hint b {
+      bottom: calc(100% + var(--vio-detail-button-height, 48px) + 37px);
+    }
 
     /* The folds: 52 px headings, one right after the other, 24 px under the buy block. */
     .modal.offer .purchase { gap: 24px; }
@@ -1932,6 +1989,7 @@ export class VioProductDetail extends LitElement {
     if (this.heroShownTimer) clearTimeout(this.heroShownTimer)
     this.heroShownTimer = null
     this.dropCartHint()
+    this.watchOfferRoom(null)
     Vio.cart.removeEventListener('change', this.boundCartChange)
     this.stopCtaClicks?.()
     this.stopCtaClicks = null
@@ -1966,6 +2024,7 @@ export class VioProductDetail extends LitElement {
       else this.revealActiveSlide()
     }
     this.measureLogo()
+    this.syncOfferPhotoRoom()
     this.announceLayout()
     // The first-time hint, where it is asked for: whether it may come up is asked again with every change.
     if (this.cartHint) this.syncCartHint()
@@ -2810,6 +2869,36 @@ export class VioProductDetail extends LitElement {
   /** The product page is drawn as the offer design (`show-offer`): the page says so, or the card that opened this product. */
   private get offerShown(): boolean {
     return this.showOffer || this.showOfferAsked
+  }
+
+  /**
+   * `show-offer` with the pinned row: how much stands under the photo down to
+   * the end of the line about the delivery — the name, the price, what the
+   * brand says under it — written on the panel (`--_offer-under`), so the
+   * photo takes the room that is left above the pinned row and no more: its
+   * whole 4:5 over a short name, less over a long one. Measured with every
+   * draw, and when the name wraps anew (a font that arrives, a narrower
+   * screen). Without both, nothing is written.
+   */
+  private syncOfferPhotoRoom(): void {
+    const panel = this.renderRoot.querySelector<HTMLElement>('.modal')
+    if (!panel) return
+    const on = this.open && this.offerShown && this.buyPinned
+    const photo = on ? this.renderRoot.querySelector('.gallery .carousel-track, .gallery .gallery-main') : null
+    const last = on ? this.renderRoot.querySelector('.buy > .delivery-note') : null
+    const under = photo && last ? Math.ceil(last.getBoundingClientRect().bottom - photo.getBoundingClientRect().bottom) : 0
+    if (under > 0) panel.style.setProperty('--_offer-under', `${under}px`)
+    else panel.style.removeProperty('--_offer-under')
+    this.watchOfferRoom(on ? this.renderRoot.querySelector('.headline') : null)
+  }
+
+  private watchOfferRoom(headline: Element | null): void {
+    if (headline === this.offerRoomWatched) return
+    this.offerRoomWatch?.disconnect()
+    this.offerRoomWatched = headline
+    if (!headline || typeof ResizeObserver !== 'function') return
+    this.offerRoomWatch ??= new ResizeObserver(() => this.syncOfferPhotoRoom())
+    this.offerRoomWatch.observe(headline)
   }
 
   /** A finger is what presses here: with a mouse the button needs no showing. */

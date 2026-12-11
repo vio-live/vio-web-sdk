@@ -58,4 +58,11 @@ export default defineConfig({
   // shared across entries, so it must live in ONE shared chunk. Disabling
   // splitting duplicates it and breaks Vio.init() reaching the components.
   external: ['lit', /^lit\//, 'graphql-request', 'react', 'react-dom'],
+  // tsup builds for Node by default, and `@lit/react` has a Node build (for
+  // server rendering) that never sets a prop on the element: `<VioReel
+  // experienceId={2}>` gave a `<vio-reel>` with no experience. What we bundle
+  // runs in the browser, so resolve packages as a browser does.
+  esbuildOptions(options) {
+    options.conditions = ['browser']
+  },
 })

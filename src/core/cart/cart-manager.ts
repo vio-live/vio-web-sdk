@@ -2054,16 +2054,30 @@ export class CartManager extends EventTarget {
    * code goes on this brand's cart by itself again this page load — other
    * brands' carts still get theirs (`codesTakenOff`) — and, while the cart
    * carries another code, not on a later load either (`putDiscount`).
-   * Whatever comes of it — taken off, refused, or the answer lost — the cart
-   * is read again and shows what the server has. Never throws.
+   *
+   * The cart is read first: the list this tab remembers is shared with the
+   * other tabs (storage) and may be old. The ref is sent only when the cart,
+   * as the server has it now, still lists it — one it no longer lists is
+   * already off (`removed`, nothing asked); a cart that cannot be read, or
+   * does not list its codes, gets nothing asked. Whatever comes of the
+   * request — taken off, refused, or the answer lost — the cart is read again
+   * and shows what the server has. Resolves `removed` when the code is not on
+   * the cart any more. Never throws.
    */
   async removeAppliedCode(sponsorId: number, ref: string): Promise<AppliedCodeRemoval> {
-    const cart = this.cartsBySponsor.get(sponsorId)
-    const entry = cart?.appliedCodes?.find((c) => c.ref === ref)
-    if (!cart || !entry) return { removed: false, status: 'refused', message: 'not on the cart' }
+    if (!this.cartsBySponsor.get(sponsorId)?.cartId) return { removed: false, status: 'refused', message: 'no backend cart' }
     this.codesComingOff.set(sponsorId, (this.codesComingOff.get(sponsorId) ?? 0) + 1)
     try {
-      const result = await this.takeAppliedCodeOff(sponsorId, cart, entry)
+      // What the cart carries now — not what this tab remembers of it.
+      const read = await this.rereadCart(sponsorId)
+      const cart = this.cartsBySponsor.get(sponsorId)
+      if (!read || !cart?.cartId) return { removed: false, status: 'failed', message: 'the cart could not be read' }
+      if (!Array.isArray(cart.appliedCodes)) return { removed: false, status: 'refused', message: 'the cart does not list its codes' }
+      const entry = cart.appliedCodes.find((c) => c.ref === ref)
+      // Already off (another tab, the shop): nothing to ask — the cart, just read, shows it gone.
+      const result: AppliedCodeRemoval = entry
+        ? await this.takeAppliedCodeOff(sponsorId, cart, entry)
+        : { removed: true, status: 'removed', message: 'not on the cart' }
       // Off: no code goes on this brand's cart by itself again this page load — only this brand's.
       if (result.removed) this.codesTakenOff.add(sponsorId)
       return result

@@ -119,15 +119,10 @@ describe('«Dine rabatter»: a pill per code', () => {
     expect($(el, '.discount-pill-remove')).toBeNull()
   })
 
-  it('a cart whose code the list does not name yet: one pill for it, whose × takes it off as «Fjern» does', async () => {
-    const remove = vi.spyOn(Vio.cart, 'removeDiscountCode').mockResolvedValue({ removed: true, carts: [] } as any)
-    const byRef = vi.spyOn(Vio.cart, 'removeAppliedCode')
+  it('a cart whose code the list does not name yet: one pill for it, without a × — a pill never takes the whole discount off', async () => {
     const el = await cart([{ ...DRESS, discount: 120 }], { discountCode: 'SOMMER10', appliedCodes: [] })
     expect(pills(el)).toEqual(['SOMMER10 −120 Kr'])
-    xOf($(el, '.discount-pill')!)!.click()
-    await settle(el)
-    expect(remove).toHaveBeenCalledWith(SPONSOR)
-    expect(byRef).not.toHaveBeenCalled()
+    expect(xOf($(el, '.discount-pill')!)).toBeNull()
   })
 
   it('«Ingen aktive rabatter» when the block shows only locked promotions; no block at all without any', async () => {

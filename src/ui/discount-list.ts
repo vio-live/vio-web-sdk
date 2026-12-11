@@ -117,16 +117,16 @@ export interface DiscountPill {
   /** What it takes off («−179 Kr»); empty when not known, or not shown (a brand that shows its lowest price). */
   value: string
   /**
-   * Its ×: the cart it is on and the code's ref — without a ref, the cart's
-   * code as a whole («Fjern»). Absent: not the shopper's to take off (a
-   * promotion, the campaign's free shipping).
+   * Its ×: the cart it is on and the code's ref — only that code comes off.
+   * Absent: no × — not the shopper's to take off here (a promotion, the
+   * campaign's free shipping, a code the cart does not list one by one).
    */
-  remove?: { sponsorId: number; ref?: string; label: string }
+  remove?: { sponsorId: number; ref: string; label: string }
 }
 
 /** What tells one pill's × from another's (its removal in flight, its failure). */
 export function pillKey(remove: NonNullable<DiscountPill['remove']>): string {
-  return `${remove.sponsorId}:${remove.ref ?? ''}`
+  return `${remove.sponsorId}:${remove.ref}`
 }
 
 /**

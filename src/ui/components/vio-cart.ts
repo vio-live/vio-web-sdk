@@ -1622,7 +1622,8 @@ export class VioCart extends LitElement {
    * each cart (`applied_codes`) — its × takes off only that one — and the
    * free shippings of the brand's promotion and of the campaign; the locked
    * promotions under them. A cart whose code the list does not name (yet):
-   * one pill for it, whose × takes it off as «Fjern» does.
+   * one pill for it, without a × — a pill never takes the whole discount
+   * off; the field's «Fjern» does.
    */
   private renderDiscountPills(
     carts: ReadonlyArray<SponsorCartState>,
@@ -1653,7 +1654,6 @@ export class VioCart extends LitElement {
           kind: onlyShipping ? 'shipping' : 'code',
           title: onlyShipping ? DISCOUNT_TEXT.freeShipping : cart.discountCode || campaignLabel,
           value: amounts && off > 0 ? `−${formatPrice(off, currency)}` : '',
-          remove: { sponsorId: cart.sponsorId, label: onlyShipping ? DISCOUNT_TEXT.removeShippingLabel : DISCOUNT_TEXT.fieldRemoveLabel },
         })
       }
     }
@@ -1673,16 +1673,14 @@ export class VioCart extends LitElement {
     })
   }
 
-  /** A pill's ×: only its code comes off (by its ref); without a ref, the cart's code as «Fjern» takes it. */
+  /** A pill's ×: only its code comes off, by its ref — never the cart's whole discount. */
   private onRemovePill = async (pill: DiscountPill): Promise<void> => {
     const remove = pill.remove
-    if (!remove || this.pillRemoving !== null || this.discountField.isRemoving()) return
+    if (!remove?.ref || this.pillRemoving !== null || this.discountField.isRemoving()) return
     this.pillRemoving = pillKey(remove)
     this.pillRemoveFailed = false
     try {
-      const result = remove.ref
-        ? await Vio.cart.removeAppliedCode(remove.sponsorId, remove.ref)
-        : await Vio.cart.removeDiscountCode(remove.sponsorId)
+      const result = await Vio.cart.removeAppliedCode(remove.sponsorId, remove.ref)
       this.pillRemoveFailed = !result.removed
     } catch {
       this.pillRemoveFailed = true

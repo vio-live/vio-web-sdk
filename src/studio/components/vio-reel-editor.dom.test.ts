@@ -1225,7 +1225,9 @@ describe('vio-reel-editor — the preview is the real <vio-reel>', () => {
     expect(view.querySelectorAll('video')).toHaveLength(1)
     expect(text(view.querySelector('.pos'))).toContain('1/2')
     expect(Vio.commerceFor).toHaveBeenCalledWith(1338, { campaignId: 77 })
-    expect(text(view.querySelector('.card'))).toContain('Careless tights')
+    // The card says the brand once: on its own line, not again at the start of the name.
+    expect(text(view.querySelector('.card .b'))).toBe('Careless')
+    expect(text(view.querySelector('.card .n'))).toBe('Tights')
     // Covering the screen, the reel goes over this dialog, not under it.
     expect(reel.style.getPropertyValue('--vio-reel-z')).toContain('--vio-studio-z')
 

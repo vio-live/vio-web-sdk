@@ -21,8 +21,10 @@
  * and the product's reviews and specs — `Product.review_rating`,
  * `review_count`, `specs` / `ProductSpecs { fit material size_insight }` —
  * with the names the gateway gave them (2026-12-10; core/product-facts.ts is
- * the one place that changes with them); refresh it when the gateway
- * changes). A name that
+ * the one place that changes with them); and the codes on a cart one by one —
+ * `applied_codes` / `AppliedCodeDTO` and `ref` on DeleteAppliedDiscount —
+ * as the gateway's branch that adds them has them (2026-12-11), before it is
+ * deployed; refresh it when the gateway changes). A name that
  * drifts here would make the SDK fall back to the legacy shape — silently
  * but for a console line — so this test is what keeps the two in step.
  */
@@ -40,6 +42,7 @@ import {
   APPLY_DISCOUNT_MUTATION_LEGACY,
   CREATE_CHECKOUT_MUTATION,
   CREATE_CHECKOUT_WITH_ATTRIBUTION_MUTATION,
+  DELETE_APPLIED_CODE_MUTATION,
   DELETE_APPLIED_DISCOUNT_MUTATION,
   DELETE_CART_DISCOUNT_MUTATION,
   GET_CART_QUERY,
@@ -178,13 +181,14 @@ describe(`the gateway schema (${process.env.VIO_GATEWAY_SCHEMA ? 'VIO_GATEWAY_SC
 
   it('ApplyDiscount / DeleteAppliedDiscount: take the cart and the code — or the campaign, or the cart alone — under the names the SDK passes', () => {
     expect(Object.keys(argsOf('ApplyDiscount')).sort()).toEqual(['campaign_id', 'cart_id', 'code'])
-    expect(Object.keys(argsOf('DeleteAppliedDiscount')).sort()).toEqual(['cart_id', 'code'])
+    expect(Object.keys(argsOf('DeleteAppliedDiscount')).sort()).toEqual(['cart_id', 'code', 'ref'])
     expect(argsOf('ApplyDiscount').campaign_id).toBe('Int')
     for (const [field, document, passed] of [
       ['ApplyDiscount', APPLY_DISCOUNT_MUTATION, ['cart_id', 'code']],
       ['ApplyDiscount', APPLY_CAMPAIGN_DISCOUNT_MUTATION, ['campaign_id', 'cart_id']],
       ['DeleteAppliedDiscount', DELETE_APPLIED_DISCOUNT_MUTATION, ['cart_id', 'code']],
       ['DeleteAppliedDiscount', DELETE_CART_DISCOUNT_MUTATION, ['cart_id']],
+      ['DeleteAppliedDiscount', DELETE_APPLIED_CODE_MUTATION, ['cart_id', 'ref']],
     ] as const) {
       const args = argsOf(field)
       // The call inside the selection (the operation is named like the field, or after it: not that one).
@@ -293,6 +297,24 @@ describe('the gateway schema, validated for real (graphql)', () => {
     expect(accepts(DELETE_APPLIED_DISCOUNT_MUTATION, { cartId: 'c', code: 'GAVE' })).toEqual({ cartId: 'c', code: 'GAVE' })
     expect(accepts(APPLY_CAMPAIGN_DISCOUNT_MUTATION, { cartId: 'c', campaignId: 5 })).toEqual({ cartId: 'c', campaignId: 5 })
     expect(accepts(DELETE_CART_DISCOUNT_MUTATION, { cartId: 'c' })).toEqual({ cartId: 'c' })
+    expect(accepts(DELETE_APPLIED_CODE_MUTATION, { cartId: 'c', ref: '12' })).toEqual({ cartId: 'c', ref: '12' })
+  })
+
+  it('the codes on a cart one by one: GetCart with applied_codes — and without, for a gateway that predates them', () => {
+    const withCodes = cartQueryWith({ discountCode: true, discountSource: true, promotions: true, shippingDiscounts: true })
+    accepts(withCodes, { cartId: 'c' })
+    accepts(cartQueryWith({ shippingDiscounts: true }), { cartId: 'c' })
+    accepts(cartQueryWith({ discountCode: true, discountSource: true, shippingDiscounts: true, appliedCodes: false }), { cartId: 'c' })
+    expect(cartQueryWith({ discountCode: true, discountSource: true, shippingDiscounts: true, appliedCodes: false })).not.toMatch(/applied_codes/)
+    expect(GET_CART_WITH_DISCOUNT_SOURCE_QUERY).not.toMatch(/applied_codes/)
+    const code = typeFields('AppliedCodeDTO')
+    expect(code).toMatchObject({ ref: 'String!', source: 'String!', code: 'String', campaign_id: 'Int', amount: 'Float!', free_shipping: 'Boolean!' })
+    expect(code.gift_product_ids).toBe('[Int!]!')
+    for (const field of Object.keys(code)) expect(withCodes).toMatch(new RegExp(`\\n\\s+${field}\\n`))
+    for (const dto of ['GetCartDTO', 'CartDTO']) expect(typeFields(dto).applied_codes, dto).toBe('[AppliedCodeDTO!]')
+    // What a refusal would quote: the field, and the fields of its own no other field of GetCart has.
+    expect(featureTokens('cart_applied_codes')).toEqual(['applied_codes', 'ref', 'campaign_id', 'gift_product_ids', 'free_shipping'])
+    expect(argsOf('DeleteAppliedDiscount').ref).toBe('String')
   })
 
   it('GetCart with the cart\'s discount_code and discount_source — and the query a page without discounts sends', () => {

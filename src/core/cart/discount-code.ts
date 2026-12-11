@@ -277,6 +277,19 @@ export interface DiscountCodeRemoval {
 }
 
 /**
+ * What came of taking ONE code off a sponsor's cart by its ref
+ * (`CartManager.removeAppliedCode`): `removed` — it is off (the cart was read
+ * again); `refused` — Commerce did not take it off and the cart still has it;
+ * `failed` — it could not be asked (network…), nothing is known.
+ */
+export interface AppliedCodeRemoval {
+  removed: boolean
+  status: 'removed' | 'refused' | 'failed'
+  message?: string
+  answer?: DiscountAnswer
+}
+
+/**
  * What `CartManager.settleDiscountCode` found before a payment is built on a
  * cart. `notTaken`: a code someone asked for (`applyDiscountCode` — the
  * field's «Bruk») was still being checked when the payment was started, and

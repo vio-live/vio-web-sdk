@@ -1,0 +1,405 @@
+// @vitest-environment jsdom
+/**
+ * The codes on a cart one by one (`applied_codes`, behind the gateway
+ * feature `cart_applied_codes`): a campaign can put a set of codes on a cart
+ * — a gift code and a free-shipping code — and the shopper takes ONE off
+ * (`removeAppliedCode`, a pill's ×): only that one comes off, by its ref,
+ * with its free shipping; its gift line is taken out by the SDK (Commerce
+ * leaves it); the rest stays. It does not come back by itself — not this
+ * page load, not a later one while the cart still carries another code of
+ * the set. The last one comes off as «Fjern» takes it. A gateway without the
+ * field: the cart's code is one, as before.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const gql = vi.hoisted(() => ({
+  getCartGraphQLOptions: vi.fn(async () => ({ sponsorResolved: true })),
+  createCart: vi.fn(async () => ({ cart_id: 'cart-1', line_items: [] })),
+  addItem: vi.fn(),
+  updateItem: vi.fn(),
+  deleteItem: vi.fn(),
+  getCart: vi.fn(),
+  applyDiscount: vi.fn(),
+  deleteAppliedDiscount: vi.fn(),
+  deleteAppliedCode: vi.fn(),
+  applyCampaignDiscount: vi.fn(),
+  deleteCartDiscount: vi.fn(),
+}))
+
+vi.mock('../api/cart-queries.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...gql,
+}))
+
+import { CartManager, cartStorageKey } from './cart-manager.js'
+import { syncDiscountParam } from './discount-code.js'
+import { ensureLocalStorage } from './storage.testutil.js'
+import { Configuration } from '../configuration.js'
+import { resetStorageMemory } from '../safe-storage.js'
+
+const SPONSOR = 5
+const OPTS = { sponsorResolved: true }
+const GIFT_PRODUCT = 42
+
+type Line = { id: string; product_id: number; title: string; quantity: number; price: Record<string, unknown> }
+const JUMPER: Line = { id: 'srv-1', product_id: 146, title: 'Genser', quantity: 1, price: { amount: 500, amount_incl_taxes: 500, currency_code: 'NOK' } }
+const GIFT: Line = {
+  id: 'srv-g',
+  product_id: GIFT_PRODUCT,
+  title: 'Gave',
+  quantity: 1,
+  price: { amount: 179, amount_incl_taxes: 179, currency_code: 'NOK', discount: 179 },
+}
+/** The campaign's set: a gift code and a free-shipping code. */
+const GIFT_ROW = { ref: '11', source: 'CAMPAIGN', code: null, campaign_id: 5, amount: 179, gift_product_ids: [GIFT_PRODUCT], free_shipping: false }
+const SHIP_ROW = { ref: '12', source: 'CAMPAIGN', code: null, campaign_id: 5, amount: 0, gift_product_ids: [], free_shipping: true }
+const FREE_SHIPPING = { source: 'CODE', code: null, promotion_id: null, title: 'Gratis frakt', amount: 59, currency_code: 'NOK' }
+
+const tick = () => new Promise<void>((r) => setTimeout(r, 0))
+async function idle(m: CartManager) {
+  for (let quiet = 0; quiet < 4; ) {
+    await m.waitForCartMutations(SPONSOR)
+    await tick()
+    quiet = m.discountBusy() ? 0 : quiet + 1
+  }
+}
+
+/** Every backend call, in order. */
+let order: string[]
+/** The fake server cart: its lines and its codes. */
+let server: { lines: Line[]; codes: Array<typeof GIFT_ROW | typeof SHIP_ROW>; campaign: number | null; cannotList?: boolean }
+/** Whether the gateway has `applied_codes` (a gateway that predates it answers without it). */
+let gatewayHasCodes: boolean
+
+/** What the page's campaign gives the sponsor now. */
+let campaign: { id: number; ref: string | null }
+const hooks = {
+  campaignDiscount: () => (campaign.ref ? { ref: campaign.ref, campaignId: campaign.id } : undefined),
+  campaignDiscountNow: (_sponsorId: number, campaignId: number) => (campaignId === campaign.id ? campaign.ref : null),
+  discountAllowed: () => true,
+}
+
+const cartAnswer = (cartId: string, extra?: { discountCode?: boolean; shippingDiscounts?: boolean }) => ({
+  cart_id: cartId,
+  currency: 'NOK',
+  line_items: server.lines.map((l) => ({ ...l })),
+  ...(extra?.discountCode ? { discount_code: null, discount_source: server.campaign !== null ? 'CAMPAIGN' : null } : {}),
+  ...(extra?.shippingDiscounts
+    ? {
+        shipping_discounts: server.codes.some((c) => c.free_shipping) ? [FREE_SHIPPING] : [],
+        // Null when the cart carries none (or the gateway cannot list them).
+        ...(gatewayHasCodes ? { applied_codes: server.codes.length > 0 && !server.cannotList ? server.codes.map((c) => ({ ...c })) : null } : {}),
+      }
+    : {}),
+})
+
+function addJumper(m: CartManager) {
+  m.addManual({ productId: 146, sponsorId: SPONSOR, brand: 'Merke', name: 'Genser', unitPrice: 500, currency: 'NOK', imageUrl: '' })
+}
+
+beforeEach(() => {
+  order = []
+  server = { lines: [], codes: [], campaign: null }
+  gatewayHasCodes = true
+  campaign = { id: 5, ref: 'ref-a' }
+  ensureLocalStorage().clear()
+  resetStorageMemory()
+  syncDiscountParam('?vio_discount=')
+  Configuration.init({ apiKey: 'surface-key' })
+  for (const fn of Object.values(gql)) fn.mockReset()
+  gql.getCartGraphQLOptions.mockImplementation(async () => ({ sponsorResolved: true }))
+  gql.createCart.mockImplementation(async () => (order.push('CreateCart'), { cart_id: 'cart-1', line_items: [] }))
+  gql.addItem.mockImplementation(async (cartId: string, input: Array<{ product_id: number }>) => {
+    for (const item of input) {
+      order.push(item.product_id === GIFT_PRODUCT ? 'AddItem(gift)' : 'AddItem')
+      server.lines.push(item.product_id === GIFT_PRODUCT ? GIFT : JUMPER)
+    }
+    return cartAnswer(cartId)
+  })
+  gql.getCart.mockImplementation(async (cartId: string, _o: unknown, extra?: { discountCode?: boolean; shippingDiscounts?: boolean }) => {
+    order.push(extra?.discountCode ? 'GetCart+code' : 'GetCart')
+    return cartAnswer(cartId, extra)
+  })
+  gql.applyCampaignDiscount.mockImplementation(async (_cartId: string, campaignId: number) => {
+    order.push(`ApplyDiscount(campaign ${campaignId})`)
+    server.campaign = campaignId
+    server.codes = [GIFT_ROW, SHIP_ROW]
+    return { executed: true, message: '', gifts: [{ product_id: GIFT_PRODUCT, variant_id: null, quantity: 1 }] }
+  })
+  // As Commerce does it: the code's row and its free shipping go; its gift line stays — at full price.
+  const giftAtFullPrice = (rows: Array<{ gift_product_ids: number[] }>) => {
+    const given = new Set(rows.flatMap((r) => r.gift_product_ids))
+    server.lines = server.lines.map((l) => (given.has(l.product_id) ? { ...l, price: { ...l.price, discount: 0 } } : l))
+  }
+  gql.deleteAppliedCode.mockImplementation(async (_cartId: string, ref: string) => {
+    order.push(`DeleteAppliedDiscount(ref ${ref})`)
+    const row = server.codes.find((c) => c.ref === ref)
+    if (!row) return { executed: false, message: 'COUPON_NOT_APPLIED' }
+    server.codes = server.codes.filter((c) => c.ref !== ref)
+    giftAtFullPrice([row])
+    if (server.codes.length === 0) server.campaign = null
+    return { executed: true, message: '' }
+  })
+  gql.deleteCartDiscount.mockImplementation(async () => {
+    order.push('DeleteAppliedDiscount(cart)')
+    giftAtFullPrice(server.codes)
+    server.codes = []
+    server.campaign = null
+    return { executed: true, message: '' }
+  })
+  gql.deleteItem.mockImplementation(async (cartId: string, cartItemId: string) => {
+    order.push(`DeleteItem(${cartItemId})`)
+    server.lines = server.lines.filter((l) => l.id !== cartItemId)
+    return cartAnswer(cartId)
+  })
+  gql.deleteAppliedDiscount.mockImplementation(async () => (order.push('DeleteAppliedDiscount(code)'), { executed: true, message: '' }))
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  Configuration.reset()
+  syncDiscountParam('?vio_discount=')
+  vi.restoreAllMocks()
+})
+
+/** A cart with the campaign's set on it: the jumper, the gift line, two codes. */
+async function cartWithTheSet(): Promise<CartManager> {
+  const m = new CartManager('', hooks)
+  addJumper(m)
+  await idle(m)
+  return m
+}
+
+describe('the codes one by one, as the cart reads them', () => {
+  it('each code with its ref, its gifts and whether the free shipping is its own', async () => {
+    const m = await cartWithTheSet()
+    expect(order).toContain('ApplyDiscount(campaign 5)')
+    expect(order).toContain('AddItem(gift)')
+    expect(m.getCart(SPONSOR)?.appliedCodes).toEqual([
+      { ref: '11', source: 'CAMPAIGN', campaignId: 5, amount: 179, giftProductIds: [GIFT_PRODUCT], freeShipping: false },
+      { ref: '12', source: 'CAMPAIGN', campaignId: 5, amount: 0, giftProductIds: [], freeShipping: true },
+    ])
+    expect(m.getCart(SPONSOR)?.items.map((i) => i.productId)).toEqual([146, GIFT_PRODUCT])
+  })
+
+  it('a gateway without them: none listed — the cart\'s code is one, as before', async () => {
+    gatewayHasCodes = false
+    const m = await cartWithTheSet()
+    expect(m.getCart(SPONSOR)).not.toHaveProperty('appliedCodes')
+    expect(m.getCart(SPONSOR)).toMatchObject({ discountSource: 'CAMPAIGN', discountCampaignId: 5 })
+  })
+
+  it('null: none, on a cart that carries none; on one that carries a code, a gateway that cannot list them — one code, as before', async () => {
+    const m = await cartWithTheSet()
+    server.cannotList = true
+    await m.refreshFromServer(SPONSOR)
+    expect(m.getCart(SPONSOR)).not.toHaveProperty('appliedCodes')
+    expect(m.hasDiscountCode(SPONSOR)).toBe(true)
+
+    server.cannotList = false
+    server.codes = []
+    server.campaign = null
+    await m.refreshFromServer(SPONSOR)
+    expect(m.getCart(SPONSOR)?.appliedCodes).toEqual([])
+  })
+
+  it('a read of the discount without them (the gateway went back to one without) forgets what was listed', async () => {
+    const m = await cartWithTheSet()
+    expect(m.getCart(SPONSOR)?.appliedCodes).toHaveLength(2)
+    gatewayHasCodes = false
+    await m.refreshFromServer(SPONSOR)
+    expect(m.getCart(SPONSOR)).not.toHaveProperty('appliedCodes')
+  })
+})
+
+describe('removeAppliedCode — one code off, the rest stays', () => {
+  it('only that code, by its ref: its gift line and its row go, the free-shipping code stays', async () => {
+    const m = await cartWithTheSet()
+    order = []
+
+    const result = await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+
+    expect(result).toMatchObject({ removed: true, status: 'removed' })
+    expect(gql.deleteAppliedCode).toHaveBeenCalledWith('cart-1', '11', OPTS)
+    expect(gql.deleteCartDiscount).not.toHaveBeenCalled()
+    expect(gql.deleteAppliedDiscount).not.toHaveBeenCalled()
+    expect(order.slice(0, 2)).toEqual(['DeleteAppliedDiscount(ref 11)', 'DeleteItem(srv-g)'])
+    expect(server.lines.map((l) => l.product_id)).toEqual([146])
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.appliedCodes?.map((c) => c.ref)).toEqual(['12'])
+    expect(cart.items.map((i) => i.productId)).toEqual([146])
+    expect(cart.shippingDiscounts).toEqual([expect.objectContaining({ source: 'CODE', amount: 59 })])
+    expect(cart.gifts).toEqual([{ productId: GIFT_PRODUCT, declined: true }])
+    // Still the campaign's cart: its other code is on it.
+    expect(cart).toMatchObject({ discountSource: 'CAMPAIGN', discountCampaignId: 5, discountRef: 'ref-a' })
+  })
+
+  it('the free-shipping code alone: its free shipping goes, the gift code and its line stay', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '12')
+    await idle(m)
+    expect(gql.deleteItem).not.toHaveBeenCalled()
+    const cart = m.getCart(SPONSOR)!
+    expect(cart.appliedCodes?.map((c) => c.ref)).toEqual(['11'])
+    expect(cart.shippingDiscounts).toBeUndefined()
+    expect(cart.items.map((i) => i.productId)).toEqual([146, GIFT_PRODUCT])
+    expect(cart.gifts).toEqual([{ productId: GIFT_PRODUCT, added: true }])
+  })
+
+  it('it does not come back by itself this page load — a line changed, the cart settled, the codes ensured', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    order = []
+
+    gql.updateItem.mockImplementationOnce(async (cartId: string) => {
+      order.push('UpdateItem')
+      server.lines = server.lines.map((l) => (l.product_id === 146 ? { ...l, quantity: 2 } : l))
+      return cartAnswer(cartId)
+    })
+    m.adjustQuantity('srv-1', SPONSOR, +1)
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(order).not.toContain('AddItem(gift)')
+    expect(m.getCart(SPONSOR)?.items.map((i) => i.productId)).toEqual([146])
+  })
+
+  it('nor on a later page load while the cart still carries the other code of the set', async () => {
+    const first = await cartWithTheSet()
+    await first.removeAppliedCode(SPONSOR, '11')
+    await idle(first)
+    order = []
+
+    const next = new CartManager('', hooks)
+    next.ensureDiscountCodes()
+    await next.refreshFromServer(SPONSOR)
+    await next.settleDiscountCode(SPONSOR)
+    await idle(next)
+
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(order).not.toContain('AddItem(gift)')
+    expect(next.getCart(SPONSOR)?.appliedCodes?.map((c) => c.ref)).toEqual(['12'])
+    expect(next.getCart(SPONSOR)?.gifts).toEqual([{ productId: GIFT_PRODUCT, declined: true }])
+  })
+
+  it('nor when the cart\'s fields no longer name a code and only the list does', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    // The gateway names no source for what is left (a code that only frees the shipping), and the
+    // cart was kept so: nothing but its list says it carries a code.
+    server.campaign = null
+    const stored = JSON.parse(localStorage.getItem(cartStorageKey(''))!)
+    for (const field of ['discountSource', 'discountCampaignId', 'discountRef']) delete stored[SPONSOR][field]
+    localStorage.setItem(cartStorageKey(''), JSON.stringify(stored))
+    order = []
+
+    const next = new CartManager('', hooks)
+    expect(next.hasDiscountCode(SPONSOR)).toBe(false)
+    await next.refreshFromServer(SPONSOR)
+    next.ensureDiscountCodes()
+    await next.settleDiscountCode(SPONSOR)
+    await idle(next)
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(next.getCart(SPONSOR)?.appliedCodes?.map((c) => c.ref)).toEqual(['12'])
+  })
+
+  it('the last code comes off as «Fjern» takes it: the whole discount, and none goes on again this page load', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    order = []
+
+    const result = await m.removeAppliedCode(SPONSOR, '12')
+    await idle(m)
+    m.ensureDiscountCodes()
+    await idle(m)
+
+    expect(result).toMatchObject({ removed: true, status: 'removed' })
+    expect(order[0]).toBe('DeleteAppliedDiscount(cart)')
+    expect(server.lines.map((l) => l.product_id)).toEqual([146])
+    expect(gql.deleteAppliedCode).toHaveBeenCalledTimes(1)
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+    expect(m.getCart(SPONSOR)?.appliedCodes).toEqual([])
+    expect(m.hasDiscountCode(SPONSOR)).toBe(false)
+  })
+
+  it('the last code a gift code: off as «Fjern» takes it, and its gift line with it', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '12')
+    await idle(m)
+    order = []
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    expect(order).toContain('DeleteAppliedDiscount(cart)')
+    expect(order).toContain('DeleteItem(srv-g)')
+    expect(server.lines.map((l) => l.product_id)).toEqual([146])
+    expect(m.getCart(SPONSOR)?.items.map((i) => i.productId)).toEqual([146])
+  })
+
+  it('after a ×, no code goes on by itself this page load — not even on a cart that no longer carries one', async () => {
+    const m = await cartWithTheSet()
+    await m.removeAppliedCode(SPONSOR, '11')
+    await idle(m)
+    // The rest of the set went away by other means (another tab, the shop).
+    server.codes = []
+    server.campaign = null
+    await m.refreshFromServer(SPONSOR)
+    // And the dashboard gives the campaign another code meanwhile: still nothing by itself.
+    campaign.ref = 'ref-b'
+    order = []
+    m.ensureDiscountCodes()
+    await m.settleDiscountCode(SPONSOR)
+    await idle(m)
+    expect(m.hasDiscountCode(SPONSOR)).toBe(false)
+    expect(order).not.toContain('ApplyDiscount(campaign 5)')
+  })
+
+  it('Commerce does not take it off (executed false): refused, it is still listed, its gift line stays', async () => {
+    const m = await cartWithTheSet()
+    gql.deleteAppliedCode.mockImplementationOnce(async () => ({ executed: false, message: 'nope' }))
+    const result = await m.removeAppliedCode(SPONSOR, '11')
+    expect(result).toMatchObject({ removed: false, status: 'refused', message: 'nope' })
+    expect(gql.deleteItem).not.toHaveBeenCalled()
+    expect(m.getCart(SPONSOR)?.appliedCodes?.map((c) => c.ref)).toEqual(['11', '12'])
+    expect(m.getCart(SPONSOR)?.gifts).toEqual([{ productId: GIFT_PRODUCT, added: true }])
+  })
+
+  it('it could not be asked (network): failed, nothing changes', async () => {
+    const m = await cartWithTheSet()
+    gql.deleteAppliedCode.mockImplementationOnce(async () => {
+      throw new Error('offline')
+    })
+    const result = await m.removeAppliedCode(SPONSOR, '11')
+    expect(result).toMatchObject({ removed: false, status: 'failed' })
+    expect(m.getCart(SPONSOR)?.appliedCodes).toHaveLength(2)
+  })
+
+  it('a ref the cart does not list: nothing is asked', async () => {
+    const m = await cartWithTheSet()
+    const result = await m.removeAppliedCode(SPONSOR, '99')
+    expect(result).toMatchObject({ removed: false, status: 'refused' })
+    expect(gql.deleteAppliedCode).not.toHaveBeenCalled()
+  })
+
+  it('while it comes off the cart says a removal is in flight, with no code shown', async () => {
+    const m = await cartWithTheSet()
+    let answer!: (v: { executed: boolean; message: string }) => void
+    gql.deleteAppliedCode.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const removal = m.removeAppliedCode(SPONSOR, '11')
+    await tick()
+    await tick()
+    expect(m.discountBusy(SPONSOR)).toEqual({ kind: 'removing', code: '', sponsorId: SPONSOR, asked: true })
+    server.codes = [SHIP_ROW]
+    server.lines = server.lines.filter((l) => l.product_id !== GIFT_PRODUCT)
+    answer({ executed: true, message: '' })
+    await removal
+    await idle(m)
+    expect(m.discountBusy()).toBeUndefined()
+  })
+})

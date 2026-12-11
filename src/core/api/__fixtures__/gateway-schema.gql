@@ -259,6 +259,11 @@ type CartDTO {
   What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
   """
   shipping_discounts: [ShippingDiscountDTO!]
+
+  """
+  Each discount code the cart carries, in the order to show them (the campaign's first, then the typed ones); null when the cart carries none.
+  """
+  applied_codes: [AppliedCodeDTO!]
 }
 
 """
@@ -956,6 +961,11 @@ type DiscountsMutations {
 
     """Unique code of the discount to be removed. Without it, whatever discount the cart carries is removed."""
     code: String
+
+    """
+    Handle of one code of the cart (applied_codes[].ref): only that code is removed, and every other code stays. A ref that is none of the cart's codes removes nothing and answers executed false. With a ref, code is not read.
+    """
+    ref: String
   ): DeleteAppliedDiscountDTO!
 
   """Deletes a discount by its identifier."""
@@ -1114,6 +1124,11 @@ type GetCartDTO {
   What takes the shipping off (a free-shipping code or promotion). Always a list on a gateway that has it.
   """
   shipping_discounts: [ShippingDiscountDTO!]
+
+  """
+  Each discount code the cart carries, in the order to show them (the campaign's first, then the typed ones); null when the cart carries none.
+  """
+  applied_codes: [AppliedCodeDTO!]
 }
 
 type GetCategoryDTO {
@@ -3344,6 +3359,39 @@ type settingsChennelDTO {
 
   """Indicates whether Stripe payment link is enabled for the channel."""
   stripe_payment_link: Boolean!
+}
+
+type AppliedCodeDTO {
+  """
+  What this code takes off the goods, the value of the gifts it gives included: major units, the cart's currency, 0 or more.
+  """
+  amount: Float!
+
+  """The campaign that put the code on the cart; null for a typed code."""
+  campaign_id: Int
+
+  """
+  The code, only when the shopper may see it: one the shopper typed, or a campaign code the campaign chose to show; null otherwise.
+  """
+  code: String
+
+  """
+  True when the cart's free shipping from a code (shipping_discounts entry with source CODE) comes from this code.
+  """
+  free_shipping: Boolean!
+
+  """Products this code put in the cart as gifts; empty when it gives none."""
+  gift_product_ids: [Int!]!
+
+  """
+  Opaque handle of this code on this cart: give it to DeleteAppliedDiscount (ref) to take off only this code. Never the code itself; stable while the code stays on the cart.
+  """
+  ref: String!
+
+  """
+  Where the code comes from: CAMPAIGN (put there by a campaign) or CODE (typed by the shopper, or given by the page), as the cart's discount_source says it.
+  """
+  source: String!
 }
 
 type AppliedPromotionDTO {

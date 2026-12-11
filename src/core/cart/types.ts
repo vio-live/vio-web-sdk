@@ -217,6 +217,33 @@ export interface SponsorCartState {
    * frakt»). Absent without any.
    */
   shippingDiscounts?: CartShippingDiscount[]
+  /**
+   * The codes on the backend cart one by one (GetCart `applied_codes`): a
+   * cart can carry more than one — a campaign's set, say: a gift code and a
+   * free-shipping code — and each comes off on its own, by its `ref`
+   * (`CartManager.removeAppliedCode`). `[]`: none. Absent: the gateway does
+   * not say (one that predates the field) — the cart's code is then only
+   * `discountCode` / `discountSource`, and comes off as a whole.
+   */
+  appliedCodes?: CartAppliedCode[]
+}
+
+/** One code on a cart (`applied_codes[]` of GetCart). */
+export interface CartAppliedCode {
+  /** Its row on the cart: what `DeleteAppliedDiscount(ref)` takes off, and only it. */
+  ref: string
+  /** Whose it is: `CODE` (typed, or the page's own) or `CAMPAIGN`. */
+  source: string
+  /** Its text, when the shopper may see it; absent otherwise. */
+  code?: string
+  /** The campaign it came from, when it came from one. */
+  campaignId?: number
+  /** What it takes off the goods, major units — a gift's value included. */
+  amount: number
+  /** The products it gives away (one unit each). */
+  giftProductIds: number[]
+  /** Its free shipping is the cart's `shippingDiscounts` entry with `source: 'CODE'` (whose amount is what it takes off). */
+  freeShipping: boolean
 }
 
 /** A discount on a cart's shipping (`shipping_discounts[]`). */

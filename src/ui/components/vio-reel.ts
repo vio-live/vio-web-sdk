@@ -3321,6 +3321,8 @@ export class VioReel extends LitElement {
           revision: doc.revision,
           ...this.testFields(),
           ...(cartHint ? { cartHint: true, cartHintLabel: this.cartHintLabel } : {}),
+          // Quantity + «Legg i handlekurv» pinned to the bottom of the product page: in view when it opens (`pinned-buy`).
+          pinnedBuy: true,
         },
       }),
     )

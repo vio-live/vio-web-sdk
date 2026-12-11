@@ -102,9 +102,14 @@ and *when*, and links there.
   preview, off with `player.hints: false` in Vio; 3.5 s after a pause (a short one here, 0.3 s, that does not wait for
   a scroll let go to die out: the reader is already at the button); seen after 1.5 s on screen or when the
   reader adds to the cart while it shows; a touch takes it away, and one taken away unread comes back, three
-  times at most in a page view. It waits for a button that can be pressed and is in view — on a phone, where
-  the buttons are below the photo, it comes up when the reader has scrolled to them. A drawing: it takes no
-  touch and is no analytics event. See [README → Shoppable video](README.md#shoppable-video--vio-reel).
+  times at most in a page view. It waits for a button that can be pressed and is in view. A drawing: it takes
+  no touch and is no analytics event. See [README → Shoppable video](README.md#shoppable-video--vio-reel).
+- **Product page: quantity + «Legg i handlekurv» pinned to the bottom — new `pinned-buy`.** On a phone every
+  buy button of the product page is below the photo: nothing to press is in view when it opens. With
+  `pinned-buy` on `<vio-product-detail>` the row leaves the buy zone and stays at the lower edge of the panel
+  while the shopper scrolls (`::part(buy-bar)`); Vipps and the other ways to pay stay where they are. Off by
+  default. **`<vio-reel>` asks for it for the products its cards open** (`pinnedBuy: true` in the card's
+  `vio:product-click`), so the button — and its first-time hint — are there as the product page opens.
 - **A/B test of the reel's player** — half of the readers get one player, half another, and every event says
   which. A published reel may carry `experiment: { id, variants: [{ id, weight, player }, …] }` next to `player`;
   a reader is placed in a half once per browser and test (`localStorage['vio.ab.<test id>']`; a browser without
@@ -201,6 +206,12 @@ and *when*, and links there.
   off per reel**: a reel whose document says `player.hints: false` shows none, and remembers none as seen.
 
 ### ⚠️ Upgrade notes
+- **A product opened from a reel's card has quantity + «Legg i handlekurv» pinned to the bottom of the product
+  page**, also when the product page is the host's own `<vio-product-detail>`: the row is no longer inside
+  `.buy` there, it is the last child of the panel (`::part(buy-bar)`, with `::part(quantity-row)` and
+  `::part(add-to-cart)` in it as before). A host that styles the row through its place in the buy zone, or
+  that draws something of its own at the bottom of the product page, should look at it once. Products opened
+  by anything else (a product card, a slider) are laid out as before unless the page sets `pinned-buy`.
 - A reel that covers the screen downloads the start of the next video while the reader watches one. Where
   `hls.js` plays that is less data than before (one piece instead of the whole next video). On Apple's browsers
   it is more: the next video is played in silence below the screen until its first frame, and how much that

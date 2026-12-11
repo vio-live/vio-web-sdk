@@ -228,6 +228,22 @@ export class VioProductDetail extends LitElement {
   /** The text of that hint. Empty: the finger alone. */
   @property({ type: String, attribute: 'cart-hint-label' }) cartHintLabel = 'Trykk for å legge i handlekurven'
   /**
+   * Pins quantity + «Legg i handlekurv» to the bottom of the product page:
+   * the row leaves the buy zone and stays in view from the moment the page
+   * opens, while the shopper reads and scrolls (Angelo, 2026-12-11: on a
+   * phone every buy button is below the photo, out of sight when the page
+   * opens). Vipps and the other ways to pay stay where they are, in the buy
+   * zone. Off by default: the row is in the buy zone, as always.
+   *
+   * `<vio-reel>` asks for it by itself for the products it opens (`pinnedBuy`
+   * in its card's `vio:product-click`); that ask is for the product the click
+   * opens, and the next click says again. A page that wants it for every
+   * product sets the attribute. The pinned row is `::part(buy-bar)`.
+   */
+  @property({ type: Boolean, attribute: 'pinned-buy', reflect: true }) pinnedBuy = false
+  /** The card whose click opened this product asked for the pinned row. */
+  @state() private pinnedBuyAsked = false
+  /**
    * «Kjøp nå med Vipps» when the brand's cart already has lines: `express`
    * (default) adds the product and pays the WHOLE cart with Vipps Express —
    * the line under the button says how many items and what total — or
@@ -543,6 +559,7 @@ export class VioProductDetail extends LitElement {
       imageSrc?: string
       cartHint?: boolean
       cartHintLabel?: string
+      pinnedBuy?: boolean
     }>
     const productIdNum = parseInt(ev.detail.productId, 10)
     // Skip non-numeric IDs (affiliate products) — host handles those.
@@ -580,6 +597,8 @@ export class VioProductDetail extends LitElement {
       if (typeof ev.detail.cartHintLabel === 'string') this.cartHintLabel = ev.detail.cartHintLabel
       this.cartHint = true
     }
+    // Where quantity + «Legg i handlekurv» go for this product: every click says (a reel's card asks to pin them).
+    this.pinnedBuyAsked = ev.detail.pinnedBuy === true
     this.show()
     void this.fetchProduct()
   }
@@ -1266,6 +1285,24 @@ export class VioProductDetail extends LitElement {
       gap: 16px;
       align-items: stretch;
     }
+    /* The same row pinned to the bottom of the product page (pinned-buy): it
+       stays at the lower edge of the panel while the page scrolls under it,
+       and rests at the end of the page when the shopper gets there. Room for
+       the phone's home bar below it. */
+    .buy-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 3;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px var(--vio-detail-padding-x, var(--vio-space-lg, 24px)) max(12px, env(safe-area-inset-bottom));
+      background: var(--vio-detail-buy-bg, var(--vio-color-surface, #fff));
+      border-top: 1px solid var(--vio-color-border, #e5e5e5);
+      box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.06);
+    }
+    /* A picker asked for a choice comes into view above the pinned row, not under it. */
+    .pins-buy .option-group { scroll-margin-bottom: 96px; }
     .qty-stepper {
       display: flex;
       align-items: center;
@@ -1350,6 +1387,8 @@ export class VioProductDetail extends LitElement {
       letter-spacing: 0.02em;
       text-align: center;
     }
+    /* Pinned to the bottom there is no room under the button: the finger stays inside the row, at its end. */
+    .buy-bar .cart-hint i { right: -20px; bottom: -6px; }
     .cart-hint b::after {
       content: '';
       position: absolute;
@@ -2522,7 +2561,8 @@ export class VioProductDetail extends LitElement {
       const group = this.renderRoot.querySelector<HTMLElement>('.option-group.needs-choice')
       // In the buy zone the picker is right above the buttons; apart from it
       // (a layout, 0.34) it may be far away — brought to the middle then.
-      const apart = !!group?.closest('.options-apart')
+      // …and so it is when the row is pinned to the bottom (`pinned-buy`): the picker is wherever the page is.
+      const apart = !!group?.closest('.options-apart') || this.buyPinned
       group?.scrollIntoView?.({ behavior: 'smooth', block: apart ? 'center' : 'nearest' })
     })
     return false
@@ -2611,6 +2651,11 @@ export class VioProductDetail extends LitElement {
   }
 
   // ── The first-time hint on «Legg i handlekurv» (`cart-hint`) ───────────────
+
+  /** Quantity + «Legg i handlekurv» are pinned to the bottom of the product page: the page says so, or the card that opened this product. */
+  private get buyPinned(): boolean {
+    return this.pinnedBuy || this.pinnedBuyAsked
+  }
 
   /** A finger is what presses here: with a mouse the button needs no showing. */
   private get coarsePointer(): boolean {
@@ -3764,7 +3809,7 @@ export class VioProductDetail extends LitElement {
     const activeImage = this.activeImage
 
     return html`
-      <div class="body">
+      <div class=${this.buyPinned ? 'body pins-buy' : 'body'}>
         ${this.galleryMode === 'carousel' ? this.renderCarousel(images, p.title) : html`<div class="gallery" part="gallery">
           <div class="gallery-main" part="image">
             ${activeImage?.url
@@ -3813,6 +3858,7 @@ export class VioProductDetail extends LitElement {
           ${this.renderSections(this.layoutNow.sections)}
         </div>
       </div>
+      ${this.buyPinned ? html`<div class="buy-bar" part="buy-bar">${this.renderQuantityRow()}</div>` : nothing}
     `
   }
 
@@ -4105,6 +4151,52 @@ export class VioProductDetail extends LitElement {
   }
 
   /**
+   * Quantity + «Legg i handlekurv»: one row, drawn once — in the buy zone,
+   * under Vipps, or pinned to the bottom of the product page (`pinned-buy`).
+   */
+  private renderQuantityRow() {
+    return html`
+          <div class=${this.cartHintOn ? 'qty-cta-row hinted' : 'qty-cta-row'} part="quantity-row">
+            <div class="qty-stepper">
+              <button
+                class="qty-btn"
+                data-vio-cta="quantity_minus"
+                @click=${() => (this.quantity = Math.max(1, this.quantity - 1))}
+                aria-label="Reduser antall"
+              >
+                −
+              </button>
+              <span class="qty-value">${this.quantity}</span>
+              <button
+                class="qty-btn"
+                data-vio-cta="quantity_plus"
+                @click=${() =>
+                  (this.quantity = Math.min(this.availableQuantity, this.quantity + 1))}
+                aria-label="Øk antall"
+                ?disabled=${this.quantity >= this.availableQuantity}
+              >
+                +
+              </button>
+            </div>
+            <button
+              class="add-to-cart"
+              part="add-to-cart"
+              data-vio-cta="add_to_cart"
+              @click=${this.addToCart}
+              ?disabled=${this.availableQuantity <= 0 || this.adding || this.giftInCart}
+            >
+              ${this.adding
+                ? 'Legger til…'
+                : this.availableQuantity <= 0
+                ? 'Utsolgt'
+                : 'Legg i handlekurv'}
+            </button>
+            ${this.cartHintOn ? this.renderCartHint() : nothing}
+          </div>
+    `
+  }
+
+  /**
    * The SDK-managed buy group, never split: «Frakt fra…», Vipps / Apple Pay /
    * the other ways to pay, quantity + «Legg i handlekurv», «Du handler direkte
    * hos …». The options when they come right before it; then what follows it.
@@ -4158,43 +4250,7 @@ export class VioProductDetail extends LitElement {
             ? this.renderVippsNote()
             : ''}
 
-          <div class=${this.cartHintOn ? 'qty-cta-row hinted' : 'qty-cta-row'} part="quantity-row">
-            <div class="qty-stepper">
-              <button
-                class="qty-btn"
-                data-vio-cta="quantity_minus"
-                @click=${() => (this.quantity = Math.max(1, this.quantity - 1))}
-                aria-label="Reduser antall"
-              >
-                −
-              </button>
-              <span class="qty-value">${this.quantity}</span>
-              <button
-                class="qty-btn"
-                data-vio-cta="quantity_plus"
-                @click=${() =>
-                  (this.quantity = Math.min(this.availableQuantity, this.quantity + 1))}
-                aria-label="Øk antall"
-                ?disabled=${this.quantity >= this.availableQuantity}
-              >
-                +
-              </button>
-            </div>
-            <button
-              class="add-to-cart"
-              part="add-to-cart"
-              data-vio-cta="add_to_cart"
-              @click=${this.addToCart}
-              ?disabled=${this.availableQuantity <= 0 || this.adding || this.giftInCart}
-            >
-              ${this.adding
-                ? 'Legger til…'
-                : this.availableQuantity <= 0
-                ? 'Utsolgt'
-                : 'Legg i handlekurv'}
-            </button>
-            ${this.cartHintOn ? this.renderCartHint() : nothing}
-          </div>
+          ${this.buyPinned ? nothing : this.renderQuantityRow()}
           ${this.giftInCart
             ? html`<p class="gift-in-cart-note" part="gift-in-cart-note" role="note">${DISCOUNT_TEXT.giftInCart}</p>`
             : nothing}

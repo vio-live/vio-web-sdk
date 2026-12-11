@@ -4698,6 +4698,14 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(seen('cart')).toBeNull()
   })
 
+  it('every card asks the product page to pin quantity + «Legg i handlekurv» to its bottom (`pinnedBuy`): hints on or off, with a mouse too', async () => {
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    expect(heard[0]).toMatchObject({ productId: '416052', pinnedBuy: true })
+    expect(heard[0]).not.toHaveProperty('cartHint')
+  })
+
   it('not asked for in the article, with a mouse, in an editor\'s preview, with Vio\'s switch off, nor of a browser that has seen it', async () => {
     const asked = async (el: HTMLElement) => {
       const heard = clicks(el)

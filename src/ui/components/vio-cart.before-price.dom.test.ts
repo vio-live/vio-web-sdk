@@ -4,10 +4,10 @@
  * 2026-11-26: «vise tydelig i handlekurven og checkout … før og etter pris»).
  *
  * A line whose product has a «før-pris» (`compareAtPrice`) shows the price
- * before struck through, over what it costs — and that is all: no «Du
- * sparer» row adds the cuts up (Angelo, 2026-11-26). What is paid does not
- * change: «Sum» and «Totalt» are what they were. A cart without a cut is
- * drawn as it always was.
+ * before struck through, over what it costs, and «Du sparer» counts the cut
+ * (Angelo, 2026-12-11; before, 2026-11-26, no row added the cuts up). What
+ * is paid does not change: «Sum» and «Totalt» are what they were. A cart
+ * without a cut is drawn as it always was.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, unmountAll, settle } from '../test-harness.js'
@@ -89,11 +89,19 @@ describe('the footer', () => {
     expect(el.shadowRoot!.querySelector('.discount-row')).toBeNull()
   })
 
-  it('no row adds the cuts up: the rows are the ones a cart always had, then «Til kassen»', async () => {
+  it('«Du sparer» adds the cut up (239,90 − 143,94), between «Frakt» and «Totalt», then «Til kassen»', async () => {
     const el = await cart([{ ...CREAM, shipping: rate(49) }, BALM])
-    expect(el.shadowRoot!.textContent).not.toMatch(/Du sparer/i)
+    // A brand that takes more than Vipps: «Til kassen» is drawn (a Vipps-only brand has only its button).
+    el.availableMethods = ['Vipps', 'Kustom']
+    await settle(el)
+    expect(text(el.shadowRoot!.querySelector('.savings-row'))).toBe('Du sparer 95,96 Kr')
     const order = [...el.shadowRoot!.querySelectorAll('.summary > div, .footer > .checkout-btn')].map((n) => n.className)
-    expect(order).toEqual(['subtotal-row', 'shipping-row', 'total-row', 'checkout-btn'])
+    expect(order).toEqual(['subtotal-row', 'shipping-row', 'savings-row', 'total-row', 'checkout-btn'])
+  })
+
+  it('a cart without a cut or a discount: no «Du sparer»', async () => {
+    const el = await cart([{ ...BALM, shipping: rate(49) }])
+    expect(el.shadowRoot!.querySelector('.savings-row')).toBeNull()
   })
 
   it('a cart without a cut is drawn as it always was', async () => {

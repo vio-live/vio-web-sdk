@@ -311,15 +311,26 @@ const promotionsSelection = (indent: string, withHints: boolean, withKind = fals
 const shippingDiscountsSelection = (indent: string): string =>
   `\n${indent}shipping_discounts {\n${indent}  source\n${indent}  code\n${indent}  promotion_id\n${indent}  title\n${indent}  amount\n${indent}  currency_code\n${indent}}`
 
+/** The codes on a cart one by one (`applied_codes`), at `indent`: each comes off by its `ref`. */
+const appliedCodesSelection = (indent: string): string =>
+  `\n${indent}applied_codes {\n${indent}  ref\n${indent}  source\n${indent}  code\n${indent}  campaign_id\n${indent}  amount\n${indent}  gift_product_ids\n${indent}  free_shipping\n${indent}}`
+
 /**
  * With `discount_code` — the discount code the cart carries (gateway-features
  * `cart_discount_code`) — and `discount_source` — `CAMPAIGN` for a
  * campaign's code, whose text Commerce does not send (`cart_discount_source`)
  * — or without them, as before discounts. `withPromotions`: also the brand's
  * promotions — applied, close, and which one each line's discount comes from
- * (`cart_promotions`).
+ * (`cart_promotions`). `withAppliedCodes`: also the codes one by one
+ * (`applied_codes`, `cart_applied_codes`).
  */
-const getCartQuery = (withDiscountCode: boolean, withDiscountSource = false, withPromotions = false, withShipping = false) => `
+const getCartQuery = (
+  withDiscountCode: boolean,
+  withDiscountSource = false,
+  withPromotions = false,
+  withShipping = false,
+  withAppliedCodes = false,
+) => `
 query GetCart($cartId: String!) {
   Cart {
     GetCart(cart_id: $cartId) {
@@ -386,7 +397,7 @@ query GetCart($cartId: String!) {
       subtotal
       shipping
       currency
-      available_shipping_countries${withDiscountCode ? '\n      discount_code' : ''}${withDiscountSource ? '\n      discount_source' : ''}${withPromotions ? promotionsSelection('      ', true, withShipping) : ''}${withShipping ? shippingDiscountsSelection('      ') : ''}
+      available_shipping_countries${withDiscountCode ? '\n      discount_code' : ''}${withDiscountSource ? '\n      discount_source' : ''}${withPromotions ? promotionsSelection('      ', true, withShipping) : ''}${withShipping ? shippingDiscountsSelection('      ') : ''}${withAppliedCodes ? appliedCodesSelection('      ') : ''}
     }
   }
 }
@@ -399,14 +410,26 @@ export const GET_CART_WITH_DISCOUNT_SOURCE_QUERY = getCartQuery(true, true)
 /** `GetCart` that also asks the brand's promotions (applied, close, per line) — only sent for a cart whose brand has some. */
 export const GET_CART_WITH_PROMOTIONS_QUERY = getCartQuery(false, false, true)
 
-/** The `GetCart` document for what is asked of it (the exported constants are some of these). */
+/**
+ * The `GetCart` document for what is asked of it (the exported constants are
+ * some of these). `appliedCodes` goes with `shippingDiscounts` unless said:
+ * what takes something off the cart is read together — the free shipping of
+ * a code is its pill's value.
+ */
 export function cartQueryWith(fields: {
   discountCode?: boolean
   discountSource?: boolean
   promotions?: boolean
   shippingDiscounts?: boolean
+  appliedCodes?: boolean
 }): string {
-  return getCartQuery(!!fields.discountCode, !!fields.discountSource, !!fields.promotions, !!fields.shippingDiscounts)
+  return getCartQuery(
+    !!fields.discountCode,
+    !!fields.discountSource,
+    !!fields.promotions,
+    !!fields.shippingDiscounts,
+    fields.appliedCodes ?? !!fields.shippingDiscounts,
+  )
 }
 
 export const GET_LINE_ITEMS_BY_SUPPLIER_QUERY = `
@@ -1329,28 +1352,41 @@ export async function updateItem(
  * gateway that predates them (`cart_promotions`). With
  * `extra.shippingDiscounts` (a code or a promotion in play) it also asks what
  * takes the shipping off (`shipping_discounts`, ADR-0045) and each hint's
- * `kind` — or not, for a gateway without them (`cart_shipping_discounts`).
+ * `kind` — or not, for a gateway without them (`cart_shipping_discounts`) —
+ * and, with them, the codes on the cart one by one (`applied_codes`), or not,
+ * for a gateway without them (`cart_applied_codes`).
  */
 export async function getCart(
   cartId: string,
   options?: CartQueryOptions,
   extra: { discountCode?: boolean; promotions?: boolean; shippingDiscounts?: boolean } = {},
 ): Promise<any> {
-  const read = (promotions: boolean, shippingDiscounts: boolean) =>
+  const read = (promotions: boolean, shippingDiscounts: boolean, appliedCodes: boolean) =>
     extra.discountCode
       ? withGatewayFeature('cart_discount_source', (discountSource) =>
           discountSource
-            ? executeCartGraphQL(cartQueryWith({ discountCode: true, discountSource: true, promotions, shippingDiscounts }), { cartId }, options)
+            ? executeCartGraphQL(
+                cartQueryWith({ discountCode: true, discountSource: true, promotions, shippingDiscounts, appliedCodes }),
+                { cartId },
+                options,
+              )
             : withGatewayFeature('cart_discount_code', (discountCode) =>
-                executeCartGraphQL(cartQueryWith({ discountCode, promotions, shippingDiscounts }), { cartId }, options),
+                executeCartGraphQL(cartQueryWith({ discountCode, promotions, shippingDiscounts, appliedCodes: false }), { cartId }, options),
               ),
         )
-      : executeCartGraphQL(cartQueryWith({ promotions, shippingDiscounts }), { cartId }, options)
-  const withPromotions = (shippingDiscounts: boolean) =>
-    extra.promotions ? withGatewayFeature('cart_promotions', (promotions) => read(promotions, shippingDiscounts)) : read(false, shippingDiscounts)
+      : executeCartGraphQL(cartQueryWith({ promotions, shippingDiscounts, appliedCodes }), { cartId }, options)
+  const withPromotions = (shippingDiscounts: boolean, appliedCodes: boolean) =>
+    extra.promotions
+      ? withGatewayFeature('cart_promotions', (promotions) => read(promotions, shippingDiscounts, appliedCodes))
+      : read(false, shippingDiscounts, appliedCodes)
+  // The codes one by one are asked with what takes the shipping off (a code's free shipping is part of what it saves).
+  const withShipping = (shippingDiscounts: boolean) =>
+    shippingDiscounts
+      ? withGatewayFeature('cart_applied_codes', (appliedCodes) => withPromotions(true, appliedCodes))
+      : withPromotions(false, false)
   const json = extra.shippingDiscounts
-    ? await withGatewayFeature('cart_shipping_discounts', withPromotions)
-    : await withPromotions(false)
+    ? await withGatewayFeature('cart_shipping_discounts', withShipping)
+    : await withPromotions(false, false)
   return json?.data?.Cart?.GetCart
 }
 
@@ -1390,6 +1426,23 @@ export const DELETE_APPLIED_DISCOUNT_MUTATION = `
 mutation DeleteAppliedDiscount($cartId: String!, $code: String!) {
   Discounts {
     DeleteAppliedDiscount(cart_id: $cartId, code: $code) {
+      executed
+      message
+    }
+  }
+}
+`
+
+/**
+ * `Discounts.DeleteAppliedDiscount` by `ref`: takes ONE code off a cart that
+ * carries several (its row, its gift lines, its free shipping) and keeps the
+ * rest; `executed: false` when the ref is not on the cart. Only sent for a
+ * ref a cart answer named (`applied_codes`), so only to a gateway that has it.
+ */
+export const DELETE_APPLIED_CODE_MUTATION = `
+mutation DeleteAppliedCode($cartId: String!, $ref: String!) {
+  Discounts {
+    DeleteAppliedDiscount(cart_id: $cartId, ref: $ref) {
       executed
       message
     }
@@ -1484,6 +1537,12 @@ export async function deleteAppliedDiscount(
   options?: CartQueryOptions,
 ): Promise<DiscountAnswer> {
   const json = await executeCartGraphQL(DELETE_APPLIED_DISCOUNT_MUTATION, { cartId, code }, options)
+  return discountAnswerOf(json?.data?.Discounts?.DeleteAppliedDiscount)
+}
+
+/** Take the one code `ref` off the backend cart (`DELETE_APPLIED_CODE_MUTATION`). Same answer shape as `applyDiscount`. */
+export async function deleteAppliedCode(cartId: string, ref: string, options?: CartQueryOptions): Promise<DiscountAnswer> {
+  const json = await executeCartGraphQL(DELETE_APPLIED_CODE_MUTATION, { cartId, ref }, options)
   return discountAnswerOf(json?.data?.Discounts?.DeleteAppliedDiscount)
 }
 

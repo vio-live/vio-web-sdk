@@ -29,6 +29,41 @@ and *when*, and links there.
   reads «Gratis frakt» (green), and in «Frakt & retur» a delivery the code covers reads «Gratis» over its struck
   price. A code frees the cheapest delivery and those that cost no more; a dearer one keeps its price. A delivery
   that costs 0 reads «Gratis» on every page. Colour: `--vio-detail-free-color`.
+- **Cart: each discount code is its own pill, and comes off on its own.** With a gateway that lists a cart's
+  codes one by one (`applied_codes`), «Dine rabatter» is a row of pills: one per code («Gratis gave −179 Kr»,
+  «Gratis frakt −59 Kr», the code's text or «Kampanjekode», with what it takes off), each with a × that takes
+  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`). A code that takes money off, or gives a
+  gift, AND frees the delivery is two pills — the code's text (or «Kampanjekode», or «Gratis gave») with what
+  it takes off the goods, and «Gratis frakt −59 Kr» — each with its own ×; either takes the whole code off (one removal by its ref) and both go.
+  Each amount is said once, as «Du sparer» counts it. The × reads the cart first and sends the
+  ref only while the cart still lists it; Commerce takes the code's gift units off with it, and the cart is
+  read again whatever the answer. A pill never takes the whole discount off: one without a ref has no ×. The
+  brand's promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only
+  locked promotions are left. After a ×, no code goes on that brand's cart by itself for the rest of the page
+  load (other brands' carts still get theirs), nor on a later one while the cart still carries a code, and a
+  new campaign reference does not take off the codes the shopper kept. A code taken off does not come back on a
+  later page load either: its ref is kept with the cart (`removedCodes`, for that backend cart), and when the
+  SDK puts the campaign's set on the cart again — Commerce puts the whole set on — it comes straight off by its
+  ref, and its gift is not put in; a new code of the set stays. The same for every code a removal without a ref
+  takes off (`removeDiscountCode()`). Forgotten when the cart is emptied or gets another backend cart. A gateway
+  without the list: the code is one row with «Fjern», as before, and once taken off, neither the page's code
+  nor that campaign reference goes on that cart by itself again (a new reference does).
+- **Cart: the gift line, «Du sparer» and «Totalt» as the new design has them.** A gift line has «GAVE» over its
+  name and «Følger med kjøpet ditt · 1 stk» under it; its price, struck through over «Gratis», is a column of its
+  own on the right, in the middle of the line. No steppers and no × (its pill takes it off; with more than one
+  unit, «−» stays). «Du sparer» is a plain green row between «Frakt» and «Totalt», and is the sum of what the
+  cart shows the shopper saves: on every line, the price it strikes through less what it charges — the cut
+  from its før-pris ((før-pris − price) × quantity, a unit given away included, from the price before any code)
+  and every discount on it (codes, the campaign, the brand's promotions, gifts); a brand that shows its lowest
+  price strikes that one, and its line counts what its chip says — and every brand's free shipping as its pill
+  shows it, whether the rate is known yet or not. Not drawn when that is 0. «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
+  sizes, and the design's density: on a phone the sheet starts 78 px from the top (12% of a short screen), the
+  header is 60 px under the handle, 18 px from the brand to its first line, 12 px around each line, «Sum»,
+  «Rabatt» and «Frakt» at 13 px — so «Totalt» shows over the payment button with one product and a gift. When a code's free shipping leaves every delivery still to pick
+  at 0 kr, «Totalt» has no «fra» and no sentence under it; a brand that only takes Vipps reads «Frakt velger
+  du i Vipps.».
+- **Cart: no «Til kassen» for a brand that only takes Vipps.** Its Vipps button is the way to pay. A brand with
+  any other way to pay, or whose ways could not be learnt, keeps it. While they load it is not drawn.
 - **Reel: every first-time reader is shown each hint.** A hint (swipe to the next video, slide the row of
   products, tap a product) used to be skipped for a reader who had already made that gesture, was remembered as
   seen the moment it came up, and any touch took it away — so a reader who moved fast never saw one. Now each
@@ -81,6 +116,11 @@ and *when*, and links there.
   gets its start and no more. Not checked on a real iPhone.
 
 ### Fixed
+- **Cart: a brand that shows its lowest price of the last 30 days strikes it beside another brand too.** In a
+  cart with several brands, its lines struck their «før-pris» and its promotion's chip said only what the
+  promotion took off. Each line is now drawn as its own brand draws it alone: the lowest price struck, the chip
+  with all the line saves from it; the other brands' lines as always. The rows under the lines are the usual
+  ones while the cart has another brand, and «Du sparer» counts what those lines strike, from the lowest price.
 - **Reel analytics: a reel that covers the screen was not counted as seen.** The reel's
   `component_impression` was watched only on its place in the article, so a reel that opens on
   load (its place is below what the page shows) never sent one while the reader was watching it.
@@ -253,6 +293,26 @@ and *when*, and links there.
 - **The labels «Gratis frakt» and «Kjøp nå og få en gave» need the backend that says what a campaign's codes
   give.** Until the bootstrap carries `discount.gift` / `discount.freeShipping`, only the percentage and the
   countdown show.
+- **The cart looks different** (see Changed). A host that styled `::part(cart-savings)` as a box, or the steppers
+  of a gift line, sees the new look. New parts: `discount-pills`, `discount-pill` (with `discount-pill-gift`,
+  `-shipping`, `-code`, `-promotion`), `discount-pill-title`, `discount-pill-value`, `discount-pill-remove`,
+  `discount-none`, `cart-gift-line`, `cart-gift-badge`, `cart-gift-meta`. New custom properties:
+  `--vio-discount-pill-bg`, `--vio-discount-pill-border`, `--vio-discount-pill-color`, `--vio-gift-badge-bg`,
+  `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. The brand over the lines and the
+  struck prices (a line's, a gift's, «Frakt»'s) take the design's greys unless the page themed
+  `--vio-color-text-tertiary`; «Sum», «Rabatt», «Frakt», «Dine rabatter» and a gift's note unless it themed
+  `--vio-color-text-secondary`; the brand its letter-spacing unless it themed `--vio-tracking-label`, and the
+  quantity buttons their border unless it themed `--vio-color-border`. On a phone the sheet is taller (it starts
+  at 78 px, not at 12% of the screen) and the header, the lines and the summary are tighter; a host that styled
+  `::part(cart-gift-line)` sees its price in a column of its own. A page that counted on «Til kassen»
+  (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more, and in any cart it
+  shows only once the brand's ways to pay are known. «Du sparer» is bigger than before where a line strikes a
+  før-pris (it counts the cut now), and shows on a cart whose only saving is a cut. A code that takes money off,
+  or gives a gift, and frees the delivery is now two pills (two × that both take the code off): a host that
+  counted the pills, or `discount_remove` clicks per code, sees two for it.
+- **A code the shopper takes off stays off on the next page loads.** The carts in storage carry a new field,
+  `removedCodes` (`Vio.cart.getCart(...)`): a shopper who took the campaign's code off no longer gets it back
+  by reloading. The campaign's other codes, and new ones, still go on.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

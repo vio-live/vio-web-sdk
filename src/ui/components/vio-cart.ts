@@ -13,6 +13,7 @@
  */
 
 import { lineThumbnail } from '../line-thumbnail.js'
+import { VioTokens } from '../tokens.js'
 import { LitElement, css, html } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { ensureVippsButton } from '../../core/checkout/payments/vipps-button.js'
@@ -24,7 +25,7 @@ import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
 import { buyerRefOf, type PaymentSuccessResult } from '../../core/analytics/analytics-manager.js'
 import type { CartChangeDetail } from '../../core/cart/cart-manager.js'
 import type { SponsorCartState } from '../../core/cart/types.js'
-import { isMethodEnabled, isEmbeddedMethod } from '../../core/checkout/method-taxonomy.js'
+import { isMethodEnabled, isEmbeddedMethod, normalizeMethodName } from '../../core/checkout/method-taxonomy.js'
 import { paymentMarksStyles, renderPaymentMarks } from '../payment-marks.js'
 import { DialogFocus } from '../dialog-focus.js'
 import { BottomSheet } from '../bottom-sheet.js'
@@ -60,7 +61,19 @@ import { onlyVariantId, promotionSuggestionStyles, renderPromotionSuggestions, s
 import type { Product } from '../../core/types.js'
 import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
-import { discountListEntries, discountListStyles, renderDiscountList, renderSavingsRow, savingsOf } from '../discount-list.js'
+import {
+  GIFT_ICON,
+  codePills,
+  discountListEntries,
+  discountListStyles,
+  discountPills,
+  pillKey,
+  renderDiscountList,
+  renderDiscountPills,
+  renderSavingsRow,
+  youSaveOf,
+  type DiscountPill,
+} from '../discount-list.js'
 import { promotionHintLead } from '../discount-texts.js'
 
 /** Stripe wordmark, inlined so the published article needs no asset path. */
@@ -113,6 +126,37 @@ function cartShippingIsFrom(items: ReadonlyArray<{ shipping?: unknown; available
   )
 }
 
+/**
+ * Whether a code's free shipping leaves EVERY delivery the shopper can still
+ * pick for this cart at 0 — so its shipping is exactly 0, not a «from».
+ *
+ * Commerce frees a delivery per option, up to the free shipping's cap: the
+ * one the cart has, or, before one is chosen, every option the cap covers
+ * (Vipps Express offers those at 0, the dearer ones at their price). The
+ * cart is not told the cap: only what the free shipping takes off now — the
+ * chosen delivery, or the cheapest option before one is chosen. So it is
+ * sure only when every option it is offered (each line's `availableShippings`
+ * and its chosen `shipping`) costs at most that: none dearer is left. An
+ * option of unknown price, or none listed, is not sure.
+ */
+function codeFreesEveryOption(
+  items: ReadonlyArray<{ shipping?: unknown; availableShippings?: unknown[] }>,
+  shippingDiscounts: ReadonlyArray<{ source?: string; amount?: number; currency?: string }> | undefined,
+  currency: string,
+): boolean {
+  const byCode = (shippingDiscounts ?? []).filter(
+    (d) => d?.source === 'CODE' && (!d.currency || !currency || d.currency.toUpperCase() === currency.toUpperCase()),
+  )
+  if (byCode.length === 0) return false
+  const off = byCode.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+  const options = items.flatMap((item) => [...(item.shipping ? [item.shipping] : []), ...(item.availableShippings ?? [])])
+  if (options.length === 0) return false
+  return options.every((rate) => {
+    const price = ratePrice(rate, currency)
+    return price !== null && price <= off + 0.005
+  })
+}
+
 /** The code the carts carry, as their answers say it: its text, `''` for a campaign's, `undefined` without one. */
 function codeOnCarts(carts: ReadonlyArray<{ discountCode?: string; discountSource?: string }>): string | undefined {
   for (const cart of carts) {
@@ -147,8 +191,24 @@ export class VioCart extends LitElement {
   @state() private offeredMethodInfo: OfferedMethod[] | null = null
   /** The «Fjern» of the discount none of the ways to pay takes: in flight, or the last one failed. */
   @state() private discountRemoval: 'removing' | 'failed' | null = null
+  /** The × of a pill of «Dine rabatter» in flight (`pillKey`), one at a time. */
+  @state() private pillRemoving: string | null = null
+  /** The last pill's × could not take its code off. */
+  @state() private pillRemoveFailed = false
   /** Asking for the brand's methods: a neutral placeholder instead of every method's button (see methodEnabled). */
   @state() private methodsLoading = false
+  /**
+   * The design's own values where the page keeps the SDK's token — set on
+   * the drawer as cart variables: the greys of the brand over the lines and
+   * of the struck prices (`--vio-color-text-tertiary`), the grey of «Sum»,
+   * «Rabatt», «Frakt», «Dine rabatter» and a gift's note
+   * (`--vio-color-text-secondary`), the brand's letter-spacing
+   * (`--vio-tracking-label`) and the quantity buttons' border
+   * (`--vio-color-border`). A token the page themed (`applyVioTheme`, its own
+   * CSS) gets nothing set over it, so the page's value shows. Read when the
+   * drawer opens.
+   */
+  @state() private designDefaults = ''
   @state() private vippsOfficial = false
   /** A Vipps payment is being started from here: one at a time. */
   private vippsStarting = false
@@ -262,15 +322,16 @@ export class VioCart extends LitElement {
 
     .handle { display: none; }
 
-    /* Mobile: bottom sheet (slide up, rounded top, drag handle). */
+    /* Mobile: bottom sheet (slide up, rounded top, drag handle). It starts
+       78 px from the top, as the design has it; on a short screen (a phone on
+       its side) 12% of the height, so the lines keep their room. */
     @media (max-width: 600px) {
       .drawer {
-        top: auto;
+        top: min(78px, 12vh);
         right: 0;
         left: 0;
         bottom: 0;
         width: 100%;
-        height: 88vh;
         border-radius: var(--vio-radius-xl, 16px) var(--vio-radius-xl, 16px) 0 0;
         transform: translateY(100%);
         box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.08);
@@ -282,19 +343,22 @@ export class VioCart extends LitElement {
       .handle {
         display: flex;
         justify-content: center;
-        padding: 10px 0 4px;
+        padding: 9px 0 0;
       }
       .handle::before {
         content: '';
-        width: 40px;
+        width: 36px;
         height: 4px;
         background: var(--vio-color-border, #e5e5e5);
         border-radius: var(--vio-radius-sm, 2px);
       }
     }
 
+    /* 60 px, under the handle on a phone; the close button a 44 px target. */
     .header {
-      padding: var(--vio-space-lg, 24px);
+      box-sizing: border-box;
+      min-height: 60px;
+      padding: 4px 10px 4px var(--vio-space-lg, 24px);
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
       display: flex;
       justify-content: space-between;
@@ -302,11 +366,17 @@ export class VioCart extends LitElement {
     }
     .heading {
       font-family: var(--vio-font-serif, Georgia, serif);
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 400;
       margin: 0;
     }
     .close {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
       background: none;
       border: none;
       cursor: pointer;
@@ -323,25 +393,28 @@ export class VioCart extends LitElement {
       overflow-y: auto;
     }
 
+    /* No room under the last line: its own padding is the space to the next brand or to the summary. */
     .sponsor-group {
-      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px);
+      padding: var(--vio-space-md, 16px) var(--vio-space-lg, 24px) 0;
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
     }
     .sponsor-group:last-child { border-bottom: none; }
     .sponsor-label {
-      font-size: 11px;
+      font-size: 10px;
       text-transform: uppercase;
-      letter-spacing: var(--vio-tracking-label, 0.1em);
-      color: var(--vio-color-text-tertiary, #999);
-      font-weight: 500;
-      margin: 0 0 var(--vio-space-md, 16px);
+      letter-spacing: var(--vio-cart-brand-tracking, var(--vio-tracking-label, 0.14em));
+      color: var(--vio-cart-brand-color, var(--vio-color-text-tertiary, #5f5f5f));
+      font-weight: 600;
+      line-height: 1.2;
+      /* 6 px under it, then the line's 12: 18 px to the first line. */
+      margin: 0 0 6px;
     }
 
     .item {
       display: grid;
-      grid-template-columns: 80px 1fr;
+      grid-template-columns: 72px 1fr;
       gap: var(--vio-space-md, 16px);
-      padding: var(--vio-space-md, 16px) 0;
+      padding: 12px 0;
       border-bottom: 1px solid var(--vio-color-border, #e5e5e5);
     }
     .item:last-child { border-bottom: none; }
@@ -359,9 +432,9 @@ export class VioCart extends LitElement {
       font-weight: 500;
     }
     .item-name {
-      font-size: 14px;
+      font-size: 13px;
       margin: 4px 0;
-      font-weight: 500;
+      font-weight: 400;
       line-height: 1.3;
     }
     .item-row {
@@ -378,9 +451,9 @@ export class VioCart extends LitElement {
       font-size: 12px;
     }
     .qty-btn {
-      width: 24px;
-      height: 24px;
-      border: 1px solid var(--vio-color-border, #e5e5e5);
+      width: 28px;
+      height: 28px;
+      border: 1px solid var(--vio-cart-qty-border, var(--vio-color-border, #d6d6d6));
       background: #fff;
       border-radius: var(--vio-radius-sm, 2px);
       cursor: pointer;
@@ -392,6 +465,50 @@ export class VioCart extends LitElement {
     }
     .qty-btn:hover { border-color: var(--vio-color-text, #0a0a0a); }
     .item-price { font-size: 14px; font-weight: 700; }
+    /* The price before, struck through, on a line and in «Frakt»: the design's
+       grey unless the page themed its tertiary colour (designDefaults). */
+    .item .list-price { color: var(--vio-cart-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
+    .shipping-row .shipping-before { color: var(--vio-cart-before-color, var(--vio-color-text-tertiary, #6b6b6b)); }
+    /* A line the code gives away: «GAVE» over its name, what it is under it, no steppers. */
+    .gift-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 7px;
+      border-radius: var(--vio-radius-sm, 2px);
+      background: var(--vio-gift-badge-bg, #8f7318);
+      color: var(--vio-gift-badge-color, #fff);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      line-height: 1;
+    }
+    .gift-badge svg { width: 10px; height: 10px; }
+    /* Photo, what it is, and its price in a column of its own on the right,
+       in the middle of the line's height. The name wraps as it needs. */
+    .item.is-gift {
+      grid-template-columns: 72px 1fr auto;
+      padding: 12px 0 16px;
+    }
+    .gift-text {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      min-width: 0;
+    }
+    .item.is-gift .item-name { font-size: 13px; line-height: 1.35; margin: 5px 0 8px; }
+    .gift-meta { font-size: 11px; line-height: 1.3; color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f)); }
+    .gift-price {
+      align-self: center;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      line-height: 1.2;
+    }
+    .item.is-gift .list-price { font-size: 11px; font-weight: 400; }
+    .item.is-gift .net-price { font-size: 14px; font-weight: 700; color: var(--vio-saving-color, #2f6b2f); }
+    .gift-fix { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 
     .empty {
       padding: 80px var(--vio-space-lg, 24px);
@@ -431,7 +548,10 @@ export class VioCart extends LitElement {
        the payment button (Angelo, 2026-12-04: with everything in the fixed
        footer the lines got a sliver of the sheet on a phone). */
     .summary {
-      padding: var(--vio-space-lg, 24px);
+      padding: 16px var(--vio-space-lg, 24px) 20px;
+    }
+    .summary .discount-list.is-pills .discount-list-heading {
+      color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f));
     }
     .footer {
       flex-shrink: 0;
@@ -443,31 +563,40 @@ export class VioCart extends LitElement {
       display: flex;
       justify-content: space-between;
       margin-bottom: var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
-    .subtotal-label { color: var(--vio-color-text-secondary, #666); }
+    /* «Sum», «Rabatt», «Frakt»: 13 px in the design's grey (designDefaults); «Sum»'s amount 14 px. */
+    .subtotal-label { color: var(--vio-cart-label-color, var(--vio-color-text-secondary, #5f5f5f)); }
     .shipping-row,
     .total-row {
       display: flex;
       justify-content: space-between;
       margin: calc(var(--vio-space-md, 16px) * -0.5) 0 var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
-    .total-row { font-weight: 700; font-size: 16px; margin-top: 0; }
+    /* «Totalt»: under a line, bigger than the rows over it. */
+    .total-row {
+      align-items: baseline;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--vio-cart-total-border, #ececec);
+    }
+    .total-label { font-size: 15px; font-weight: 600; }
+    .total-value { font-size: 17px; font-weight: 700; }
     /* Where the shipping method is chosen: in Vipps, or in the checkout. */
     .shipping-hint {
       margin: calc(var(--vio-space-md, 16px) * -0.5) 0 var(--vio-space-md, 16px);
       font-size: 12px;
       color: var(--vio-color-text-secondary, #666);
     }
-    .subtotal-value { font-weight: 700; font-size: 16px; }
+    .subtotal-value { font-weight: 700; font-size: 14px; }
     /* What the discount code takes off, between «Sum» and «Frakt». */
     .discount-row {
       display: flex;
       justify-content: space-between;
       gap: 12px;
       margin: calc(var(--vio-space-md, 16px) * -0.5) 0 var(--vio-space-md, 16px);
-      font-size: 14px;
+      font-size: 13px;
     }
     .discount-row .subtotal-label { overflow-wrap: anywhere; }
     /* Under a gift line with more than its one unit, and over the buttons when the cart cannot be paid for. */
@@ -480,7 +609,7 @@ export class VioCart extends LitElement {
     }
     .cart-notice { margin: 0 0 var(--vio-space-md, 16px); font-size: 13px; color: var(--vio-color-text, #0a0a0a); }
     .qty-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-    .qty-btn:disabled:hover { border-color: var(--vio-color-border, #e5e5e5); }
+    .qty-btn:disabled:hover { border-color: var(--vio-cart-qty-border, var(--vio-color-border, #d6d6d6)); }
 
     /* Apple Pay express — pay the whole cart directly. */
     .applepay-btn {
@@ -755,6 +884,33 @@ export class VioCart extends LitElement {
       this.loadingPaymentMethods = false
       this.methodsLoading = false
     }
+  }
+
+  override willUpdate(changed: Map<string, unknown>): void {
+    super.willUpdate?.(changed)
+    if (changed.has('open') && this.open) this.designDefaults = this.readDesignDefaults()
+  }
+
+  /** `designDefaults`: each design value whose token the page did not theme. */
+  private readDesignDefaults(): string {
+    let style: CSSStyleDeclaration
+    try {
+      style = getComputedStyle(this)
+    } catch {
+      return ''
+    }
+    const kept = (token: string, sdkDefault: string) => {
+      const value = style.getPropertyValue(token).trim().toLowerCase()
+      return value === '' || value === sdkDefault.toLowerCase()
+    }
+    const set: string[] = []
+    if (kept('--vio-color-text-tertiary', VioTokens.color.text.tertiary)) {
+      set.push('--vio-cart-brand-color: #5f5f5f', '--vio-cart-before-color: #6b6b6b')
+    }
+    if (kept('--vio-color-text-secondary', VioTokens.color.text.secondary)) set.push('--vio-cart-label-color: #5f5f5f')
+    if (kept('--vio-tracking-label', VioTokens.tracking.label)) set.push('--vio-cart-brand-tracking: 0.14em')
+    if (kept('--vio-color-border', VioTokens.color.border.subtle)) set.push('--vio-cart-qty-border: #d6d6d6')
+    return set.join('; ')
   }
 
   /** The methods are on their way and none is known yet. */
@@ -1198,12 +1354,16 @@ export class VioCart extends LitElement {
   override render() {
     const isEmpty = this.itemCount === 0
     const sponsorCarts = [...this.carts.values()].filter((c) => c.items.length > 0)
-    // A brand that shows its lowest price: its lines priced from it, as its own cart (lowest-price-cart.ts).
-    const lowest = this.lowestPriceView(sponsorCarts)
+    // A brand that shows its lowest price: its lines priced from it, as in a cart of its own
+    // (lowest-price-cart.ts) — beside another brand too; that brand's lines as always.
+    const lowestLines = this.lowestPriceLines(sponsorCarts)
+    const priced = (item: SponsorCartState['items'][number]) => lowestLines.get(item)?.line ?? item
+    // The rows under the lines as such a brand's own cart has them: only when every brand in it shows it.
+    const lowest = this.lowestPriceView(sponsorCarts, lowestLines)
 
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1">
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1" style=${this.designDefaults}>
         <div class="handle" data-vio-cta="close" data-vio-cta-label="" @click=${this.close} aria-hidden="true"></div>
         <div class="header">
           <h2 class="heading">${this.confirmedOrder ? 'Takk!' : this.heading}</h2>
@@ -1223,8 +1383,10 @@ export class VioCart extends LitElement {
                         ? html`<div class="sponsor-label">${this.sponsorLabel(cart)}</div>`
                         : ''}
                       ${this.renderPromotionHints(cart)}
-                      ${cart.items.map(
-                        (item) => html`
+                      ${cart.items.map((item) =>
+                        isGiftLine(item) && !this.isPromotionLine(cart, item)
+                          ? this.renderGiftLine(item, priced(item))
+                          : html`
                           <div class="item">
                             <div class="item-image">
                               ${item.imageUrl ? lineThumbnail(item, item.name) : ''}
@@ -1237,7 +1399,9 @@ export class VioCart extends LitElement {
                                     this.promotionTitleOf(cart, item),
                                     item,
                                     cart.currency,
-                                    lowest ? lineSaving(lowest.lines.get(item) ?? item, lowest.totals.whole) : undefined,
+                                    lowestLines.has(item)
+                                      ? lineSaving(priced(item), lowest ? lowest.totals.whole : lowestLines.get(item)!.whole)
+                                      : undefined,
                                   )
                                 : ''}
                               <div class="item-row">
@@ -1275,8 +1439,8 @@ export class VioCart extends LitElement {
                                   </button>
                                 </span>
                                 <span class="item-price">${this.isPromotionLine(cart, item)
-                                  ? renderPromotionLinePrice(lowest?.lines.get(item) ?? item)
-                                  : renderLinePrice(lowest?.lines.get(item) ?? item)}</span>
+                                  ? renderPromotionLinePrice(priced(item))
+                                  : renderLinePrice(priced(item))}</span>
                               </div>
                               ${isGiftLine(item) && item.quantity > 1
                                 ? html`<p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
@@ -1304,15 +1468,17 @@ export class VioCart extends LitElement {
               </div>
               <div class="footer">
                 ${this.renderCartNotice()}
-                <button
-                  class="checkout-btn"
-                  data-vio-cta="checkout"
-                  @click=${this.onCheckout}
-                  ?disabled=${!this.payable}
-                  aria-label="Til kassen"
-                >
-                  Til kassen
-                </button>
+                ${this.vippsOnly || this.methodsPending
+                  ? ''
+                  : html`<button
+                      class="checkout-btn"
+                      data-vio-cta="checkout"
+                      @click=${this.onCheckout}
+                      ?disabled=${!this.payable}
+                      aria-label="Til kassen"
+                    >
+                      Til kassen
+                    </button>`}
                 ${this.methodsPending
                   ? html`<div class="methods-pending" role="status" aria-label="Laster betalingsmåter"></div>`
                   : ''}
@@ -1501,6 +1667,8 @@ export class VioCart extends LitElement {
     )
     const shipping = discounted ? discounted.after : rate
     const fra = from ? 'fra ' : ''
+    // Every delivery left to pick costs 0 after the code: the total is what is paid — no «fra», nothing to pick.
+    const exact = shipping !== null && shipping <= 0 && this.codeFreesEveryCartsShipping()
     return html`
       <div class="shipping-row" part="cart-shipping">
         <span class="subtotal-label">Frakt</span>
@@ -1515,20 +1683,35 @@ export class VioCart extends LitElement {
       ${savings ? this.renderSavings() : ''}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
-            <span>Totalt</span>
-            <span>${fra}${formatPrice(this.payableTotal + shipping, this.primaryCurrency)}</span>
+            <span class="total-label">Totalt</span>
+            <span class="total-value">${exact ? '' : fra}${formatPrice(this.payableTotal + shipping, this.primaryCurrency)}</span>
           </div>`
         : this.discountAcrossSponsors > 0
           ? // «Sum» is the list prices: with a discount, what the lines cost is said too.
             html`<div class="total-row" part="cart-total">
-              <span>${DISCOUNT_TEXT.totalBeforeShipping}</span>
-              <span>${formatPrice(this.payableTotal, this.primaryCurrency)}</span>
+              <span class="total-label">${DISCOUNT_TEXT.totalBeforeShipping}</span>
+              <span class="total-value">${formatPrice(this.payableTotal, this.primaryCurrency)}</span>
             </div>`
           : ''}
-      <p class="shipping-hint" part="cart-shipping-hint">${this.everyCartPicksShippingAtCheckout()
-        ? 'Frakt velger du i kassen.'
-        : 'Frakt velger du i Vipps eller i neste steg.'}</p>
+      ${exact ? '' : html`<p class="shipping-hint" part="cart-shipping-hint">${this.shippingHint()}</p>`}
     `
+  }
+
+  /**
+   * Where the shopper picks the delivery: in the checkout when no cart has
+   * Vipps to pick it in; only in Vipps when every brand takes only Vipps;
+   * else in either.
+   */
+  private shippingHint(): string {
+    if (this.everyCartPicksShippingAtCheckout()) return 'Frakt velger du i kassen.'
+    if (this.vippsOnly) return 'Frakt velger du i Vipps.'
+    return 'Frakt velger du i Vipps eller i neste steg.'
+  }
+
+  /** On every cart with lines, a code's free shipping leaves every delivery still to pick at 0 (`codeFreesEveryOption`). */
+  private codeFreesEveryCartsShipping(): boolean {
+    const carts = this.cartsWithLines()
+    return carts.length > 0 && carts.every((cart) => codeFreesEveryOption(cart.items, cart.shippingDiscounts, cart.currency || this.primaryCurrency))
   }
 
   /** Every cart with lines has its delivery picked in the checkout (no Vipps to pick it in). */
@@ -1562,8 +1745,147 @@ export class VioCart extends LitElement {
         lead: promotionHintLead(hint, formatPrice(Math.max(0, hint.amountMissing), hint.currency || cart.currency)) ?? '',
       })),
     )
+    // A gateway that lists the codes one by one: pills, each code's with its ×.
+    if (carts.some((cart) => Array.isArray(cart.appliedCodes))) return this.renderDiscountPills(carts, parts, locked, amounts)
     const entries = discountListEntries({ parts, percentages, code, shippingDiscounts, locked, currency: this.primaryCurrency, amounts })
     return renderDiscountList(entries, { onRemove: this.discountField.removeCode, removing: this.discountField.isRemoving() })
+  }
+
+  /**
+   * «Dine rabatter» as pills: the promotions that apply, the pills of each
+   * code of each cart (`applied_codes`, `codePills`: two for a code that
+   * takes money off or gives a gift AND frees the shipping) — their × takes
+   * off only that code — and the free shippings of the brand's promotion and
+   * of the campaign; the locked promotions under them. A cart whose code the
+   * list does not name (yet): one pill for it, without a × — a pill never
+   * takes the whole discount off; the field's «Fjern» does.
+   */
+  private renderDiscountPills(
+    carts: ReadonlyArray<SponsorCartState>,
+    parts: ReturnType<typeof mergeDiscountParts>,
+    locked: ReadonlyArray<{ title: string; lead: string }>,
+    amounts: boolean,
+  ) {
+    const codes: DiscountPill[] = []
+    for (const cart of carts) {
+      const shipping = cart.shippingDiscounts ?? []
+      const currency = cart.currency || this.primaryCurrency
+      const campaignLabel = this.campaignCodeLabel(shipping)
+      const codeShipping = shipping.filter((d) => d?.source === 'CODE')
+      if (cart.appliedCodes?.length) {
+        for (const code of cart.appliedCodes) {
+          codes.push(...codePills(code, { sponsorId: cart.sponsorId, shippingDiscounts: shipping, campaignLabel, currency, amounts }))
+        }
+        // A code's free shipping no code of the list says is its own: shown, not the shopper's to take off alone.
+        if (codeShipping.length > 0 && !cart.appliedCodes.some((code) => code.freeShipping)) {
+          const off = codeShipping.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+          codes.push({ kind: 'shipping', title: DISCOUNT_TEXT.freeShipping, value: amounts && off > 0 ? `−${formatPrice(off, currency)}` : '' })
+        }
+      } else if (cartCarriesCode(cart)) {
+        const goods = cartDiscountParts(cart).filter((p) => p.kind === 'code').reduce((sum, p) => sum + p.amount, 0)
+        const off = Math.round((goods + codeShipping.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)) * 100) / 100
+        const onlyShipping = codeShipping.length > 0 && !(goods > 0)
+        codes.push({
+          kind: onlyShipping ? 'shipping' : 'code',
+          title: onlyShipping ? DISCOUNT_TEXT.freeShipping : cart.discountCode || campaignLabel,
+          value: amounts && off > 0 ? `−${formatPrice(off, currency)}` : '',
+        })
+      }
+    }
+    const pills = discountPills({
+      parts,
+      codes,
+      shippingDiscounts: carts.flatMap((c) => c.shippingDiscounts ?? []),
+      currency: this.primaryCurrency,
+      amounts,
+    })
+    const lockedEntries = discountListEntries({ parts: [], locked, currency: this.primaryCurrency, amounts })
+    return renderDiscountPills(pills, lockedEntries, {
+      onRemove: this.onRemovePill,
+      removing: (pill) => !!pill.remove && this.pillRemoving === pillKey(pill.remove),
+      busy: this.pillRemoving !== null || this.discountField.isRemoving(),
+      error: this.pillRemoveFailed ? DISCOUNT_TEXT.fieldRemoveFailed : undefined,
+    })
+  }
+
+  /** A pill's ×: only its code comes off, by its ref — never the cart's whole discount; a code's two pills go together. */
+  private onRemovePill = async (pill: DiscountPill): Promise<void> => {
+    const remove = pill.remove
+    if (!remove?.ref || this.pillRemoving !== null || this.discountField.isRemoving()) return
+    this.pillRemoving = pillKey(remove)
+    this.pillRemoveFailed = false
+    try {
+      const result = await Vio.cart.removeAppliedCode(remove.sponsorId, remove.ref)
+      this.pillRemoveFailed = !result.removed
+    } catch {
+      this.pillRemoveFailed = true
+    } finally {
+      this.pillRemoving = null
+    }
+  }
+
+  /**
+   * A line the code gives away: «GAVE» over its name, «Følger med kjøpet
+   * ditt · 1 stk» under it and its price struck through, then «Gratis». No
+   * steppers and no × — its pill's × in «Dine rabatter» takes it off with its
+   * code. With more than its one unit, «−» stays, and the line says why.
+   */
+  private renderGiftLine(item: SponsorCartState['items'][number], priced: SponsorCartState['items'][number]) {
+    return html`
+      <div class="item is-gift" part="cart-gift-line">
+        <div class="item-image">${item.imageUrl ? lineThumbnail(item, item.name) : ''}</div>
+        <div class="gift-text">
+          <span class="gift-badge" part="cart-gift-badge">${GIFT_ICON}${DISCOUNT_TEXT.giftBadge}</span>
+          <div class="item-name">${item.name}</div>
+          <span class="gift-meta" part="cart-gift-meta">${DISCOUNT_TEXT.giftLineNote} · ${item.quantity} ${DISCOUNT_TEXT.units}</span>
+          ${item.quantity > 1
+            ? html`<div class="gift-fix">
+                  <button
+                    class="qty-btn"
+                    data-vio-cta="quantity_minus"
+                    data-vio-cta-line=${item.id}
+                    @click=${() => this.onDecrement(item)}
+                    aria-label="Reduser"
+                  >
+                    −
+                  </button>
+                </div>
+                <p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
+            : ''}
+        </div>
+        <span class="item-price gift-price">${renderLinePrice(priced)}</span>
+      </div>
+    `
+  }
+
+  /**
+   * Every brand in the cart takes only Vipps: its button is the way to pay,
+   * and «Til kassen» is not drawn. The drawer's brand by the methods it was
+   * told (`availableMethods`), any other by its selling block; a brand whose
+   * methods are not known keeps «Til kassen». While the drawer's brand's
+   * methods are on their way it is not drawn either (`methodsPending`): it
+   * would show for a moment and go on a brand that only takes Vipps.
+   */
+  private get vippsOnly(): boolean {
+    const carts = this.cartsWithLines()
+    if (carts.length === 0) return false
+    const drawerSponsor = [...this.carts.keys()][0]
+    return carts.every((cart) => {
+      const methods = cart.sponsorId === drawerSponsor ? this.availableMethods : this.bootstrapMethodsOf(cart)
+      return Array.isArray(methods) && methods.length > 0 && methods.every((m) => normalizeMethodName(m) === 'vipps')
+    })
+  }
+
+  /** The ways to pay a cart's selling block lists, by name; null when not known. */
+  private bootstrapMethodsOf(cart: SponsorCartState): string[] | null {
+    try {
+      const block = Vio.sponsorCommerce(cart.sponsorId, cart.channelId ? { channelId: cart.channelId, retired: true } : {})
+      const listed = (block?.commerce as { paymentMethods?: unknown } | null | undefined)?.paymentMethods
+      if (!Array.isArray(listed)) return null
+      return listed.map((m) => (typeof m === 'string' ? m : String((m as { name?: unknown } | null)?.name ?? '')))
+    } catch {
+      return null
+    }
   }
 
   /** A campaign's code is not shown: its free shipping's own title when it says one, else «Kampanjekode». */
@@ -1573,21 +1895,44 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * The carts' lines priced as a brand that shows its lowest price of the
-   * last 30 days prices them (lowest-price-cart.ts) — when every brand in the
-   * cart shows it (one article is one brand) — and the rows under them;
-   * `null` otherwise: the cart as always.
+   * The lines of every brand that shows its lowest price of the last 30
+   * days, priced as its own cart prices them (lowest-price-cart.ts): the
+   * lowest price struck through, not the «før-pris» — whatever other brand
+   * is in the cart. `whole`: that brand's prices are whole kroner (what a
+   * line saves is said rounded). Other brands' lines are not in it: drawn as
+   * always.
    */
-  private lowestPriceView(carts: ReadonlyArray<SponsorCartState>): {
-    lines: Map<object, SponsorCartState['items'][number]>
-    totals: LowestPriceTotals
-  } | null {
+  private lowestPriceLines(
+    carts: ReadonlyArray<SponsorCartState>,
+  ): Map<object, { line: SponsorCartState['items'][number]; whole: boolean }> {
+    const out = new Map<object, { line: SponsorCartState['items'][number]; whole: boolean }>()
+    for (const cart of carts) {
+      if (!showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart))) continue
+      const lines = cart.items.map((item) => [item, withLowestPrice(item, cart.sponsorId, this.lowestPriceContext(cart))] as const)
+      const whole = lowestPriceTotals(lines.map(([, line]) => line)).whole
+      for (const [item, line] of lines) out.set(item, { line, whole })
+    }
+    return out
+  }
+
+  /**
+   * The rows under the lines as a brand that shows its lowest price has them
+   * («Varer», «Rabatt» with all the lines save, no «Du sparer») — when every
+   * brand in the cart shows it (one article is one brand); `null` otherwise:
+   * the rows as always.
+   */
+  private lowestPriceView(
+    carts: ReadonlyArray<SponsorCartState>,
+    lines: ReadonlyMap<object, { line: SponsorCartState['items'][number] }>,
+  ): { totals: LowestPriceTotals } | null {
     if (carts.length === 0) return null
-    const ctxOf = (cart: SponsorCartState) => (cart.channelId ? { channelId: cart.channelId, retired: true } : {})
-    if (!carts.every((cart) => showsLowestPrice(cart.sponsorId, ctxOf(cart)))) return null
-    const lines = new Map<object, SponsorCartState['items'][number]>()
-    for (const cart of carts) for (const item of cart.items) lines.set(item, withLowestPrice(item, cart.sponsorId, ctxOf(cart)))
-    return { lines, totals: lowestPriceTotals([...lines.values()]) }
+    if (!carts.every((cart) => cart.items.every((item) => lines.has(item)))) return null
+    return { totals: lowestPriceTotals(carts.flatMap((cart) => cart.items.map((item) => lines.get(item)!.line))) }
+  }
+
+  /** Where a brand's price display is read from: its channel, when the cart knows it. */
+  private lowestPriceContext(cart: SponsorCartState): { channelId?: string; retired?: boolean } {
+    return cart.channelId ? { channelId: cart.channelId, retired: true } : {}
   }
 
   /** «Rabatt −691 Kr»: all the lines save, from their lowest prices; nothing when nothing. */
@@ -1599,11 +1944,22 @@ export class VioCart extends LitElement {
     </div>`
   }
 
-  /** «Du sparer»: the discounts and the free shipping together. */
+  /**
+   * «Du sparer»: what every line strikes less what it charges — priced as it
+   * is drawn (a brand that shows its lowest price: from it, as its chip says)
+   * — and every brand's free shipping (`youSaveOf`).
+   */
   private renderSavings() {
     const carts = this.cartsWithLines()
-    const parts = mergeDiscountParts(carts.map((c) => cartDiscountParts(c)))
-    return renderSavingsRow(savingsOf(parts, carts.flatMap((c) => c.shippingDiscounts ?? [])), this.primaryCurrency)
+    const lowestLines = this.lowestPriceLines(carts)
+    const saved = youSaveOf(
+      carts.map((cart) => ({
+        items: cart.items.map((item) => lowestLines.get(item)?.line ?? item),
+        shippingDiscounts: cart.shippingDiscounts,
+        whole: cart.items.some((item) => lowestLines.get(item)?.whole === true),
+      })),
+    )
+    return renderSavingsRow(saved, this.primaryCurrency)
   }
 
   /**

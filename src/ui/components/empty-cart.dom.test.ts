@@ -28,7 +28,8 @@ describe('vio-cart', () => {
     const el = await mount<HTMLElement & Record<string, any>>('vio-cart')
     el.carts = cartOf(unitPrice)
     el.itemCount = 1
-    el.availableMethods = ['Vipps']
+    // A brand that takes more than Vipps: «Til kassen» is drawn (a Vipps-only brand has only its button).
+    el.availableMethods = ['Vipps', 'Kustom']
     el.open = true
     await settle(el)
     return el

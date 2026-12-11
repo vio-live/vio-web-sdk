@@ -70,6 +70,9 @@ describe('vio-cart — Vipps pays the whole cart (Express)', () => {
   it('«Til kassen» still opens our checkout, no method preselected', async () => {
     const express = vi.spyOn(Vio.checkout, 'startVippsExpress')
     const el = await cart([[5, [line('i1', 1, 699)]]])
+    // A brand that takes more than Vipps: «Til kassen» is drawn (a Vipps-only brand has only its button).
+    el.availableMethods = ['Vipps', 'Kustom']
+    await settle(el)
     const ev = listen('vio:checkout-open')
     el.shadowRoot!.querySelector<HTMLButtonElement>('.checkout-btn')!.click()
     ev.off()

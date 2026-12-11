@@ -174,6 +174,7 @@ export type {
   AddManualOptions,
 } from './cart/cart-manager.js'
 export type {
+  CartAppliedCode,
   CartGift,
   CartLineItem,
   CartLineOrigin,
@@ -222,6 +223,7 @@ export {
   type CartDiscountOutcome,
   type DiscountCodeResult,
   type DiscountCodeRemoval,
+  type AppliedCodeRemoval,
   type DiscountSettlement,
   type DiscountGift,
   type DiscountReason,

@@ -26,6 +26,7 @@ export type GatewayFeature =
   | 'cart_promotions'
   | 'checkout_promotions'
   | 'cart_shipping_discounts'
+  | 'cart_applied_codes'
   | 'checkout_shipping_discounts'
   | 'product_lowest_price'
   | 'product_reviews_specs'
@@ -61,6 +62,9 @@ const FEATURE_TOKENS: Readonly<Record<GatewayFeature, readonly string[]>> = {
   checkout_promotions: ['promotions', 'promotion_discounts', 'promotion_id'],
   // What takes the shipping off, on the CART (ADR-0045): `shipping_discounts`, and `kind` on the promotion hints.
   cart_shipping_discounts: ['shipping_discounts', 'kind'],
+  // The codes on the CART one by one (`applied_codes`), each removable by its `ref`: the field, then the names
+  // of its own fields that no other field of GetCart has (`source`, `code` and `amount` are shipping_discounts' too).
+  cart_applied_codes: ['applied_codes', 'ref', 'campaign_id', 'gift_product_ids', 'free_shipping'],
   // The same on the CHECKOUT: `shipping_discounts` and `totals.shipping_discount`.
   checkout_shipping_discounts: ['shipping_discounts', 'shipping_discount'],
   // A product's lowest price of the last 30 days (`Product.lowest_price`, ADR-0046).

@@ -964,15 +964,15 @@ a card opens — three times at most in a page view. It waits for a button
 that can be pressed and is in view: not on «Utsolgt», not before the size is
 chosen.
 
-**The product page a card opens has quantity + «Legg i handlekurv» pinned to
-its bottom**, in view from the moment it opens — on a phone every buy button
-is below the photo otherwise, and neither the button nor its hint is seen
-until the reader scrolls. The card's `vio:product-click` asks for it
-(`pinnedBuy: true` in its detail) and the `<vio-product-detail>` that opens
-moves the row out of its buy zone, see
-[`pinned-buy`](#options-of-the-detail-and-the-product-cards-032); Vipps and
-the other ways to pay stay in the buy zone. A product opened by anything else
-on the page is laid out as that page has it.
+**The product page a card opens has quantity + «Legg i handlekurv», and
+«Kjøp nå med Vipps» under them, pinned to its bottom**, in view from the
+moment it opens — on a phone every buy button is below the photo otherwise,
+and neither the buttons nor the hint are seen until the reader scrolls. The
+card's `vio:product-click` asks for it (`pinnedBuy: true` in its detail) and
+the `<vio-product-detail>` that opens moves them out of its buy zone, see
+[`pinned-buy`](#options-of-the-detail-and-the-product-cards-032); the other
+ways to pay stay in the buy zone. A product opened by anything else on the
+page is laid out as that page has it.
 
 **How a reel uses the screen is decided in Vio, per reel**, not on the page:
 the editor's «Player» section has one choice — «Full screen», with when it
@@ -1659,7 +1659,7 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size», «Storlek», «Taille», «Größe» — alone or first, as in «Størrelse EU»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
 | `cart-hint` | — | present · absent (default) | Asks for the **first-time hint on «Legg i handlekurv»**: a finger that presses the button, with the text above it. While it is set and a product is open on a touch screen (`pointer: coarse`), the hint comes up after a short pause (0.3 s) whenever the button can be pressed (in stock, its options chosen) and is in view, with no finger on the page and the page at rest or gliding to a stop — a scroll let go does not hold it back once it is slow; it stays 3.5 s, a touch takes it away, and one taken away before it could be read (1.5 s) comes back after the next pause, three times at most. A drawing over the button: it takes no touch, a screen reader does not hear it, it is no `cta_click`, and it is drawn still for a reader who asked for less motion. **The element takes the attribute off again** once the hint has been read, the shopper added to the cart while it showed, it came up for the third time, or the product page closed — one ask is for one product. `vio:cart-hint` (bubbles, composed; React: `onCartHint`) says how it went: `detail.state` is `shown`, `read`, `added` or `dismissed` (taken away unread), with `productId` and `sponsorId`. Who has seen it is not kept by the element — whoever asks remembers: `<vio-reel>` asks by itself with its card's click (`cartHint` in `vio:product-click`) and keeps `vio.reel-hint.cart`, see [Shoppable video](#shoppable-video--vio-reel). Not set: nothing of it exists |
 | `cart-hint-label` | — | text, default `Trykk for å legge i handlekurven` | The text of that hint. Empty: the finger alone |
-| `pinned-buy` | — | present · absent (default) | **Pins quantity + «Legg i handlekurv» to the bottom of the product page**: the row leaves the buy zone and stays at the lower edge of the panel while the shopper reads and scrolls (it rests at the end of the page when they get there), so the button is in view from the moment the page opens — on a phone it is below the photo otherwise. One row, one button: the same parts (`quantity-row`, `add-to-cart`), the same `add_to_cart` click, inside `::part(buy-bar)`. Vipps and the other ways to pay stay in the buy zone; a picker that still needs a choice comes to the middle of the page when the button is pressed. `<vio-reel>` asks for it by itself for the products its cards open (`pinnedBuy` in `vio:product-click`): that ask is for the product the click opens, and the attribute is not set by it. Absent: the row is in the buy zone, under Vipps, as always |
+| `pinned-buy` | — | present · absent (default) | **Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them, to the bottom of the product page**: they leave the buy zone and stay at the lower edge of the panel while the shopper reads and scrolls (they rest at the end of the page when they get there), so the buttons are in view from the moment the page opens — on a phone they are below the photo otherwise. Each is drawn once: the same parts (`quantity-row`, `add-to-cart`, `buy-vipps`), the same clicks, inside `::part(buy-bar)` — the row first, Vipps under it (a brand without Vipps: the row alone). The other ways to pay, and what the page says about Vipps, stay in the buy zone; a picker that still needs a choice comes to the middle of the page when a button is pressed. With `gallery="carousel"` the row's dots are under the pinned buttons when the page opens on a phone: `--vio-detail-carousel-peek` shows the edge of the next photo. `<vio-reel>` asks for it by itself for the products its cards open (`pinnedBuy` in `vio:product-click`): that ask is for the product the click opens, and the attribute is not set by it. Absent: the row is in the buy zone, under Vipps, as always |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |

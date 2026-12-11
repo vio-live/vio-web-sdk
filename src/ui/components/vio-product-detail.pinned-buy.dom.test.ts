@@ -5,11 +5,12 @@ import { Vio } from '../../core/client.js'
 import { VioProductDetail } from './vio-product-detail.js'
 
 /**
- * `pinned-buy` (Angelo, 2026-12-11: «fija el botón de compra abajo»): quantity
- * + «Legg i handlekurv» leave the buy zone and stay at the bottom of the
- * product page, in view from the moment it opens. A page asks with the
- * attribute; a reel's card asks for the product it opens, with its click. A
- * page that does not ask gets the product page of always.
+ * `pinned-buy` (Angelo, 2026-12-11: «fija el botón de compra abajo», then «y
+ * meter el botón de vipps»): quantity + «Legg i handlekurv», and «Kjøp nå med
+ * Vipps» under them, leave the buy zone and stay at the bottom of the product
+ * page, in view from the moment it opens. A page asks with the attribute; a
+ * reel's card asks for the product it opens, with its click. A page that
+ * does not ask gets the product page of always.
  */
 
 const plain = {
@@ -82,6 +83,8 @@ describe('vio-product-detail — quantity + «Legg i handlekurv» pinned to the 
     expect(bar(el)).toBeNull()
     expect(rows(el)).toHaveLength(1)
     expect(rows(el)[0]!.closest('.buy')).not.toBeNull()
+    const vipps = root(el).querySelector('.buy [data-vio-cta="vipps"]')!
+    expect(vipps.compareDocumentPosition(rows(el)[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(root(el).querySelector('.body')!.classList.contains('pins-buy')).toBe(false)
   })
 
@@ -99,8 +102,32 @@ describe('vio-product-detail — quantity + «Legg i handlekurv» pinned to the 
     // The row is the same one: its parts, its quantity, its button.
     expect(rows(el)[0]!.getAttribute('part')).toBe('quantity-row')
     expect(pinned.querySelector('.add-to-cart')!.textContent).toContain('Legg i handlekurv')
-    // Vipps stays where it was, in the buy zone.
-    expect(root(el).querySelector('.buy [data-vio-cta="vipps"]')).not.toBeNull()
+    // «Kjøp nå med Vipps» comes with it: one button, under the row (the row's first-time hint points at the row).
+    expect(root(el).querySelectorAll('[data-vio-cta="vipps"]')).toHaveLength(1)
+    expect(root(el).querySelector('.buy [data-vio-cta="vipps"]')).toBeNull()
+    expect(pinned.lastElementChild!.getAttribute('data-vio-cta')).toBe('vipps')
+    expect(pinned.firstElementChild).toBe(rows(el)[0])
+    // What it says about Vipps stays in the page, with the other ways to pay.
+    expect(root(el).querySelector('.buy-bar .vipps-note')).toBeNull()
+  })
+
+  it('a brand without Vipps: the pinned bar is the row alone; while the ways to pay load, the room of the button is held', async () => {
+    const proto = VioProductDetail.prototype as any
+    proto.loadAvailablePaymentMethods.mockImplementation(async function (this: any) {
+      this.availableMethods = ['Klarna']
+    })
+    const el = await open({}, { pinnedBuy: true })
+    expect(bar(el)!.children).toHaveLength(1)
+    expect(root(el).querySelector('[data-vio-cta="vipps"]')).toBeNull()
+    // The other ways to pay are the buy zone's, as always.
+    expect(root(el).querySelector('.buy [data-vio-cta="klarna"]')).not.toBeNull()
+
+    ;(el as any).availableMethods = null
+    ;(el as any).methodsLoading = true
+    el.requestUpdate()
+    await settle(el)
+    expect(bar(el)!.querySelector('.buy-pending')).not.toBeNull()
+    expect(root(el).querySelector('.buy .buy-pending')).toBeNull()
   })
 
   it('the pinned button adds, with the quantity chosen next to it', async () => {

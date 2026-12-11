@@ -228,12 +228,14 @@ export class VioProductDetail extends LitElement {
   /** The text of that hint. Empty: the finger alone. */
   @property({ type: String, attribute: 'cart-hint-label' }) cartHintLabel = 'Trykk for å legge i handlekurven'
   /**
-   * Pins quantity + «Legg i handlekurv» to the bottom of the product page:
-   * the row leaves the buy zone and stays in view from the moment the page
-   * opens, while the shopper reads and scrolls (Angelo, 2026-12-11: on a
-   * phone every buy button is below the photo, out of sight when the page
-   * opens). Vipps and the other ways to pay stay where they are, in the buy
-   * zone. Off by default: the row is in the buy zone, as always.
+   * Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them,
+   * to the bottom of the product page: they leave the buy zone and stay in
+   * view from the moment the page opens, while the shopper reads and scrolls
+   * (Angelo, 2026-12-11: on a phone every buy button is below the photo, out
+   * of sight when the page opens). The row comes first, Vipps under it — the
+   * row's first-time hint points at the row. The other ways to pay and what
+   * the page says about them stay in the buy zone. Off by default: all of it
+   * is in the buy zone, Vipps first, as always.
    *
    * `<vio-reel>` asks for it by itself for the products it opens (`pinnedBuy`
    * in its card's `vio:product-click`); that ask is for the product the click
@@ -1285,10 +1287,10 @@ export class VioProductDetail extends LitElement {
       gap: 16px;
       align-items: stretch;
     }
-    /* The same row pinned to the bottom of the product page (pinned-buy): it
-       stays at the lower edge of the panel while the page scrolls under it,
-       and rests at the end of the page when the shopper gets there. Room for
-       the phone's home bar below it. */
+    /* The same row, and «Kjøp nå med Vipps» under it, pinned to the bottom
+       of the product page (pinned-buy): they stay at the lower edge of the
+       panel while the page scrolls under them, and rest at the end of the
+       page when the shopper gets there. Room for the phone's home bar below. */
     .buy-bar {
       position: sticky;
       bottom: 0;
@@ -1300,7 +1302,11 @@ export class VioProductDetail extends LitElement {
       background: var(--vio-detail-buy-bg, var(--vio-color-surface, #fff));
       border-top: 1px solid var(--vio-color-border, #e5e5e5);
       box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: var(--vio-detail-buy-gap, 10px);
     }
+    .buy-bar > * { margin-top: 0 !important; }
     /* A picker asked for a choice comes into view above the pinned row, not under it. */
     .pins-buy .option-group { scroll-margin-bottom: 96px; }
     .qty-stepper {
@@ -3858,7 +3864,9 @@ export class VioProductDetail extends LitElement {
           ${this.renderSections(this.layoutNow.sections)}
         </div>
       </div>
-      ${this.buyPinned ? html`<div class="buy-bar" part="buy-bar">${this.renderQuantityRow()}</div>` : nothing}
+      ${this.buyPinned
+        ? html`<div class="buy-bar" part="buy-bar">${this.renderQuantityRow()}${this.renderExpressPending()}${this.renderVippsButton()}</div>`
+        : nothing}
     `
   }
 
@@ -4150,6 +4158,49 @@ export class VioProductDetail extends LitElement {
     }
   }
 
+  /** Where the express buttons go while the brand's ways to pay load: the same room, nothing to press yet. */
+  private renderExpressPending() {
+    return this.methodsPending && this.availableQuantity > 0
+      ? html`<div class="buy-pending" part="buy-pending" role="status" aria-label="Laster betalingsmåter"></div>`
+      : nothing
+  }
+
+  /** «Kjøp nå med Vipps», when the brand takes Vipps and there is something to pay for: in the buy zone, or with the pinned row (`pinned-buy`). */
+  private renderVippsButton() {
+    return this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
+            ? this.vippsOfficial
+              ? html`
+                  <vipps-mobilepay-button
+                    class="buy-vipps-official"
+                    part="buy-vipps"
+                    brand="vipps"
+                    language="no"
+                    verb="buy"
+                    variant="primary"
+                    rounded="true"
+                    stretched="true"
+                    role="button"
+                    aria-label="Kjøp nå med Vipps"
+                    data-vio-cta="vipps"
+                    @click=${this.buyWithVipps}
+                  ></vipps-mobilepay-button>
+                `
+              : html`
+                  <button
+                    class="buy-vipps"
+                    part="buy-vipps"
+                    data-vio-cta="vipps"
+                    @click=${this.buyWithVipps}
+                    ?disabled=${this.adding}
+                    aria-label="Kjøp nå med Vipps"
+                  >
+                    <span>Kjøp nå med</span>
+                    <span class="vipps-badge">vipps</span>
+                  </button>
+                `
+            : ''
+  }
+
   /**
    * Quantity + «Legg i handlekurv»: one row, drawn once — in the buy zone,
    * under Vipps, or pinned to the bottom of the product page (`pinned-buy`).
@@ -4211,41 +4262,8 @@ export class VioProductDetail extends LitElement {
             ? html`<div class="buy-options" part="buy-options">${this.renderOptionPickers(p.options)}</div>`
             : ''}
           ${this.renderDeliveryNote()}
-          ${this.methodsPending && this.availableQuantity > 0
-            ? html`<div class="buy-pending" part="buy-pending" role="status" aria-label="Laster betalingsmåter"></div>`
-            : ''}
-          ${this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
-            ? this.vippsOfficial
-              ? html`
-                  <vipps-mobilepay-button
-                    class="buy-vipps-official"
-                    part="buy-vipps"
-                    brand="vipps"
-                    language="no"
-                    verb="buy"
-                    variant="primary"
-                    rounded="true"
-                    stretched="true"
-                    role="button"
-                    aria-label="Kjøp nå med Vipps"
-                    data-vio-cta="vipps"
-                    @click=${this.buyWithVipps}
-                  ></vipps-mobilepay-button>
-                `
-              : html`
-                  <button
-                    class="buy-vipps"
-                    part="buy-vipps"
-                    data-vio-cta="vipps"
-                    @click=${this.buyWithVipps}
-                    ?disabled=${this.adding}
-                    aria-label="Kjøp nå med Vipps"
-                  >
-                    <span>Kjøp nå med</span>
-                    <span class="vipps-badge">vipps</span>
-                  </button>
-                `
-            : ''}
+          ${this.buyPinned ? nothing : this.renderExpressPending()}
+          ${this.buyPinned ? nothing : this.renderVippsButton()}
           ${this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
             ? this.renderVippsNote()
             : ''}

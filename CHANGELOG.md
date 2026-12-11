@@ -16,6 +16,13 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.53.0 — 2026-12-11
+
+The reel and the product page (#214, #220) and the cart (#221): a reel that opens full screen by itself and plays
+its videos as one, one player for the page, what the campaign offers said before there is a cart, the reel's new
+card and «Salg» ribbon; in the cart a pill per discount code, the gift line and «Du sparer» as the whole saving.
+Read the upgrade notes before bumping a host (Vev, Replit).
+
 ### Changed
 - **Reel: «Salg» is a ribbon across the card's corner, and a free delivery reads «Gratis frakt».** A product
   with a lower price carries the sale text as a ribbon over the top-left corner of its card instead of a tag under
@@ -287,9 +294,22 @@ and *when*, and links there.
   off per reel**: a reel whose document says `player.hints: false` shows none, and remembers none as seen.
 
 ### ⚠️ Upgrade notes
-- **Reel: three defaults changed.** `free-shipping-label` is «Gratis frakt», `--vio-reel-card-width` is `95.3%`
-  (at most 384 px), and a short `sale-label` is drawn as a corner ribbon. A host that set any of them keeps its
-  own; one that relied on the old look sets `--vio-reel-card-width: 78%` and its own label.
+- **Reel: three defaults changed.** `free-shipping-label` is «Gratis frakt» (it was «Fri frakt»),
+  `--vio-reel-card-width` is `95.3%` (at most 384 px; it was `78%`, at most 300 px), and «Salg» — a short
+  `sale-label` — is drawn as a ribbon across the card's corner instead of a tag under the price. A host that set
+  any of them keeps its own; one that relied on the old look sets `--vio-reel-card-width: 78%` and its own label.
+- **Cart: «Du sparer» is the whole saving now.** It adds up what the cart shows the shopper saves: the cut from
+  each line's før-pris (times its quantity), every discount (codes, the campaign, the brand's promotions, a
+  gift's value) and the free shipping. It is bigger than before where a line strikes a før-pris, and shows on a
+  cart whose only saving is a cut. A page that shows its own saving next to the cart, or checks the amount,
+  sees the new one.
+- **Cart: a code that takes money off, or gives a gift, AND frees the delivery is two pills** in «Dine
+  rabatter» — the code's (or «Gratis gave») and «Gratis frakt» — each with a × that takes the whole code off. A
+  host that counts the pills, or the `discount_remove` clicks per code, sees two for that code.
+- **Cart: a code the shopper takes off stays off, also after a reload.** The carts in storage carry a new field,
+  `removedCodes` (`Vio.cart.getCart(...)`): when the SDK puts the campaign's codes on that cart again, the ones
+  the shopper took off come straight off and their gift is not added. The campaign's other codes, and new ones,
+  still go on; emptying the cart, or a new backend cart, starts over.
 - **The labels «Gratis frakt» and «Kjøp nå og få en gave» need the backend that says what a campaign's codes
   give.** Until the bootstrap carries `discount.gift` / `discount.freeShipping`, only the percentage and the
   countdown show.
@@ -306,13 +326,7 @@ and *when*, and links there.
   at 78 px, not at 12% of the screen) and the header, the lines and the summary are tighter; a host that styled
   `::part(cart-gift-line)` sees its price in a column of its own. A page that counted on «Til kassen»
   (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more, and in any cart it
-  shows only once the brand's ways to pay are known. «Du sparer» is bigger than before where a line strikes a
-  før-pris (it counts the cut now), and shows on a cart whose only saving is a cut. A code that takes money off,
-  or gives a gift, and frees the delivery is now two pills (two × that both take the code off): a host that
-  counted the pills, or `discount_remove` clicks per code, sees two for it.
-- **A code the shopper takes off stays off on the next page loads.** The carts in storage carry a new field,
-  `removedCodes` (`Vio.cart.getCart(...)`): a shopper who took the campaign's code off no longer gets it back
-  by reloading. The campaign's other codes, and new ones, still go on.
+  shows only once the brand's ways to pay are known. «Du sparer» and the two pills: see above.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

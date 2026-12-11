@@ -119,6 +119,7 @@ import {
   brandShown,
   productStartAt,
   saleTagText,
+  titleWithoutBrand,
   type ExperienceLabels,
   experienceCacheKey,
   experienceCompatible,
@@ -182,6 +183,13 @@ export const REEL_SOUND_OFFER_MS = 6000
 /** How long a first-time hint (./reel-hints.ts) stays, and the pause before each one. */
 export const REEL_HINT_MS = 3500
 export const REEL_HINT_REST_MS = 800
+/**
+ * A hint is seen once the reader had it in front of them this long (or did what it shows while it showed). One that a
+ * touch, a pause or a change of video took away sooner comes back after the pause — this many times at most in a page
+ * view, so it never nags.
+ */
+export const REEL_HINT_SEEN_MS = 1500
+export const REEL_HINT_TRIES = 3
 /** A row of cards has more to slide to when this much of it is out of sight: less is the edge of a card, not a product. */
 export const REEL_ROW_ROOM_PX = 40
 /** `play()` was interrupted (a pause, a new source) — not refused by the browser's autoplay policy (`NotAllowedError`). */
@@ -481,10 +489,26 @@ const reelStyles = css`
   .card .img.none { background: var(--vio-color-surface-muted, #f2f2f2); }
   .card .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding: 8px; }
   .card .b {
-    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    flex: 0 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; color: var(--vio-color-text-secondary, #737373);
   }
-  .card .n { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 1.375; }
+  /*
+   * The name has room for two lines on every card: a long one is read whole, and the price and the tags stand at the
+   * same height on all the cards — where their shapes stood. A card that runs out of height (its tags took two rows
+   * on a narrow screen) takes the second line back, and the name is cut on its one line as it always was: the box asks
+   * its own height (a container query) how many lines it may show, so a line is never cut through.
+   */
+  .card .n {
+    flex: 0 1 auto; height: 2.75em; min-height: 1.375em; overflow: hidden; container-type: size;
+    font-size: 12px; line-height: 1.375;
+  }
+  .card .n span {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere;
+  }
+  @container (max-height: 32.5px) {
+    .card .n span { -webkit-line-clamp: 1; line-clamp: 1; }
+  }
   .card .prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; margin-top: 2px; }
   .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 600; font-size: 16px; }
   .card .p.reduced { color: var(--_mark); }
@@ -696,6 +720,11 @@ export class VioReel extends LitElement {
   private soundOfferTimer: ReturnType<typeof setTimeout> | undefined
   /** The pause before the next hint, then the seconds of the one on screen. */
   private hintTimer: ReturnType<typeof setTimeout> | undefined
+  /** Runs while the hint on screen has not been there long enough to be read; and how many times each has been shown in this page view. */
+  private hintReadTimer: ReturnType<typeof setTimeout> | undefined
+  private hintShows = new Map<ReelHint, number>()
+  /** The hint the touch that is down took away: if that touch turns out to be what it showed, it was understood. */
+  private hintTaken: ReelHint | null = null
   /** The finger along the row goes the other way (see `rowAtEnd`); decided when that hint is shown. */
   private hintBack = false
   /** The card the finger of the product hint is on (see `cardInSight`). */
@@ -978,6 +1007,11 @@ export class VioReel extends LitElement {
     // The offer's seconds count from the first time it is drawn.
     if (this.soundOfferTimer === undefined && this.soundOffer) {
       this.soundOfferTimer = setTimeout(() => this.endSoundOffer(), REEL_SOUND_OFFER_MS)
+    }
+    // Another video took the place: the pause before a hint starts over on it.
+    if (changed.has('active') && !this.hint && this.hintTimer !== undefined) {
+      clearTimeout(this.hintTimer)
+      this.hintTimer = undefined
     }
     this.syncHints()
   }
@@ -2440,8 +2474,8 @@ export class VioReel extends LitElement {
   }
 
   /**
-   * A hint may stand over the video: the reel covers the screen and plays,
-   * under a finger, and nothing else is in the middle — the sound is offered
+   * A hint may stand over the video: the reel covers the screen and plays, at
+   * rest, under a finger, and nothing else is in the middle — the sound is offered
    * first, and a hint waits until that mark is gone. Never in an editor's
    * preview, nor under a product, the cart or the checkout — and not at all
    * in a reel Vio published with its hints off (`player.hints`).
@@ -2455,7 +2489,11 @@ export class VioReel extends LitElement {
       !(this.media === 'loading' && this.waiting) &&
       !this.soundOffer &&
       this.coarsePointer() &&
-      !this.commerceOpen()
+      !this.commerceOpen() &&
+      // Nor while the strip is under a finger or on its way to the next video: a hint that came up then would be gone
+      // with the change, unread.
+      !this.drag &&
+      !this.settling
     )
   }
 
@@ -2495,10 +2533,14 @@ export class VioReel extends LitElement {
 
   /**
    * One hint after the other, each for its seconds (`REEL_HINT_MS`) after a
-   * pause (`REEL_HINT_REST_MS`), each once per browser — remembered when it
-   * is shown. What made it possible goes (a pause, a product opened, the reel
-   * back in the article, the video handing over to the next — which is not
-   * playing yet): the hint goes with it.
+   * pause (`REEL_HINT_REST_MS`), each once per browser. Every first-time
+   * reader gets each of them (Angelo, 2026-12-11: «que le salga a todos los
+   * usuarios por primera vez»): having swiped or opened a product before the
+   * hint came is no reason to skip it, and a hint is remembered as seen only
+   * when it really was (`endHint`). What made it possible goes (a pause, a
+   * product opened, the reel back in the article, the video handing over to
+   * the next — which is not playing yet): the hint goes with it, and comes
+   * back if it had no time to be read.
    */
   private syncHints(): void {
     if (this.hint) {
@@ -2511,8 +2553,16 @@ export class VioReel extends LitElement {
     this.hintTimer = setTimeout(() => {
       this.hintTimer = undefined
       // Asked again: the pause is long enough for the reader to have paused, moved on or opened something.
-      if (!this.hintsAllowed || this.nextHint() !== next) return
-      markReelHintSeen(next)
+      if (!this.hintsAllowed) return
+      // Another one's turn by now (this one was understood meanwhile): the pause starts over for it.
+      if (this.nextHint() !== next) return this.syncHints()
+      this.hintShows.set(next, (this.hintShows.get(next) ?? 0) + 1)
+      this.hintTaken = null
+      // In front of the reader long enough to be read: this browser has seen it, whatever takes it away after.
+      this.hintReadTimer = setTimeout(() => {
+        this.hintReadTimer = undefined
+        markReelHintSeen(next)
+      }, REEL_HINT_SEEN_MS)
       this.hintBack = next === 'row' && this.rowAtEnd()
       this.hintCard = next === 'product' ? this.cardInSight() : undefined
       this.hint = next
@@ -2520,22 +2570,34 @@ export class VioReel extends LitElement {
     }, REEL_HINT_REST_MS)
   }
 
-  private endHint(): void {
+  /**
+   * The hint on screen goes. It is remembered as seen when the reader did
+   * what it shows (`seen`), when it stood long enough to be read (its own
+   * timer, in `syncHints`) or when it has had its tries in this page view.
+   * Otherwise this browser has not seen it: it comes back after the pause.
+   */
+  private endHint(seen = false): void {
     if (this.hintTimer !== undefined) clearTimeout(this.hintTimer)
     this.hintTimer = undefined
-    if (this.hint) this.hint = null
+    if (this.hintReadTimer !== undefined) clearTimeout(this.hintReadTimer)
+    this.hintReadTimer = undefined
+    const hint = this.hint
+    if (!hint) return
+    if (seen || (this.hintShows.get(hint) ?? 0) >= REEL_HINT_TRIES) markReelHintSeen(hint)
+    this.hint = null
   }
 
   /**
-   * The reader did it themselves — moved to another video, slid the row of
-   * products, opened a product: there is nothing to show them. Not an editor
-   * in a preview, and not with a mouse, where no hint is ever shown and
-   * nothing needs remembering.
+   * The reader moved to another video, slid the row of products or opened a
+   * product. While its hint showed — on screen, or taken away by the very
+   * touch that did it —, that is the hint understood: it is seen. At any
+   * other time it changes nothing: doing it is not having been shown it, and
+   * the hint still has its turn.
    */
   private learnt(hint: ReelHint): void {
-    if (this.quiet || !this.coarsePointer()) return
-    markReelHintSeen(hint)
-    if (this.hint === hint) this.endHint()
+    if (this.hint === hint) this.endHint(true)
+    else if (this.hintTaken === hint) markReelHintSeen(hint)
+    this.hintTaken = null
   }
 
   /**
@@ -2955,7 +3017,9 @@ export class VioReel extends LitElement {
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     this.suppressClick = false
-    // The reader's first touch anywhere: a hint has said its piece (it takes no touch itself).
+    // The reader's touch anywhere takes the hint away (it takes no touch itself). Which one it was is kept: the touch
+    // may be the very gesture it showed (`learnt`). One that had no time to be read comes back (`endHint`).
+    this.hintTaken = this.hint
     if (this.hint) this.endHint()
     const target = e.target as HTMLElement | null
     if (!this.canSwipe() || this.settling || e.button > 0 || e.isPrimary === false || target?.closest?.('[data-no-swipe],input,textarea')) {
@@ -3013,7 +3077,11 @@ export class VioReel extends LitElement {
     const d = this.drag
     this.drag = null
     const count = this.doc?.videos.length ?? 0
-    if (!d || d.axis !== 'y') return
+    if (!d || d.axis !== 'y') {
+      // The finger is off and no video changes: a hint that waited for it may have its turn (nothing else says so).
+      if (d) this.syncHints()
+      return
+    }
     const reduced = this.reducedMotion()
     // A finger that stopped before letting go is not a flick, however fast it came.
     const speed = nowMs() - d.lastT > 80 ? 0 : d.v
@@ -3977,6 +4045,8 @@ export class VioReel extends LitElement {
     const focal = ref.focal ? `object-position:${Math.round(ref.focal.x * 100)}% ${Math.round(ref.focal.y * 100)}%` : ''
     const doc = this.doc
     const brand = p?.brand?.trim() || (p && doc ? (this.brandOf(doc, video).name ?? '') : '')
+    // The line above the name already says the brand: the name does not say it again, and what the product is fits.
+    const name = titleWithoutBrand(p?.title, brand)
     // The brand's promotion in Vio, live now: its title is the tag and its price the price.
     const promo = doc ? this.promotionOf(doc, ref.productId, p) : null
     // Else the price before, when the catalogue has one above today's.
@@ -4003,7 +4073,7 @@ export class VioReel extends LitElement {
         data-vio-cta-label=""
         aria-current=${ifDefined(current ? 'true' : undefined)}
         aria-hidden=${ifDefined(loading ? 'true' : undefined)}
-        aria-label=${ifDefined(loading ? undefined : p ? `${brand} ${p.title ?? ''}`.trim() : `Produkt ${ref.productId}`)}
+        aria-label=${ifDefined(loading ? undefined : p ? `${brand} ${name}`.trim() : `Produkt ${ref.productId}`)}
         @pointerenter=${() => this.readyProductPage(ref)}
         @pointerdown=${() => this.readyProductPage(ref)}
         @click=${() => this.onCardTap(video, ref)}
@@ -4013,7 +4083,7 @@ export class VioReel extends LitElement {
         <span class="txt">
           ${shapes ? reelCardShapes : nothing}
           ${brand ? html`<span class="b">${brand}</span>` : nothing}
-          ${loading ? nothing : html`<span class="n">${p?.title ?? ''}</span>`}
+          ${loading ? nothing : html`<span class="n"><span>${name}</span></span>`}
           ${!p
             ? nothing
             : promo

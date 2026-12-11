@@ -46,13 +46,13 @@ export const REEL_SKELETON_DELAY_MS = 100
 export const REEL_SKELETON_HANDOVER_MS = 400
 
 /**
- * A card's parts while its product is not here: brand, name, the price and
+ * A card's parts while its product is not here: brand, the name's two lines, the price and
  * the one before, the two tags. They lie over the place of the card's text,
  * so a card that was drawn as its shape can keep them a moment longer: the
  * shapes go as the text comes in, one through the other.
  */
 export const reelCardShapes = html`<span class="sk-set" aria-hidden="true"
-  ><i class="sk sk-brand"></i><i class="sk sk-name"></i
+  ><i class="sk sk-brand"></i><i class="sk sk-name"></i><i class="sk sk-name sk-name-2"></i
   ><span class="sk-row sk-prices"><i class="sk sk-price"></i><i class="sk sk-was"></i></span
   ><span class="sk-row sk-tags"><i class="sk sk-tag"></i><i class="sk sk-tag sk-end"></i></span
 ></span>`
@@ -230,6 +230,7 @@ export const reelSkeletonStyles = css`
   .card:not(.loading) .sk-set { opacity: 0; }
   .sk-brand { width: 38%; height: 8px; margin: 2.3px 0; }
   .sk-name { width: 86%; height: 10px; margin: 3.25px 0; }
+  .sk-name-2 { width: 54%; }
   .sk-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
   /* In a narrow card the blocks of a row give way, like the words they stand for. */
   .sk-row .sk { flex: 0 1 auto; min-width: 0; }

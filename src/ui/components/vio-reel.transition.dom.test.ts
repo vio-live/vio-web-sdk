@@ -342,7 +342,7 @@ describe('vio-reel — the neighbours’ shapes are drawn with the surface, and 
     // Each card: its photo's block and the blocks of its brand, name, price, price before and two tags.
     for (const card of all(el, '.coming-card')) {
       expect(card.querySelectorAll('.coming-img')).toHaveLength(1)
-      expect(card.querySelectorAll('.coming-txt .sk-set .sk')).toHaveLength(6)
+      expect(card.querySelectorAll('.coming-txt .sk-set .sk')).toHaveLength(7)
     }
     // The frame's own — the sound, the bag, the close, the arrows and their count, the shades — has no shape: it stays.
     expect(all(el, '.coming-ctrl, .coming-controls, .coming-nav, .coming-shade, .coming-band, .sk-pos')).toHaveLength(0)
@@ -818,7 +818,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(row[0]!.classList.contains('loading')).toBe(false)
     expect(row[0]!.querySelector('.n')!.textContent).toBe('Product 4')
     // …with its shapes under its text, to go as the text comes.
-    expect(row[0]!.querySelectorAll('.txt .sk-set .sk')).toHaveLength(6)
+    expect(row[0]!.querySelectorAll('.txt .sk-set .sk')).toHaveLength(7)
     // The shapes of the video that landed, over it: whose it is — not its cards (the real ones stand there), nor its
     // bar (the surface keeps it, see below), nor the row's heading (it never left).
     const gone = slide(el, 0)!
@@ -961,7 +961,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(waiting).toHaveLength(1)
     expect(waiting[0]!.classList.contains('loading')).toBe(true)
     expect((waiting[0] as HTMLButtonElement).disabled).toBe(true)
-    expect(waiting[0]!.querySelectorAll('.sk-set .sk')).toHaveLength(6)
+    expect(waiting[0]!.querySelectorAll('.sk-set .sk')).toHaveLength(7)
     // Its blocks are there at once (its shape stood there a frame before), its photo's too.
     expect(says('.surface[data-landed] .card.loading .img', 'background')).toBe('var(--_sk)')
 
@@ -971,7 +971,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(card).toBe(waiting[0])
     expect(card.classList.contains('loading')).toBe(false)
     expect(card.querySelector('.n')!.textContent).toBe('Product 4')
-    expect(card.querySelectorAll('.sk-set .sk')).toHaveLength(6)
+    expect(card.querySelectorAll('.sk-set .sk')).toHaveLength(7)
   })
 
   it('the bar: its shape goes on in the bar’s room, there at once, until the video has a frame; then it goes out under the bar', async () => {

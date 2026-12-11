@@ -9,6 +9,7 @@ import {
   readPlayer,
   readLabels,
   saleTagText,
+  titleWithoutBrand,
   brandInitials,
   cueProductAt,
   EXPERIENCE_CACHE_TTL_MS,
@@ -342,6 +343,22 @@ describe('rules', () => {
     expect(brandInitials('Å')).toBe('Å')
     expect(brandInitials('Élégance 🌿 Paris')).toBe('É🌿')
     expect([brandInitials(''), brandInitials('   '), brandInitials(null), brandInitials(undefined)]).toEqual(['', '', '', ''])
+  })
+
+  it('titleWithoutBrand: a name that starts with the brand shown above it loses it; any other name is left alone', () => {
+    expect(titleWithoutBrand('Nude Beauty Shaping Brow Gel', 'NUDE BEAUTY')).toBe('Shaping Brow Gel')
+    expect(titleWithoutBrand('NUDE  Beauty – Kiss Lip Oil 07 Angel', 'Nude Beauty')).toBe('Kiss Lip Oil 07 Angel')
+    expect(titleWithoutBrand('Vendela Kirsebom: nyhet elegance mascara', ' Vendela   Kirsebom ')).toBe('Nyhet elegance mascara')
+    expect(titleWithoutBrand('Élégance Paris Parfum', 'elegance paris')).toBe('Parfum')
+    // Not at the start, or not a whole word: nothing comes off.
+    expect(titleWithoutBrand('Shaping Brow Gel by Nude Beauty', 'Nude Beauty')).toBe('Shaping Brow Gel by Nude Beauty')
+    expect(titleWithoutBrand('Nudestix Blush', 'Nude')).toBe('Nudestix Blush')
+    expect(titleWithoutBrand('Nude Lipstick', 'Nude Beauty')).toBe('Nude Lipstick')
+    // A name that is only the brand keeps it; no brand, no change.
+    expect(titleWithoutBrand('Nude Beauty', 'Nude Beauty')).toBe('Nude Beauty')
+    expect(titleWithoutBrand('Nude Beauty – ', 'Nude Beauty')).toBe('Nude Beauty –')
+    expect(titleWithoutBrand('  Mykonos Perfume ', '')).toBe('Mykonos Perfume')
+    expect([titleWithoutBrand(null, 'Nude'), titleWithoutBrand(undefined, null), titleWithoutBrand('', 'Nude')]).toEqual(['', '', ''])
   })
 
   it('saleTagText: the text as it is, or with `{percent}` turned into the discount; nothing when there is no text or no discount to say', () => {

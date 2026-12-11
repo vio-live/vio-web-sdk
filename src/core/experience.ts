@@ -307,6 +307,38 @@ export function brandInitials(name: string | null | undefined): string {
   return words.length === 1 ? first(words[0]!, 2) : first(words[0]!, 1) + first(words[1]!, 1)
 }
 
+/**
+ * A product's name for a place that already says its brand: «Nude Beauty Shaping Brow Gel» under «NUDE BEAUTY» reads
+ * «Shaping Brow Gel». The brand comes off the start only, as whole words, whatever its case, accents or spacing; a
+ * name that is nothing but the brand stays as it is.
+ */
+export function titleWithoutBrand(title: string | null | undefined, brand: string | null | undefined): string {
+  const fold = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
+  const name = (title ?? '').trim()
+  const want = fold((brand ?? '').trim()).replace(/\s+/g, ' ')
+  if (!name || !want) return name
+  const chars = Array.from(name)
+  let seen = ''
+  let end = -1
+  for (let i = 0; i < chars.length && end < 0; i++) {
+    const char = chars[i]!
+    if (/\s/.test(char)) {
+      if (!seen.endsWith(' ')) seen += ' '
+    } else seen += fold(char)
+    if (!want.startsWith(seen)) return name
+    if (seen === want) end = i + 1
+  }
+  if (end < 0) return name
+  const rest = chars.slice(end).join('')
+  // «Nude» does not come off «Nudestix»: the brand ends where a word ends.
+  const gap = /^[\s\-–—:|,·/]+/u
+  if (rest && !gap.test(rest)) return name
+  const left = rest.replace(gap, '')
+  if (!left) return name
+  const first = Array.from(left)[0]!
+  return first.toLocaleUpperCase() + left.slice(first.length)
+}
+
 export function saleTagText(template: string | null | undefined, price: number, before: number): string {
   const label = (template ?? '').trim()
   if (!label || !label.includes('{percent}')) return label

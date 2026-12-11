@@ -216,7 +216,7 @@ describe('vio-reel — before its document, the shape of its first screen (Angel
     // Each card: its photo's block and the blocks of its brand, name, price, price before and two tags.
     for (const card of Array.from(shapes.querySelectorAll('.card'))) {
       expect(card.querySelector('.img')).not.toBeNull()
-      expect(card.querySelectorAll('.txt .sk')).toHaveLength(6)
+      expect(card.querySelectorAll('.txt .sk')).toHaveLength(7)
     }
     // Nothing to read, nothing to tap, nothing a reader could land on.
     expect(s.textContent?.trim()).toBe('')

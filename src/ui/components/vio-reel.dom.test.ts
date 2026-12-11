@@ -7,7 +7,7 @@ import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 import { pageScrollLocks } from '../page-scroll-lock.js'
 import { connectionHeld, resetConnection } from '../../core/connection.js'
 import { resetHlsPrefetch } from '../hls.js'
-import { REEL_HINT_MS, REEL_HINT_REST_MS, REEL_SOUND_OFFER_MS } from './vio-reel.js'
+import { REEL_HINT_MS, REEL_HINT_REST_MS, REEL_HINT_SEEN_MS, REEL_HINT_TRIES, REEL_SOUND_OFFER_MS } from './vio-reel.js'
 import { reelHintKey, resetReelHints } from './reel-hints.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
@@ -2351,6 +2351,19 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(cards(el)[0]!.querySelector('.b')!.textContent).toBe('Vendela Kirsebom')
   })
 
+  it('a card does not say the brand twice: the name under the brand line starts at what the product is', async () => {
+    identity()
+    getByIds.mockResolvedValue(
+      products.map((p, i) => ({ ...p, brand: 'NUDE BEAUTY', title: i === 0 ? 'Nude Beauty Shaping Brow Gel' : 'Kiss Lip Oil 07 Angel' })),
+    )
+    const el = await mountReel()
+    const said = cards(el).map((card) => [card.querySelector('.b')!.textContent, card.querySelector('.n')!.textContent, card.getAttribute('aria-label')])
+    // Starts with the brand: it comes off, and the card is read out with the brand once.
+    expect(said[0]).toEqual(['NUDE BEAUTY', 'Shaping Brow Gel', 'NUDE BEAUTY Shaping Brow Gel'])
+    // Does not: untouched.
+    expect(said[1]).toEqual(['NUDE BEAUTY', 'Kiss Lip Oil 07 Angel', 'NUDE BEAUTY Kiss Lip Oil 07 Angel'])
+  })
+
   it('only an avatar said in Vio: the brand keeps its name', async () => {
     identity({ avatarUrl: 'https://cdn.test/faves-avatar.png' })
     fetchMock.mockImplementation(answer(experience({ brand: { name: null, logoUrl: 'https://cdn.test/december.png' } })))
@@ -3558,7 +3571,7 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
   })
 })
 
-describe('vio-reel — a first-time reader on a phone is shown, once, that a finger moves the reel and that a card opens its product (Angelo, 2026-12-10)', () => {
+describe('vio-reel — a first-time reader on a phone is shown, once, that a finger moves the reel and that a card opens its product (Angelo, 2026-12-10; every reader, whatever they did first: 2026-12-11)', () => {
   beforeEach(() => {
     resetReelHints()
     Vio.analytics.start({ host: 'replit' })
@@ -3689,10 +3702,14 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
     expect(hint(el)!.hasAttribute('data-no-swipe')).toBe(false)
     expect(hint(el)!.closest('[data-no-swipe]')).toBeNull()
-    // Remembered as soon as it is shown; the other one not yet.
+    // Not remembered the moment it shows: once it has been there long enough to be read. The other one not yet.
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_SEEN_MS - 1)
+    expect(seen('swipe')).toBeNull()
+    await pass(el, 1)
     expect(seen('swipe')).toBe('1')
     expect(seen('product')).toBeNull()
-    await pass(el, REEL_HINT_MS - 1)
+    await pass(el, REEL_HINT_MS - REEL_HINT_SEEN_MS - 1)
     expect(kind(el)).toBe('swipe')
     await pass(el, 1)
     expect(marks(el)).toBe(0)
@@ -3708,8 +3725,9 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(cards(el)[0]!.getAttribute('aria-label')).toBe('Faves Dr. Michael Zangani Skin Restore')
     expect(hint(el)!.getAttribute('aria-hidden')).toBe('true')
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
-    expect(seen('product')).toBe('1')
+    expect(seen('product')).toBeNull()
     await pass(el, REEL_HINT_MS)
+    expect(seen('product')).toBe('1')
     expect(marks(el)).toBe(0)
 
     // That was all, and nothing of it counted as a tap.
@@ -3811,7 +3829,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(seen('product')).toBeNull()
   })
 
-  it('the reader\'s first touch anywhere takes the hint away and does what it would have done; the other hint still has its turn', async () => {
+  it('the reader\'s touch anywhere takes the hint away and does what it would have done; a hint that had no time to be read comes back, one that was read does not', async () => {
     phone()
     const el = await covering()
     await afterTheSound(el)
@@ -3825,7 +3843,19 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     corner.click()
     await pass(el, 0)
     expect(active(el).muted).toBe(true)
-    // Seen is seen: it does not come back; the card's has not been shown yet.
+    // It was there for an instant: this browser has not seen it, and it comes back after the pause.
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_REST_MS - 1)
+    expect(hint(el)).toBeNull()
+    await pass(el, 1)
+    expect(kind(el)).toBe('swipe')
+    // This time the reader has it in front of them long enough: seen is seen, whatever takes it away.
+    await pass(el, REEL_HINT_SEEN_MS)
+    expect(seen('swipe')).toBe('1')
+    touch(el, root(el).querySelector('.ctrl.cart') ?? corner)
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    // It does not come back; the card's has its turn.
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
     // On the video: the hint goes and the tap pauses, as without it.
@@ -3839,6 +3869,27 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 20_000)
     expect(hint(el)).toBeNull()
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute', 'reel_sound_off', 'reel_pause'])
+  })
+
+  it('a hint that touches keep taking away before it can be read comes back — as many times as it has tries in a page view, no more', async () => {
+    phone()
+    const el = await covering()
+    await afterTheSound(el)
+    const corner = root(el).querySelector('.ctrl.sound') as HTMLButtonElement
+    for (let shown = 1; shown <= REEL_HINT_TRIES; shown++) {
+      await pass(el, REEL_HINT_REST_MS)
+      expect(kind(el)).toBe('swipe')
+      expect(seen('swipe')).toBeNull()
+      await pass(el, REEL_HINT_SEEN_MS - 1)
+      touch(el, corner)
+      await pass(el, 0)
+      expect(hint(el)).toBeNull()
+      // Its last try: that was it, read or not.
+      expect(seen('swipe')).toBe(shown < REEL_HINT_TRIES ? null : '1')
+    }
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])
   })
 
   it('the finger of the hint is no obstacle: a swipe that starts under it moves the feed', async () => {
@@ -3856,10 +3907,12 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 600)
     expect(position(el)).toBe('2/2')
     expect(hint(el)).toBeNull()
+    // The reader did what it showed while it showed: understood, however briefly it was there.
+    expect(seen('swipe')).toBe('1')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute', 'reel_swipe_next'])
   })
 
-  it('a reader who already moved to another video by themselves is not told how; a video that ended and handed over does not count', async () => {
+  it('a reader who already moved to another video by themselves is shown how all the same (Angelo, 2026-12-11: every first-time reader sees each hint); nor does a video that ended and handed over count', async () => {
     phone()
     const el = await covering()
     // The first video ends: the reel moves on, not the reader.
@@ -3871,11 +3924,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     ;(root(el).querySelector('.ctrl.prev') as HTMLButtonElement).click()
     await pass(el, 600)
     expect(position(el)).toBe('1/2')
-    expect(seen('swipe')).toBe('1')
+    // Doing it is not having been shown it.
+    expect(seen('swipe')).toBeNull()
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
-    // Straight to the card's.
-    expect(kind(el)).toBe('product')
+    expect(kind(el)).toBe('swipe')
   })
 
   it('a reader who moves on while the finger shows: it leaves with them', async () => {
@@ -3921,15 +3974,37 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect((el as any).soundOfferTimer).toBeUndefined()
   })
 
-  it('a reader who already opened a product is not told how', async () => {
+  it('a reader who already opened a product is shown the finger on the card all the same, in its turn', async () => {
     phone()
     const el = await covering({ noShell: true })
     await afterTheSound(el)
     cards(el)[0]!.click()
     await pass(el, 0)
-    expect(seen('product')).toBe('1')
+    expect(seen('product')).toBeNull()
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('swipe')
+    await pass(el, REEL_HINT_MS)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    await pass(el, REEL_HINT_MS)
+    expect(seen('product')).toBe('1')
+    await pass(el, 20_000)
+    expect(hint(el)).toBeNull()
+  })
+
+  it('a tap on the card while its finger shows opens the product, and the hint is understood', async () => {
+    phone()
+    localStorage.setItem(reelHintKey('swipe'), '1')
+    const el = await covering({ noShell: true })
+    await afterTheSound(el)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    touch(el, cards(el)[0]!)
+    touch(el, cards(el)[0]!, 'pointerup')
+    cards(el)[0]!.click()
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    expect(seen('product')).toBe('1')
     await pass(el, 20_000)
     expect(hint(el)).toBeNull()
   })
@@ -4007,7 +4082,29 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(seen('swipe')).toBeNull()
   })
 
-  it('a reader who swipes to the next video before any hint is not told how either', async () => {
+  it('no finger comes up while the strip is on its way to another video: it waits for the strip to rest there, and its pause starts over', async () => {
+    phone()
+    const el = await covering()
+    await afterTheSound(el)
+    await pass(el, REEL_HINT_REST_MS - 100)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    surface.getBoundingClientRect = () => ({ height: 800, width: 450, top: 0, left: 0, right: 450, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    touch(el, surface, 'pointerdown', 600)
+    touch(el, surface, 'pointermove', 400)
+    touch(el, surface, 'pointermove', 200)
+    touch(el, surface, 'pointerup', 200)
+    // The pause is over, and the strip still moves: nothing.
+    await pass(el, 150)
+    expect(hint(el)).toBeNull()
+    await pass(el, 500)
+    expect(position(el)).toBe('2/2')
+    expect(hint(el)).toBeNull()
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('swipe')
+  })
+
+  it('a reader who swipes to the next video before any hint is shown how all the same, on the video they went to', async () => {
     phone()
     const el = await covering()
     const surface = root(el).querySelector('.surface') as HTMLElement
@@ -4017,8 +4114,13 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     touch(el, surface, 'pointermove', 200)
     expect(seen('swipe')).toBeNull()
     touch(el, surface, 'pointerup', 200)
-    expect(seen('swipe')).toBe('1')
+    expect(seen('swipe')).toBeNull()
     await pass(el, 600)
+    expect(position(el)).toBe('2/2')
+    // The sound is still on offer (nobody answered it): the finger comes after it, as for anyone.
+    await pass(el, REEL_SOUND_OFFER_MS)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('swipe')
     expect(position(el)).toBe('2/2')
   })
 
@@ -4113,10 +4215,12 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(hint(el)!.getAttribute('aria-hidden')).toBe('true')
     expect(hint(el)!.closest('[data-vio-cta]')).toBeNull()
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
-    // Remembered as soon as it is shown; the card's not yet.
+    // Remembered once it has been there long enough to be read; the card's not yet.
+    expect(seen('row')).toBeNull()
+    await pass(el, REEL_HINT_SEEN_MS)
     expect(seen('row')).toBe('1')
     expect(seen('product')).toBeNull()
-    await pass(el, REEL_HINT_MS - 1)
+    await pass(el, REEL_HINT_MS - REEL_HINT_SEEN_MS - 1)
     expect(kind(el)).toBe('row')
     await pass(el, 1)
     expect(marks(el)).toBe(0)
@@ -4321,7 +4425,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(kind(el)).toBe('row')
   })
 
-  it('a reader who slid the row themselves is not told how; the row the reel moves to the product of the second, or one that scrolls with no hand on it, is not the reader', async () => {
+  it('a reader who slid the row themselves is shown how all the same; the row the reel moves to the product of the second, or one that scrolls with no hand on it, is not the reader', async () => {
     phone()
     phoneRow()
     const el = await covering()
@@ -4349,36 +4453,45 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 400)
     expect(seen('row')).toBeNull()
 
-    // A finger on the row, and the row moving under it: that is the reader.
+    // A finger on the row, and the row moving under it: that is the reader — and doing it is not having been shown it.
     rail.dispatchEvent(new Event('touchstart'))
-    expect(seen('row')).toBeNull()
     rail.dispatchEvent(new Event('scroll'))
-    expect(seen('row')).toBe('1')
     rail.dispatchEvent(new Event('touchend'))
     await pass(el, 400)
+    expect(seen('row')).toBeNull()
 
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('swipe')
     await pass(el, REEL_HINT_MS)
     await pass(el, REEL_HINT_REST_MS)
-    // Past the row, to the card.
-    expect(kind(el)).toBe('product')
+    // The finger along the row has its turn all the same.
+    expect(kind(el)).toBe('row')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])
   })
 
-  it('the arrows over the cards are the reader sliding the row too', async () => {
+  it('the arrows over the cards are the reader sliding the row too: pressed while the finger along the row shows, the hint is understood', async () => {
     phone()
     phoneRow()
+    localStorage.setItem(reelHintKey('swipe'), '1')
     const el = await covering()
     rowOf(el)
-    ;(root(el).querySelector('.arrow[aria-label="Neste produkt"]') as HTMLButtonElement).click()
-    expect(seen('row')).toBe('1')
+    const arrow = root(el).querySelector('.arrow[aria-label="Neste produkt"]') as HTMLButtonElement
+    // Before any hint: it slides the row and teaches this browser nothing.
+    arrow.click()
     await pass(el, 400)
+    expect(seen('row')).toBeNull()
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
-    expect(kind(el)).toBe('swipe')
-    await pass(el, REEL_HINT_MS)
+    expect(kind(el)).toBe('row')
+    touch(el, arrow)
+    touch(el, arrow, 'pointerup')
+    arrow.click()
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    expect(seen('row')).toBe('1')
+    await pass(el, 400)
+    await pass(el, REEL_HINT_REST_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
   })
@@ -4402,8 +4515,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     touch(el, rail, 'pointermove', 704, 60)
     touch(el, rail, 'pointerup', 704, 60)
     slides(rail)
+    // The touch that took the hint away was the very gesture it showed: understood.
+    expect(seen('row')).toBe('1')
     await pass(el, 600)
     expect(position(el)).toBe('1/2')
+    await pass(el, REEL_HINT_REST_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])

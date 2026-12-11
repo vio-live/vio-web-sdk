@@ -17,6 +17,17 @@ and *when*, and links there.
 ## Unreleased
 
 ### Changed
+- **Reel: every first-time reader is shown each hint.** A hint (swipe to the next video, slide the row of
+  products, tap a product) used to be skipped for a reader who had already made that gesture, was remembered as
+  seen the moment it came up, and any touch took it away — so a reader who moved fast never saw one. Now each
+  hint has its turn whatever the reader did before; it is remembered as seen only once it has been on screen
+  for 1.5 s, or when the reader does what it shows while it shows; one taken away sooner comes back after the
+  pause (three times at most in a page view); and none comes up while the strip of videos is under a finger or
+  on its way to the next video. `player.hints: false` in Vio still turns them all off.
+- **Reel: a product's name takes two lines on its card.** A long name is read whole instead of being cut at one
+  line. Every card keeps room for two lines, so prices and tags stand at the same height on all the cards; a
+  card that runs out of height (its tags wrapped to two rows on a narrow screen) falls back to one line, never
+  a line cut through. A name that starts with the brand shown on the card's own brand line does not repeat it.
 - **Reel: in the feed the frame stays still and only the videos move.** Brand and title, the buttons, the
   row of product cards and the bar no longer travel with the video when the reader goes to another one: they
   stay where they are and the videos pass beneath them. While the videos move, what belongs to one video

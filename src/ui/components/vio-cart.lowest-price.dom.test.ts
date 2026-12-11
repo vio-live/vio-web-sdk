@@ -121,7 +121,7 @@ describe('beside another brand', () => {
   /** The other brand's product: the shop cut it, 279 → 209; its brand strikes the «før-pris». */
   const MASCARA = { id: 'm', productId: 3, sponsorId: OTHER, brand: 'C', name: 'Mascara', quantity: 1, unitPrice: 209, compareAtPrice: 279, currency: 'NOK', imageUrl: '' }
 
-  it('each line as its own brand draws it; «Du sparer» counts only the cuts the lines strike as a «før-pris»', async () => {
+  it('each line as its own brand draws it; «Du sparer» is what the lines strike less what they charge', async () => {
     vi.mocked(Vio.priceDisplay).mockImplementation(((sponsorId: number) => (sponsorId === SPONSOR ? LOWEST_ON : null)) as any)
     const el = await mount<CartEl>('vio-cart')
     el.carts = new Map([
@@ -146,8 +146,8 @@ describe('beside another brand', () => {
     const mascara = byName('Mascara')
     expect(text(mascara.querySelector('.item-price s'))).toBe('279 Kr')
     expect(text(mascara.querySelector('.item-price .net-price'))).toBe('209 Kr')
-    // The rows as always (not «Varer»): the mascara's cut (70) and the promotion (171 + 324,75).
+    // The rows as always (not «Varer»); «Du sparer» the mascara's 70 and the dresses' chips, 266 + 425.
     expect(row(el, '.subtotal-row')).not.toContain('Varer')
-    expect(row(el, '.savings-row')).toBe('Du sparer 565,75 Kr')
+    expect(row(el, '.savings-row')).toBe('Du sparer 761 Kr')
   })
 })

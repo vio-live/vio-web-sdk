@@ -578,16 +578,29 @@ describe('«Du sparer»: the sum of what the cart shows the shopper saves (Angel
     expect(saved(el)).toBe('Du sparer 90,90 Kr')
   })
 
-  it('beside a brand that shows its lowest price instead: that brand\'s cut is not counted, its discounts are', async () => {
+  it('beside a brand that shows its lowest price: its line counts what it strikes — the lowest price, not the før-pris — less what it charges', async () => {
     vi.spyOn(Vio, 'priceDisplay').mockImplementation(((sponsorId: number) =>
       sponsorId === OTHER ? { showLowest: true, saveType: 'percent', infoNote: false } : null) as any)
     vi.spyOn(Vio, 'channelProducts').mockReturnValue([])
-    // 70 (the mascara's cut) + 100 (the other brand's code); not its 1 499 → 1 199.
+    const other = { ...DRESS, id: 'o', name: 'Kjole', sponsorId: OTHER, compareAtPrice: 1499, lowestPrice: 1299, discount: 100 }
+    // 70 (the mascara's cut) + 1 299 − 1 099 (struck, charged): not 1 499 − 1 099.
     const el = await brands([
       { sponsorId: SPONSOR, items: [MASCARA] },
-      { sponsorId: OTHER, items: [{ ...DRESS, id: 'o', sponsorId: OTHER, compareAtPrice: 1499, discount: 100 }], discountCode: 'HUNDRE' },
+      { sponsorId: OTHER, items: [other], discountCode: 'HUNDRE' },
     ])
-    expect(saved(el)).toBe('Du sparer 170 Kr')
+    const dress = $$(el, '.item').find((n) => text(n.querySelector('.item-name')) === 'Kjole')!
+    expect(text(dress.querySelector('.list-price s'))).toBe('1 299 Kr')
+    expect(text(dress.querySelector('.net-price'))).toBe('1 099 Kr')
+    expect(saved(el)).toBe('Du sparer 270 Kr')
+    unmountAll()
+    // Its lowest price is not above the price: it strikes only the code's 100, and that is what counts.
+    const flat = await brands([
+      { sponsorId: SPONSOR, items: [MASCARA] },
+      { sponsorId: OTHER, items: [{ ...other, lowestPrice: 1199 }], discountCode: 'HUNDRE' },
+    ])
+    const flatDress = $$(flat, '.item').find((n) => text(n.querySelector('.item-name')) === 'Kjole')!
+    expect(text(flatDress.querySelector('.list-price s'))).toBe('1 199 Kr')
+    expect(saved(flat)).toBe('Du sparer 170 Kr')
   })
 
   it('nothing saved: no row', async () => {

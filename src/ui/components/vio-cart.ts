@@ -1944,16 +1944,18 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * «Du sparer»: the cuts the lines strike (not a brand's that shows its
-   * lowest price instead), every discount, every brand's free shipping
-   * (`youSaveOf`).
+   * «Du sparer»: what every line strikes less what it charges — priced as it
+   * is drawn (a brand that shows its lowest price: from it, as its chip says)
+   * — and every brand's free shipping (`youSaveOf`).
    */
   private renderSavings() {
+    const carts = this.cartsWithLines()
+    const lowestLines = this.lowestPriceLines(carts)
     const saved = youSaveOf(
-      this.cartsWithLines().map((cart) => ({
-        items: cart.items,
+      carts.map((cart) => ({
+        items: cart.items.map((item) => lowestLines.get(item)?.line ?? item),
         shippingDiscounts: cart.shippingDiscounts,
-        showsBeforePrice: !showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart)),
+        whole: cart.items.some((item) => lowestLines.get(item)?.whole === true),
       })),
     )
     return renderSavingsRow(saved, this.primaryCurrency)

@@ -19,8 +19,7 @@ import { css, html, nothing } from 'lit'
 import type { DiscountPart } from '../core/promotions.js'
 import type { CartAppliedCode, CartShippingDiscount } from '../core/cart/types.js'
 import { appliedCodeSaving } from '../core/cart/applied-codes.js'
-import { lineDiscount } from '../core/cart/discount.js'
-import { lineCompareAt } from '../core/cart/savings.js'
+import { lineSavings } from '../core/cart/savings.js'
 import { formatPrice } from '../core/types.js'
 import { DISCOUNT_TEXT, percentText } from './discount-texts.js'
 
@@ -205,26 +204,29 @@ export interface SavingLine {
 
 /** One brand's cart as «Du sparer» reads it. */
 export interface SavingCart {
+  /**
+   * Its lines as the cart draws them: those of a brand that shows its lowest
+   * price of the last 30 days priced from it (`withLowestPrice`), so the
+   * price they strike is that one.
+   */
   items: ReadonlyArray<SavingLine>
   shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null
-  /**
-   * The brand strikes its lines' «før-pris» — not a brand that shows its
-   * lowest price of the last 30 days instead (ADR-0046): that one's cuts are
-   * not counted, in a cart of its own or beside another brand.
-   */
-  showsBeforePrice: boolean
+  /** What a line saves is said rounded to the krone (its chip: a brand of whole kroner that shows its lowest price). */
+  whole?: boolean
 }
 
 /**
  * «Du sparer» (Angelo, 2026-12-11): the sum of what the cart itself shows
  * the shopper saves —
  *
- * - the cut on every line that strikes its «før-pris»: (før-pris − price) ×
- *   quantity, a unit given away included (a gift that strikes 249 → «Gratis»
- *   counts 70 + 179 with its discount). The price is the one before any code,
- *   so what a code takes off is never counted as a cut as well;
- * - every discount on the lines: codes, the campaign, the brand's
- *   promotions, gifts;
+ * - on every line, the price it strikes through less what it charges
+ *   (`lineSavings`): the cut from its «før-pris», (før-pris − price) ×
+ *   quantity, a unit given away included (a gift that strikes 249 →
+ *   «Gratis» counts 249), and every discount on it — codes, the campaign,
+ *   the brand's promotions, gifts. The cut is from the price before any
+ *   code, so a code is never counted twice. A brand that shows its lowest
+ *   price strikes that one, and its line counts what its chip says; one
+ *   whose lowest price is not above the price strikes only the discounts;
  * - every brand's free shipping, as the server gives it and its pill shows
  *   it — whether the rate is known yet or not.
  *
@@ -234,9 +236,8 @@ export function youSaveOf(carts: ReadonlyArray<SavingCart>): number {
   let saved = 0
   for (const cart of carts ?? []) {
     for (const line of cart?.items ?? []) {
-      const cut = lineCompareAt(line) - (Number(line?.unitPrice) || 0)
-      if (cart.showsBeforePrice && cut > 0) saved += cut * Math.max(0, Number(line?.quantity) || 0)
-      saved += lineDiscount(line)
+      const saves = lineSavings(line)
+      saved += cart.whole ? Math.round(saves) : saves
     }
     for (const discount of Array.isArray(cart?.shippingDiscounts) ? cart.shippingDiscounts : []) saved += amountOf(discount)
   }

@@ -44,11 +44,11 @@ and *when*, and links there.
   name and «Følger med kjøpet ditt · 1 stk» under it; its price, struck through over «Gratis», is a column of its
   own on the right, in the middle of the line. No steppers and no × (its pill takes it off; with more than one
   unit, «−» stays). «Du sparer» is a plain green row between «Frakt» and «Totalt», and is the sum of what the
-  cart shows the shopper saves: the cut of every line that strikes its før-pris ((før-pris − price) × quantity,
-  a unit given away included, from the price before any code; not the lines of a brand that shows its lowest
-  price instead, also beside another brand), every discount on the lines — codes, the campaign, the brand's
-  promotions, gifts — and every brand's free shipping as its pill shows it, whether the rate is known yet or
-  not. Not drawn when that is 0. «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
+  cart shows the shopper saves: on every line, the price it strikes through less what it charges — the cut
+  from its før-pris ((før-pris − price) × quantity, a unit given away included, from the price before any code)
+  and every discount on it (codes, the campaign, the brand's promotions, gifts); a brand that shows its lowest
+  price strikes that one, and its line counts what its chip says — and every brand's free shipping as its pill
+  shows it, whether the rate is known yet or not. Not drawn when that is 0. «Totalt» sits under a rule, bigger. The title, the lines' photo, name and quantity buttons and the brand over them take the design's
   sizes, and the design's density: on a phone the sheet starts 78 px from the top (12% of a short screen), the
   header is 60 px under the handle, 18 px from the brand to its first line, 12 px around each line, «Sum»,
   «Rabatt» and «Frakt» at 13 px — so «Totalt» shows over the payment button with one product and a gift. When a code's free shipping leaves every delivery still to pick
@@ -112,7 +112,7 @@ and *when*, and links there.
   cart with several brands, its lines struck their «før-pris» and its promotion's chip said only what the
   promotion took off. Each line is now drawn as its own brand draws it alone: the lowest price struck, the chip
   with all the line saves from it; the other brands' lines as always. The rows under the lines are the usual
-  ones while the cart has another brand, and «Du sparer» does not count that brand's cuts.
+  ones while the cart has another brand, and «Du sparer» counts what those lines strike, from the lowest price.
 - **Reel analytics: a reel that covers the screen was not counted as seen.** The reel's
   `component_impression` was watched only on its place in the article, so a reel that opens on
   load (its place is below what the page shows) never sent one while the reader was watching it.

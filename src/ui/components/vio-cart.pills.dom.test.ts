@@ -460,13 +460,24 @@ describe('the rest of the cart, as the design has it', () => {
   })
 })
 
-describe('«Du sparer»: all the shopper saves (Angelo, 2026-12-11)', () => {
+describe('«Du sparer»: the sum of what the cart shows the shopper saves (Angelo, 2026-12-11)', () => {
   /** A product the shop cut: 279 → 209. */
   const MASCARA = { id: 'm', productId: 200, sponsorId: SPONSOR, brand: 'Merke', name: 'Mascara', quantity: 1, unitPrice: 209, compareAtPrice: 279, currency: 'NOK', imageUrl: '' }
   const BRUSH = { ...GIFT, id: 'b', name: 'Børste' }
+  const OTHER = 6
   const saved = (el: HTMLElement) => text($(el, '.savings-row'))
+  /** The drawer with several brands' carts. */
+  async function brands(carts: Array<Record<string, unknown> & { sponsorId: number; items: Array<Record<string, unknown>> }>): Promise<CartEl> {
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map(carts.map((c) => [c.sponsorId, { currency: 'NOK', ...c }]))
+    el.itemCount = carts.reduce((n, c) => n + c.items.reduce((m, i) => m + Number(i.quantity), 0), 0)
+    el.availableMethods = ['Vipps']
+    el.open = true
+    await settle(el)
+    return el
+  }
 
-  it('the cut on the paid unit, the gift and the shipping: 70 + 179 + 59 = 308 Kr', async () => {
+  it('the mockup: the cut, the gift and the shipping, 70 + 179 + 59 = 308 Kr', async () => {
     const el = await cart([{ ...MASCARA, shipping: rate(59) }, BRUSH], {
       discountSource: 'CAMPAIGN',
       appliedCodes: [GIFT_CODE, SHIP_CODE],
@@ -484,6 +495,43 @@ describe('«Du sparer»: all the shopper saves (Angelo, 2026-12-11)', () => {
     expect(saved(el)).toBe('Du sparer 129 Kr')
   })
 
+  it('a rate not known yet: the free shipping its pill shows counts all the same, 308 Kr', async () => {
+    const el = await cart([MASCARA, BRUSH], {
+      discountSource: 'CAMPAIGN',
+      appliedCodes: [GIFT_CODE, SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(text($(el, '.shipping-row'))).toBe('Frakt Beregnes i kassen')
+    expect(pills(el)).toEqual(['Gratis gave −179 Kr', 'Gratis frakt −59 Kr'])
+    expect(saved(el)).toBe('Du sparer 308 Kr')
+  })
+
+  it('two brands, one without a rate: each brand\'s free shipping counts, 70 + 59 + 49 = 178 Kr', async () => {
+    const el = await brands([
+      { sponsorId: SPONSOR, items: [{ ...MASCARA, shipping: rate(59) }], appliedCodes: [SHIP_CODE], shippingDiscounts: [CODE_SHIPPING] },
+      { sponsorId: OTHER, items: [{ ...DRESS, id: 'o', sponsorId: OTHER }], shippingDiscounts: [{ source: 'CAMPAIGN', title: null, amount: 49, currency: 'NOK' }] },
+    ])
+    expect(saved(el)).toBe('Du sparer 178 Kr')
+  })
+
+  it('a 0 kr delivery next to a 59 one: the 59 the server frees counts, 70 + 59 = 129 Kr', async () => {
+    const el = await cart([{ ...MASCARA, availableShippings: [rate(0), { ...rate(59), id: 'home' }] }], {
+      appliedCodes: [SHIP_CODE],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(pills(el)).toEqual(['Gratis frakt −59 Kr'])
+    expect(saved(el)).toBe('Du sparer 129 Kr')
+  })
+
+  it('deliveries of 39 and 79 with the server freeing 79: 79 counts, as its pill says, 70 + 79 = 149 Kr', async () => {
+    const el = await cart([{ ...MASCARA, availableShippings: [rate(39), { ...rate(79), id: 'home' }] }], {
+      appliedCodes: [SHIP_CODE],
+      shippingDiscounts: [{ ...CODE_SHIPPING, amount: 79 }],
+    })
+    expect(pills(el)).toEqual(['Gratis frakt −79 Kr'])
+    expect(saved(el)).toBe('Du sparer 149 Kr')
+  })
+
   it('a line without a før-pris: only the gift and the shipping, 179 + 59 = 238 Kr', async () => {
     const el = await withTheSet()
     expect(saved(el)).toBe('Du sparer 238 Kr')
@@ -497,20 +545,31 @@ describe('«Du sparer»: all the shopper saves (Angelo, 2026-12-11)', () => {
     expect(saved(el)).toBe('Du sparer 378 Kr')
   })
 
-  it('a gift whose product has a før-pris of its own counts its value once: 179, not its før-pris on top', async () => {
-    const el = await cart([{ ...MASCARA, shipping: rate(59) }, { ...BRUSH, compareAtPrice: 249 }], {
-      appliedCodes: [GIFT_CODE, SHIP_CODE],
-      shippingDiscounts: [CODE_SHIPPING],
-    })
-    expect(saved(el)).toBe('Du sparer 308 Kr')
+  it('a gift with a før-pris of its own counts what its line strikes: 249 → «Gratis», 70 + 179 = 249 Kr', async () => {
+    const el = await cart([{ ...BRUSH, compareAtPrice: 249 }], { appliedCodes: [GIFT_CODE] })
+    expect(text($(el, '.item.is-gift .list-price s'))).toBe('249 Kr')
+    expect(saved(el)).toBe('Du sparer 249 Kr')
   })
 
-  it('a paid unit kept beside the gift, both with a før-pris: the cut on the paid one only, 70 + 70 + 179 + 59 = 378 Kr', async () => {
-    const el = await cart([{ ...MASCARA, shipping: rate(59) }, { ...BRUSH, quantity: 2, compareAtPrice: 249 }], {
+  it('a 100 % code on two cut units: both cuts and the code, 140 + 418 = 558 Kr', async () => {
+    const el = await cart([{ ...MASCARA, quantity: 2, discount: 418 }], { discountCode: 'ALT', appliedCodes: [] })
+    expect(saved(el)).toBe('Du sparer 558 Kr')
+  })
+
+  it('a line of two with one unit given away, the codes not listed: what the line strikes (498 → 179) — the same as with them listed', async () => {
+    // 70 (the mascara) + 2 × 70 + 179 (the brush: 498 struck, 179 paid) + 59.
+    const brush = { ...BRUSH, quantity: 2, compareAtPrice: 249 }
+    const unlisted = await cart([{ ...MASCARA, shipping: rate(59) }, brush], { discountSource: 'CAMPAIGN', shippingDiscounts: [CODE_SHIPPING] })
+    const brushLine = $$(unlisted, '.item').find((n) => text(n.querySelector('.item-name')) === 'Børste')!
+    expect(text(brushLine.querySelector('.list-price s'))).toBe('498 Kr')
+    expect(saved(unlisted)).toBe('Du sparer 448 Kr')
+    unmountAll()
+    const listed = await cart([{ ...MASCARA, shipping: rate(59) }, brush], {
+      discountSource: 'CAMPAIGN',
       appliedCodes: [GIFT_CODE, SHIP_CODE],
       shippingDiscounts: [CODE_SHIPPING],
     })
-    expect(saved(el)).toBe('Du sparer 378 Kr')
+    expect(saved(listed)).toBe('Du sparer 448 Kr')
   })
 
   it('a code on a cut line: the cut from the price before the code, then the code — never the code twice', async () => {
@@ -519,16 +578,16 @@ describe('«Du sparer»: all the shopper saves (Angelo, 2026-12-11)', () => {
     expect(saved(el)).toBe('Du sparer 90,90 Kr')
   })
 
-  it('half off two units of a product no code gives away: both units are paid, both get the cut', async () => {
-    // 150 → 100 by the shop on 2 units (100), −100 by the code (50 each).
-    const el = await cart([{ ...MASCARA, quantity: 2, unitPrice: 100, compareAtPrice: 150, discount: 100 }], { discountCode: 'HALV', appliedCodes: [] })
-    expect(saved(el)).toBe('Du sparer 200 Kr')
-  })
-
-  it('a rate not known yet: no shipping counted, nothing struck in «Frakt»', async () => {
-    const el = await cart([MASCARA], { shippingDiscounts: [CODE_SHIPPING], appliedCodes: [SHIP_CODE] })
-    expect(text($(el, '.shipping-row'))).toBe('Frakt Beregnes i kassen')
-    expect(saved(el)).toBe('Du sparer 70 Kr')
+  it('beside a brand that shows its lowest price instead: that brand\'s cut is not counted, its discounts are', async () => {
+    vi.spyOn(Vio, 'priceDisplay').mockImplementation(((sponsorId: number) =>
+      sponsorId === OTHER ? { showLowest: true, saveType: 'percent', infoNote: false } : null) as any)
+    vi.spyOn(Vio, 'channelProducts').mockReturnValue([])
+    // 70 (the mascara's cut) + 100 (the other brand's code); not its 1 499 → 1 199.
+    const el = await brands([
+      { sponsorId: SPONSOR, items: [MASCARA] },
+      { sponsorId: OTHER, items: [{ ...DRESS, id: 'o', sponsorId: OTHER, compareAtPrice: 1499, discount: 100 }], discountCode: 'HUNDRE' },
+    ])
+    expect(saved(el)).toBe('Du sparer 170 Kr')
   })
 
   it('nothing saved: no row', async () => {

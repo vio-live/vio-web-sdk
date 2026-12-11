@@ -17,9 +17,9 @@
 
 import { css, html, nothing } from 'lit'
 import type { DiscountPart } from '../core/promotions.js'
-import type { CartAppliedCode, CartGift, CartShippingDiscount } from '../core/cart/types.js'
+import type { CartAppliedCode, CartShippingDiscount } from '../core/cart/types.js'
 import { appliedCodeSaving } from '../core/cart/applied-codes.js'
-import { isGiftLine, lineDiscount } from '../core/cart/discount.js'
+import { lineDiscount } from '../core/cart/discount.js'
 import { lineCompareAt } from '../core/cart/savings.js'
 import { formatPrice } from '../core/types.js'
 import { DISCOUNT_TEXT, percentText } from './discount-texts.js'
@@ -195,7 +195,6 @@ export function discountPills(input: {
 
 /** A cart line as «Du sparer» reads it. */
 export interface SavingLine {
-  productId?: number
   unitPrice: number
   quantity: number
   /** What the codes, the campaign or the brand's promotion take off the line (all its units). */
@@ -204,54 +203,44 @@ export interface SavingLine {
   compareAtPrice?: number
 }
 
-/** The products a cart's codes give away: its applied codes' and the gifts the SDK put in. */
-export function giftProductsOf(cart: { appliedCodes?: ReadonlyArray<CartAppliedCode> | null; gifts?: ReadonlyArray<CartGift> | null } | null | undefined): number[] {
-  const ids = new Set<number>()
-  for (const code of Array.isArray(cart?.appliedCodes) ? cart!.appliedCodes : []) for (const id of code?.giftProductIds ?? []) ids.add(id)
-  for (const gift of Array.isArray(cart?.gifts) ? cart!.gifts : []) if (gift && !gift.declined) ids.add(gift.productId)
-  return [...ids]
+/** One brand's cart as «Du sparer» reads it. */
+export interface SavingCart {
+  items: ReadonlyArray<SavingLine>
+  shippingDiscounts?: ReadonlyArray<CartShippingDiscount> | null
+  /**
+   * The brand strikes its lines' «før-pris» — not a brand that shows its
+   * lowest price of the last 30 days instead (ADR-0046): that one's cuts are
+   * not counted, in a cart of its own or beside another brand.
+   */
+  showsBeforePrice: boolean
 }
 
 /**
- * The units of a line that are given away: every one of a gift line (its
- * discount is its whole price); on a line of a product a code gives away, the
- * units its discount pays in full (the shopper kept a paid one beside the
- * gift); none on any other line — a code that takes half off two units gives
- * none away.
- */
-export function giftUnitsOf(line: SavingLine, giftProducts: ReadonlyArray<number> = []): number {
-  const quantity = Math.max(0, Math.floor(Number(line?.quantity) || 0))
-  if (isGiftLine(line)) return quantity
-  const unit = Number(line?.unitPrice) || 0
-  if (!(unit > 0) || line?.productId === undefined || !giftProducts.includes(line.productId)) return 0
-  return Math.min(quantity, Math.floor((lineDiscount(line) + 0.005) / unit))
-}
-
-/**
- * «Du sparer» (Angelo, 2026-12-11): all the shopper saves, as the design
- * counts it —
+ * «Du sparer» (Angelo, 2026-12-11): the sum of what the cart itself shows
+ * the shopper saves —
  *
- * - the shop's own price cut on the units that are paid for: (før-pris −
- *   price) × those units, only where the før-pris is above the price. The
- *   price is the one before any code, so what a code takes off is never
- *   counted as a cut as well;
- * - every discount on the lines — codes, the campaign, the brand's
- *   promotions, gifts. A unit given away counts once, its value here, never
- *   its før-pris on top;
- * - the shipping saved, as the shipping row strikes it (`shippingSaved`).
+ * - the cut on every line that strikes its «før-pris»: (før-pris − price) ×
+ *   quantity, a unit given away included (a gift that strikes 249 → «Gratis»
+ *   counts 70 + 179 with its discount). The price is the one before any code,
+ *   so what a code takes off is never counted as a cut as well;
+ * - every discount on the lines: codes, the campaign, the brand's
+ *   promotions, gifts;
+ * - every brand's free shipping, as the server gives it and its pill shows
+ *   it — whether the rate is known yet or not.
  *
  * 0 without any: the row is not drawn.
  */
-export function youSaveOf(input: { lines: ReadonlyArray<SavingLine>; giftProducts?: ReadonlyArray<number>; shippingSaved?: number }): number {
+export function youSaveOf(carts: ReadonlyArray<SavingCart>): number {
   let saved = 0
-  for (const line of input.lines ?? []) {
-    const cut = lineCompareAt(line) - (Number(line?.unitPrice) || 0)
-    const paid = Math.max(0, Math.floor(Number(line?.quantity) || 0) - giftUnitsOf(line, input.giftProducts))
-    if (cut > 0) saved += cut * paid
-    saved += lineDiscount(line)
+  for (const cart of carts ?? []) {
+    for (const line of cart?.items ?? []) {
+      const cut = lineCompareAt(line) - (Number(line?.unitPrice) || 0)
+      if (cart.showsBeforePrice && cut > 0) saved += cut * Math.max(0, Number(line?.quantity) || 0)
+      saved += lineDiscount(line)
+    }
+    for (const discount of Array.isArray(cart?.shippingDiscounts) ? cart.shippingDiscounts : []) saved += amountOf(discount)
   }
-  const shipping = Number(input.shippingSaved) || 0
-  return cents(saved + (shipping > 0 ? shipping : 0))
+  return cents(saved)
 }
 
 const ICONS = {

@@ -10,7 +10,7 @@
  *
  * The price before and the price now, on the line, is all the checkout's
  * summary and the receipt say of a price cut. The cart's «Du sparer» adds
- * the cuts on what is paid for to the discounts and the shipping saved
+ * the cuts its lines strike to the discounts and the free shipping
  * (`youSaveOf`, discount-list.ts; Angelo, 2026-12-11).
  *
  * A line with neither is printed exactly as before.

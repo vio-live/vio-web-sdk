@@ -12,7 +12,7 @@
  * none); what it costs is `lineNetTotal`; the saving is the difference. The
  * cart, the checkout's summary and the receipt strike the first through over
  * the second; the cart's «Du sparer» counts the cut too (`youSaveOf`, in the
- * UI, on the units paid for). `cartSavingsTotal` adds the
+ * UI, on every line that strikes it). `cartSavingsTotal` adds the
  * lines up (the shop's cuts and the code together, the code's gift included,
  * as in «Rabatt») for a host that wants to say it in its own words.
  *

@@ -72,7 +72,6 @@ import {
   renderDiscountPills,
   renderSavingsRow,
   youSaveOf,
-  giftProductsOf,
   type DiscountPill,
 } from '../discount-list.js'
 import { promotionHintLead } from '../discount-texts.js'
@@ -1661,8 +1660,6 @@ export class VioCart extends LitElement {
       this.primaryCurrency,
     )
     const shipping = discounted ? discounted.after : rate
-    // What the row strikes («fra 59 Kr» over «Gratis»: 59) is the shipping «Du sparer» counts.
-    const shippingSaved = discounted && rate !== null && rate > 0 ? Math.max(0, rate - discounted.after) : 0
     const fra = from ? 'fra ' : ''
     // Every delivery left to pick costs 0 after the code: the total is what is paid — no «fra», nothing to pick.
     const exact = shipping !== null && shipping <= 0 && this.codeFreesEveryCartsShipping()
@@ -1677,7 +1674,7 @@ export class VioCart extends LitElement {
             ? 'Gratis'
             : `${fra}${formatPrice(shipping, this.primaryCurrency)}`}</span>
       </div>
-      ${savings ? this.renderSavings(shippingSaved) : ''}
+      ${savings ? this.renderSavings() : ''}
       ${shipping !== null
         ? html`<div class="total-row" part="cart-total">
             <span class="total-label">Totalt</span>
@@ -1901,11 +1898,15 @@ export class VioCart extends LitElement {
     totals: LowestPriceTotals
   } | null {
     if (carts.length === 0) return null
-    const ctxOf = (cart: SponsorCartState) => (cart.channelId ? { channelId: cart.channelId, retired: true } : {})
-    if (!carts.every((cart) => showsLowestPrice(cart.sponsorId, ctxOf(cart)))) return null
+    if (!carts.every((cart) => showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart)))) return null
     const lines = new Map<object, SponsorCartState['items'][number]>()
-    for (const cart of carts) for (const item of cart.items) lines.set(item, withLowestPrice(item, cart.sponsorId, ctxOf(cart)))
+    for (const cart of carts) for (const item of cart.items) lines.set(item, withLowestPrice(item, cart.sponsorId, this.lowestPriceContext(cart)))
     return { lines, totals: lowestPriceTotals([...lines.values()]) }
+  }
+
+  /** Where a brand's price display is read from: its channel, when the cart knows it. */
+  private lowestPriceContext(cart: SponsorCartState): { channelId?: string; retired?: boolean } {
+    return cart.channelId ? { channelId: cart.channelId, retired: true } : {}
   }
 
   /** «Rabatt −691 Kr»: all the lines save, from their lowest prices; nothing when nothing. */
@@ -1917,14 +1918,19 @@ export class VioCart extends LitElement {
     </div>`
   }
 
-  /** «Du sparer»: the shop's cuts on what is paid for, every discount and the shipping the row strikes (`youSaveOf`). */
-  private renderSavings(shippingSaved: number) {
-    const carts = this.cartsWithLines()
-    const saved = youSaveOf({
-      lines: carts.flatMap((c) => c.items),
-      giftProducts: carts.flatMap((c) => giftProductsOf(c)),
-      shippingSaved,
-    })
+  /**
+   * «Du sparer»: the cuts the lines strike (not a brand's that shows its
+   * lowest price instead), every discount, every brand's free shipping
+   * (`youSaveOf`).
+   */
+  private renderSavings() {
+    const saved = youSaveOf(
+      this.cartsWithLines().map((cart) => ({
+        items: cart.items,
+        shippingDiscounts: cart.shippingDiscounts,
+        showsBeforePrice: !showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart)),
+      })),
+    )
     return renderSavingsRow(saved, this.primaryCurrency)
   }
 

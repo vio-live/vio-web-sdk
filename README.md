@@ -1750,6 +1750,23 @@ brand's «Kjøpsvilkår» and «Angrerett og retur» when it gave them (the spon
 `termsUrl` / `refundPolicyUrl`, https only, new tab); the brand's promises; «Beskrivelse»; and
 «Frakt & retur». The same order on every screen.
 
+### What comes into the open cart or checkout comes in softly
+
+A cart is drawn with what the browser knows and then the server answers: the campaign's codes, the gift a
+code gives, what the discount takes off, the shipping. Each of those used to appear at once and push the rest
+of the sheet down in one jump. Since this version, **in a cart or a checkout that is already on screen**:
+
+- a **row** — a line (the gift), «Dine rabatter», a discount, saving or shipping row, a notice or an error,
+  the shipping options — opens to its height while it fades in (0.28 s): what is under it glides down;
+- a **mark** inside a row that was there — a pill beside the others, a line's new price — and the buttons to
+  pay only fade in (0.22 s).
+
+Only what is *added*: the sheet's own way in is its first paint, a whole new screen of the checkout is drawn at
+once, and what leaves, leaves as before. Never a payment provider's own frame. A reader who asked their device
+for less motion gets everything as before, and so does a browser without `Element.animate`. There is nothing to
+set and no style is left on the elements (`src/ui/soft-entrance.ts`; the lists of what comes in softly are in
+`vio-cart.ts` and `vio-checkout.ts`).
+
 ### Options of the detail and the product cards (0.32)
 
 Every one is off or as before unless the host sets it: per element (attribute), or for the

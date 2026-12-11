@@ -29,6 +29,7 @@ import { isMethodEnabled, isEmbeddedMethod, normalizeMethodName } from '../../co
 import { paymentMarksStyles, renderPaymentMarks } from '../payment-marks.js'
 import { DialogFocus } from '../dialog-focus.js'
 import { BottomSheet } from '../bottom-sheet.js'
+import { SoftEntrance } from '../soft-entrance.js'
 import { resolveSponsorIdentity, sponsorDetail } from '../sponsor-identity.js'
 import { highlightsStyles, renderHighlights } from '../highlights.js'
 import { trackCtaClicks } from '../cta.js'
@@ -166,6 +167,48 @@ function codeOnCarts(carts: ReadonlyArray<{ discountCode?: string; discountSourc
   return undefined
 }
 
+/**
+ * What comes softly into a cart that is already open (../soft-entrance.ts).
+ * Rows open to their height and fade in: a line and the gift a code gives,
+ * what a promotion still asks for, «Dine rabatter», a discount, saving or
+ * shipping row, a notice, the brand's promises. Marks only fade in: a pill
+ * beside the others, a line's new price, the buttons to pay (they take the
+ * place of the grey box that waited for them).
+ */
+const CART_ENTERING_ROWS = [
+  '.item',
+  '.item-note',
+  '.promo-hint',
+  '.promo-suggestion',
+  '.discount-list',
+  '.discount-entry',
+  '.discount-error',
+  '.discount-pill-error',
+  '.discount-row',
+  '.savings-row',
+  '.shipping-row',
+  '.shipping-hint',
+  '.total-row',
+  '.cart-notice',
+  '.vipps-only-note',
+  '.discount-dead-end',
+  '.highlights',
+  '.payment-marks',
+].join(', ')
+const CART_ENTERING_MARKS = [
+  '.discount-pill',
+  '.promo-chip',
+  '.list-price',
+  '.net-price',
+  '.promo-net-price',
+  '.checkout-btn',
+  '.applepay-btn',
+  '.stripe-btn',
+  '.klarna-btn',
+  '.vipps-btn',
+  '.vipps-btn-official',
+].join(', ')
+
 export class VioCart extends LitElement {
   /** Drawer visibility. Reflects to attribute for `:host([open])`. */
   @property({ type: Boolean, reflect: true }) open = false
@@ -255,6 +298,18 @@ export class VioCart extends LitElement {
     dragZones: '.handle, .header',
     scroller: () => this.renderRoot.querySelector<HTMLElement>('.body'),
     close: () => this.close(),
+  })
+  /**
+   * What comes into the open cart comes in softly (Angelo, 2026-12-11: «que
+   * entre con un fade in, porque ahora como que salta»): a line — the gift a
+   * code gives —, «Dine rabatter», a discount or shipping row, a notice open
+   * to their height and fade in; a pill beside the others, a line's new
+   * price and the buttons to pay only fade in (../soft-entrance.ts).
+   */
+  private readonly entrance = new SoftEntrance({
+    root: () => this.renderRoot,
+    rows: CART_ENTERING_ROWS,
+    marks: CART_ENTERING_MARKS,
   })
 
   /**
@@ -794,6 +849,7 @@ export class VioCart extends LitElement {
     this.stopCtaClicks = null
     Vio.cart.removeEventListener('change', this.boundOnCartChange)
     this.bottomSheet.disconnect()
+    this.entrance.disconnect()
     super.disconnectedCallback()
   }
 
@@ -933,6 +989,7 @@ export class VioCart extends LitElement {
       this.dialogFocus.update(this.open)
       this.bottomSheet.update(this.open)
     }
+    this.entrance.update(this.open)
     // Fresh open → drop any previous confirmation, force an Apple Pay re-prep.
     if (changed.has('open') && this.open) {
       this.confirmedOrder = null

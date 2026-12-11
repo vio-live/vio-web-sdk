@@ -342,7 +342,7 @@ describe('vio-reel — the neighbours’ shapes are drawn with the surface, and 
     // Each card: its photo's block and the blocks of its brand, name, price, price before and two tags.
     for (const card of all(el, '.coming-card')) {
       expect(card.querySelectorAll('.coming-img')).toHaveLength(1)
-      expect(card.querySelectorAll('.coming-txt .sk-set .sk')).toHaveLength(7)
+      expect(card.querySelectorAll('.coming-txt .sk-set .sk')).toHaveLength(6)
     }
     // The frame's own — the sound, the bag, the close, the arrows and their count, the shades — has no shape: it stays.
     expect(all(el, '.coming-ctrl, .coming-controls, .coming-nav, .coming-shade, .coming-band, .sk-pos')).toHaveLength(0)
@@ -818,7 +818,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(row[0]!.classList.contains('loading')).toBe(false)
     expect(row[0]!.querySelector('.n')!.textContent).toBe('Product 4')
     // …with its shapes under its text, to go as the text comes.
-    expect(row[0]!.querySelectorAll('.txt .sk-set .sk')).toHaveLength(7)
+    expect(row[0]!.querySelectorAll('.txt .sk-set .sk')).toHaveLength(6)
     // The shapes of the video that landed, over it: whose it is — not its cards (the real ones stand there), nor its
     // bar (the surface keeps it, see below), nor the row's heading (it never left).
     const gone = slide(el, 0)!
@@ -961,7 +961,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(waiting).toHaveLength(1)
     expect(waiting[0]!.classList.contains('loading')).toBe(true)
     expect((waiting[0] as HTMLButtonElement).disabled).toBe(true)
-    expect(waiting[0]!.querySelectorAll('.sk-set .sk')).toHaveLength(7)
+    expect(waiting[0]!.querySelectorAll('.sk-set .sk')).toHaveLength(6)
     // Its blocks are there at once (its shape stood there a frame before), its photo's too.
     expect(says('.surface[data-landed] .card.loading .img', 'background')).toBe('var(--_sk)')
 
@@ -971,7 +971,7 @@ describe('vio-reel — the strip comes to rest: the real parts take the shapes�
     expect(card).toBe(waiting[0])
     expect(card.classList.contains('loading')).toBe(false)
     expect(card.querySelector('.n')!.textContent).toBe('Product 4')
-    expect(card.querySelectorAll('.sk-set .sk')).toHaveLength(7)
+    expect(card.querySelectorAll('.sk-set .sk')).toHaveLength(6)
   })
 
   it('the bar: its shape goes on in the bar’s room, there at once, until the video has a frame; then it goes out under the bar', async () => {
@@ -1242,19 +1242,19 @@ describe('vio-reel — the shapes take the real parts’ places: the same number
   })
 
   it('the room kept for the buttons is the buttons’: as many of them, as wide, as far apart', () => {
-    expect(says('.ctrl', 'width')).toBe('40px')
-    expect(says('.ctrl', 'height')).toBe('40px')
+    expect(says('.ctrl', 'width')).toBe('36px')
+    expect(says('.ctrl', 'height')).toBe('36px')
     expect(says('.controls', 'gap')).toBe('4px')
-    expect(says('.coming-room', 'width')).toBe('calc(var(--_c, 2) * 40px + (var(--_c, 2) - 1) * 4px)')
-    expect(says('.coming-room', 'height')).toBe('40px')
+    expect(says('.coming-room', 'width')).toBe('calc(var(--_c, 2) * 36px + (var(--_c, 2) - 1) * 4px)')
+    expect(says('.coming-room', 'height')).toBe('36px')
   })
 
   it('the row’s shape stands where the real row goes: on the card shown first, as far as the row can go', () => {
     const margin = says('.coming-card:first-child', 'margin-left')!
     // k cards and their gaps to the left, never past the row's end (its cards, their gaps, less the row's own width).
-    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + 10px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 10px - 100%)))')
+    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + 9px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 9px - 100%)))')
     expect(says('.coming-card:first-child', '--_w')).toBe(`min(${says('.card', 'width')}, ${says('.card', 'max-width')})`)
-    expect(says('.rail', 'gap')).toBe('10px')
+    expect(says('.rail', 'gap')).toBe('9px')
   })
 })
 

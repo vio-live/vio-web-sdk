@@ -171,6 +171,7 @@ import {
   brandInitials,
   brandShown,
   productStartAt,
+  saleRibbonText,
   saleTagText,
   titleWithoutBrand,
   type ExperienceLabels,
@@ -192,6 +193,8 @@ import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
 import { badgeStyle, productPromotionView, promotionPriceStyles } from '../promotion-price.js'
+import { OfferClock, offerBadgeStyles, renderCountdown, renderOfferBadges } from '../offer-badges.js'
+import { percentOff, type CampaignOffer } from '../../core/campaign-offer.js'
 import { DISCOUNT_TEXT } from '../discount-texts.js'
 import { emitCta, trackCtaClicks, type CtaContextFn } from '../cta.js'
 import type { CtaInput } from '../../core/analytics/cta.js'
@@ -212,6 +215,10 @@ import { REEL_AXIS_LOCK_PX, REEL_SETTLE_MS, REEL_SWIPE_CLICK_MS, REEL_TAP_SLOP_P
 const RAIL_REST_MS = 160
 /** How long a row the reel itself moves may take to get there: what scrolls meanwhile is not the reader. */
 const RAIL_GLIDE_MS = 900
+
+/** A row of cards: the room at each end of it and between two cards (px) — the styles' own numbers (`.rail`). */
+const RAIL_PAD_PX = 14
+const RAIL_GAP_PX = 9
 
 /** How much of the reel has to be on the page's screen to play; below it everything pauses. */
 const ACTIVE_RATIO = 0.6
@@ -392,11 +399,11 @@ const ICON = {
   finger: hintFinger,
   bag: html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>`,
   expand: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5" /><path d="M20 9V4h-5" /><path d="M4 15v5h5" /><path d="M20 15v5h-5" /></svg>`,
-  close: html`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>`,
-  up: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>`,
-  down: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>`,
-  left: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>`,
-  right: html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>`,
+  close: html`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>`,
+  up: html`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>`,
+  down: html`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>`,
+  left: html`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>`,
+  right: html`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>`,
   play: html`<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>`,
   alert: html`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg>`,
   retry: html`<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4v5h5" /></svg>`,
@@ -526,7 +533,7 @@ const reelStyles = css`
   .hint.swipe i { margin: 44px 0; }
   /* In the card itself, so it moves with the row: the finger on the product's picture, its text under it. */
   .hint.product { gap: 8px; align-items: flex-start; padding-left: 8px; }
-  .hint.product i { width: 50px; height: 50px; margin-left: 23px; }
+  .hint.product i { width: 50px; height: 50px; margin-left: 13px; }
   .hint.product i, .hint.product b { background: rgba(20,20,20,.78); }
   /* Over the row of cards (its 132px, above the carousel's padding), not in it: the row is not made longer, and it
      does not carry the finger away. The finger travels sideways above its text. */
@@ -552,7 +559,7 @@ const reelStyles = css`
   .top {
     position: absolute; left: 0; right: 0; top: 0; z-index: 3; pointer-events: none;
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-    padding: 12px; padding-top: max(12px, env(safe-area-inset-top));
+    padding: 12px 10px; padding-top: max(12px, env(safe-area-inset-top));
   }
   .head { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; padding-top: 2px; }
   .logo {
@@ -576,10 +583,12 @@ const reelStyles = css`
   .controls { display: flex; gap: 4px; flex: 0 0 auto; }
   .ctrl {
     position: relative; pointer-events: auto; display: inline-flex; align-items: center; justify-content: center;
-    width: 40px; height: 40px; border-radius: 50%; border: 0; padding: 0; margin: 0; cursor: pointer;
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; margin: 0; cursor: pointer;
     background: rgba(20,20,20,.55); color: #fff; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
     transition: background-color .15s;
   }
+  /* The disc is the design's 36 px; a finger has 44. */
+  .ctrl::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
   .ctrl:hover { background: rgba(20,20,20,.75); }
   .ctrl:focus-visible, .arrow:focus-visible, .retry:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .ctrl:disabled { opacity: .3; cursor: default; }
@@ -587,6 +596,22 @@ const reelStyles = css`
     position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
     background: #fff; color: #1a1a1a; font-size: 10px; line-height: 18px; font-weight: 700; text-align: center;
   }
+  /* What the campaign offers (./offer-badges.ts), under the buttons: the labels of the product the video shows now,
+     then the countdown. A drawing over the video — it takes no touch — and it lies under the count of videos and
+     the cards, never over them. In the reel's own face. */
+  .offers {
+    position: absolute; right: 10px; top: calc(max(12px, env(safe-area-inset-top)) + 60px); z-index: 3;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: calc(100% - 20px);
+    pointer-events: none; --vio-offer-align: flex-end; --vio-offer-accent: var(--_mark);
+  }
+  .offers .offer-badge, .offers .offer-countdown { font-family: inherit; }
+  /* A block too short for all of it — a narrow column in the article, a low window — keeps the labels: the countdown
+     goes first, before it would reach the count of videos. In a block shorter still nothing is said. */
+  .surface { container-type: inline-size; }
+  @container (max-width: 322px) { .offers .offer-countdown { display: none; } }
+  @container (max-width: 235px) { .offers { display: none; } }
+  @media (max-height: 573px) { :host([data-expanded]) .offers .offer-countdown { display: none; } }
+  @media (max-height: 419px) { :host([data-expanded]) .offers { display: none; } }
   .nav { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .pos { font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .05em; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
 
@@ -594,32 +619,52 @@ const reelStyles = css`
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; }
   .bottom.bare { padding-top: 24px; background: linear-gradient(to top, rgba(0,0,0,.55), transparent); }
   .carousel { position: relative; padding: 12px 0; }
-  .carousel-head { display: flex; height: 36px; align-items: center; justify-content: space-between; padding: 0 16px; margin-bottom: 8px; }
-  .label, .how-many { font-size: 9px; letter-spacing: .18em; text-transform: uppercase; }
+  .carousel-head { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; margin-bottom: 0; }
+  .label, .how-many { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; }
   .label { font-weight: 600; color: rgba(255,255,255,.85); }
-  .how-many { color: rgba(255,255,255,.7); }
-  .arrows { display: flex; align-items: center; gap: 4px; }
-  .arrow { display: inline-flex; border: 0; padding: 8px; margin: 0; background: transparent; color: #fff; cursor: pointer; }
+  .how-many { margin-right: 4px; font-weight: 500; color: rgba(255,255,255,.7); }
+  .arrows { display: flex; align-items: center; }
+  .arrow {
+    display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 44px;
+    border: 0; padding: 0; margin: 0; background: transparent; color: #fff; cursor: pointer;
+  }
   .rail {
-    position: relative; display: flex; gap: 10px; overflow-x: auto; padding: 0 16px; scroll-padding: 0 16px;
+    position: relative; display: flex; gap: 9px; overflow-x: auto; padding: 0 14px; scroll-padding: 0 14px;
     scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
   }
   .rail::-webkit-scrollbar { display: none; }
+  /* One card fills the row and the next one only peeks (design «Player – mobil», 2026-12-11: 345 of a 390 px
+     screen — 95.3% of the row between its two margins). */
   .card {
-    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 78%); max-width: 300px; height: 132px;
-    display: flex; padding: 0 0 0 8px; margin: 0; border: 0; cursor: pointer; text-align: left; scroll-snap-align: start;
+    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: 132px;
+    display: flex; padding: 0; margin: 0; border: 0; cursor: pointer; text-align: left; scroll-snap-align: start;
     background: var(--vio-color-surface, #fff); color: var(--vio-color-text, #1a1a1a); border-radius: var(--_card-radius);
   }
   .card:focus-visible { outline: 2px solid var(--vio-color-text, #1a1a1a); outline-offset: -2px; }
+  /* The card in front — the one the row stands on (markFront, by hand) — and the one the video shows now are at
+     full strength; the others wait dimmed, as the one that peeks. Only once the row has said which one is in front. */
+  .rail[data-fronted] .card:not([data-front]):not(.current):not(:focus-visible) { opacity: .4; }
+  @media (hover: hover) {
+    .rail[data-fronted] .card:not(.loading):hover { opacity: 1; }
+  }
   /* An overlay, so the cards keep their size as the mark moves from one to the next. */
   .card.current::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid var(--_mark); border-radius: inherit; opacity: .85; }
-  .card .img { flex: 0 0 auto; align-self: center; width: 96px; height: 96px; overflow: hidden; background: var(--vio-color-surface, #fff); }
+  /* The photo's column is 92 px: the photo's own box and its room at each side. */
+  .card .img { flex: 0 0 auto; align-self: center; width: 72px; height: 96px; margin: 0 10px; overflow: hidden; background: var(--vio-color-surface, #fff); }
   .card .img img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .card .img.none { background: var(--vio-color-surface-muted, #f2f2f2); }
-  .card .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding: 8px; }
+  /* A lowered price: a ribbon across the card's corner, cut where the card ends (inside the mark's line). */
+  .card .ribbon { position: absolute; top: 2px; left: 2px; z-index: 1; width: 60px; height: 60px; overflow: hidden; pointer-events: none; }
+  .card .ribbon b {
+    position: absolute; top: 11px; left: -28px; width: 100px; padding: 3px 0; transform: rotate(-45deg);
+    background: var(--_mark); color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+    font-size: 9px; line-height: 1.25; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+    text-align: center; white-space: nowrap; overflow: hidden;
+  }
+  .card .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding: 8px 8px 8px 0; }
   .card .b {
     flex: 0 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; color: var(--vio-color-text-secondary, #737373);
+    font-size: 9px; letter-spacing: .2em; text-transform: uppercase; font-weight: 600; color: var(--vio-color-text-secondary, #737373);
   }
   /*
    * The name has room for two lines on every card: a long one is read whole, and the price and the tags stand at the
@@ -639,20 +684,20 @@ const reelStyles = css`
     .card .n span { -webkit-line-clamp: 1; line-clamp: 1; }
   }
   .card .prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; margin-top: 2px; }
-  .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 600; font-size: 16px; }
+  .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 700; font-size: 19px; }
   .card .p.reduced { color: var(--_mark); }
   .card .was { font-size: 11px; text-decoration: line-through; color: var(--vio-color-text-secondary, #737373); }
   .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
-  .card .sale, .card .free { padding: 4px 8px; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; white-space: nowrap; }
+  .card .sale, .card .free { padding: 4px 7px; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; white-space: nowrap; }
   .card .sale { background: var(--_mark); color: #fff; }
   /* The brand's promotion: its title, in the brand's badge colours when it has them. */
   .card .sale.promo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  /* A free delivery: the soft green of «Gratis frakt» on the product page, at the far end of the row. */
-  .card .free { margin-left: auto; background: var(--vio-discount-bg, #edf4ea); color: var(--vio-discount-color, #29462c); }
-  .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: .15em; text-transform: uppercase; font-weight: 600; }
+  /* A free delivery: the soft green of «Gratis frakt» over the video and on the product page. */
+  .card .free { background: var(--vio-discount-bg, #e8efe6); color: var(--vio-discount-color, #2d4b33); }
+  .card .now { margin-top: auto; align-self: flex-end; padding-top: 4px; display: inline-flex; align-items: center; gap: 5px; font-size: 8px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
   .card .now i { width: 6px; height: 6px; border-radius: 50%; background: var(--_mark); }
   .seek {
-    display: flex; align-items: center; gap: 8px; padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; padding: 0 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));
     font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.9);
   }
   /* The bar is drawn here and not by the browser: the marks of the products have to sit on it, at
@@ -741,14 +786,17 @@ export class VioReel extends LitElement {
   @property({ type: String, attribute: 'cue-label' }) cueLabel = 'I videoen nå'
   /** Over the product cards. */
   @property({ type: String, attribute: 'products-label' }) productsLabel = 'Direkte kjøp'
-  /** On the card of a product whose price is lowered. `{percent}` becomes the discount. */
+  /**
+   * On the ribbon of a card whose price is lowered. A `{percent}` in it is
+   * left out there: how much lower is said over the video (`renderOffers`).
+   */
   @property({ type: String, attribute: 'sale-label' }) saleLabel = 'Salg'
   /**
-   * On the card of a product that has a free delivery for the page's country.
-   * Empty: no card says it, and the reel does not ask for the products'
-   * shipping rates.
+   * On the card of a product that has a free delivery for the page's country,
+   * or whose brand the page's campaign gives one with a code. Empty: no card
+   * says it, and the reel does not ask for the products' shipping rates.
    */
-  @property({ type: String, attribute: 'free-shipping-label' }) freeShippingLabel = 'Fri frakt'
+  @property({ type: String, attribute: 'free-shipping-label' }) freeShippingLabel = 'Gratis frakt'
   /**
    * Under the sound mark in the middle of a reel that covers the screen (see
    * `soundOffer`). Empty: the mark alone. The button's name for a screen
@@ -829,6 +877,8 @@ export class VioReel extends LitElement {
   /** Avatars that did not load here: the name's first letters take their place. */
   private readonly failedLogos = new Set<string>()
   private promotionsTimer: ReturnType<typeof setTimeout> | undefined
+  /** Keeps the countdown to the campaign's end right, each second, without drawing the reel again (./offer-badges.ts). */
+  private readonly offerClock = new OfferClock(this)
   private untrackTaps: (() => void) | null = null
 
   /** The reel's view: in the element's shadow root, or on `document.body` while the reel covers the screen. */
@@ -923,7 +973,7 @@ export class VioReel extends LitElement {
     return this.slotRegistration.campaignId
   }
 
-  static override styles = [promotionPriceStyles, reelStyles, reelArriveStyles, reelSkeletonStyles]
+  static override styles = [promotionPriceStyles, offerBadgeStyles, reelStyles, reelArriveStyles, reelSkeletonStyles]
 
   // ── The view and where it sits ────────────────────────────────────────────
 
@@ -1362,6 +1412,10 @@ export class VioReel extends LitElement {
     // The reel took the screen after its products were in: it is watched there from now (see `observeForAnalytics`).
     if (changed.has('expanded') && this.expanded && this.productsReady) this.observeForAnalytics()
     if (changed.has('freeShippingLabel')) this.askShipping()
+    // A row drawn anew, or one that lost the card it stood on, says which card is in front (a row that moves says it itself).
+    for (const rail of Array.from(this.renderRoot.querySelectorAll<HTMLElement>('.rail'))) {
+      if (!rail.querySelector('.card[data-front]')) this.markFront(rail)
+    }
     if (changed.has('media') || changed.has('active') || changed.has('products') || changed.has('expanded')) this.warmAround()
     if (this.pending) this.armSkeletons()
     // The offer's seconds count from the first time it is drawn.
@@ -1430,6 +1484,7 @@ export class VioReel extends LitElement {
     this.autoplayBlocked = false
     this.failedLogos.clear()
     this.stopPromotions()
+    this.offerClock.end = null
     // Until the first frame, this reel's video comes before what the page only needs later.
     if (!this.noAutoplay) this.holdConnection()
     if (had) pageChanged()
@@ -1564,6 +1619,7 @@ export class VioReel extends LitElement {
     this.products = this.productsOfPage(experience)
     this.status = 'ready'
     this.settle()
+    this.drawWithBootstrap(token)
     const products = await this.fetchProducts(experience)
     if (token !== this.loadToken) return
     this.products = products
@@ -1617,6 +1673,27 @@ export class VioReel extends LitElement {
       }
     }
     return mine
+  }
+
+  /**
+   * The reel is drawn before the page's bootstrap may be in — the video goes
+   * first — and what the campaign offers comes with it (`offerOf`): the reel
+   * is drawn again once it is in. (A reel with products is drawn again by
+   * their answer, which waits for the bootstrap too; a reel without has only
+   * this.) A bootstrap that fails changes nothing.
+   */
+  private drawWithBootstrap(token: number): void {
+    try {
+      if (Vio.bootstrapCache || !Vio.isInitialized) return
+      void Vio.bootstrap().then(
+        () => {
+          if (token === this.loadToken) this.requestUpdate()
+        },
+        () => undefined,
+      )
+    } catch {
+      /* the reel says nothing of the campaign */
+    }
   }
 
   /** A state the reel does not leave by itself: none of it needs the connection first any more. */
@@ -1850,7 +1927,7 @@ export class VioReel extends LitElement {
   private shippingAskedFor = 0
 
   /**
-   * «Fri frakt» on the cards: which products of the experience have a free
+   * «Gratis frakt» on the cards: which products of the experience have a free
    * delivery for the page's country (core/ships-free.ts). Asked once per
    * experience, only for a reel the reader is near, and after whatever needs
    * the connection first — this reel's first frame. One request for all the
@@ -3387,7 +3464,7 @@ export class VioReel extends LitElement {
     // What the row does now is the reel's doing, not the reader's (see `onRailScroll`).
     this.railOursUntil = nowMs() + (gliding ? RAIL_GLIDE_MS : RAIL_REST_MS)
     this.railByReader = false
-    rail.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: gliding ? 'smooth' : 'auto' })
+    rail.scrollTo({ left: Math.max(0, card.offsetLeft - RAIL_PAD_PX), behavior: gliding ? 'smooth' : 'auto' })
   }
 
   /**
@@ -3418,7 +3495,7 @@ export class VioReel extends LitElement {
     // An arrow is the reader moving the row.
     this.railOursUntil = 0
     this.learnt('row')
-    rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + 10), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
+    rail.scrollBy({ left: direction * (card.getBoundingClientRect().width + RAIL_GAP_PX), behavior: this.reducedMotion() ? 'auto' : 'smooth' })
   }
 
   // ── The reader goes to another card: the video goes to its moment ─────────
@@ -3474,6 +3551,8 @@ export class VioReel extends LitElement {
   private readonly onRailScroll = {
     handleEvent: (ev: Event): void => {
       const rail = ev.currentTarget as HTMLElement | null
+      // Whoever moves the row — the reader or the reel —, another card may be in front now.
+      if (rail) this.markFront(rail)
       if (!rail || nowMs() < this.railOursUntil) return
       // The reader slid the row themselves: no finger has to show them how.
       if (this.railByReader) this.learnt('row')
@@ -3512,8 +3591,23 @@ export class VioReel extends LitElement {
     if (!cards.length) return null
     const room = rail.scrollWidth - rail.clientWidth
     if (room > 0 && rail.scrollLeft >= room - 2) return cards[cards.length - 1]!
-    const start = rail.scrollLeft + 16
+    const start = rail.scrollLeft + RAIL_PAD_PX
     return cards.reduce((best, card) => (Math.abs(card.offsetLeft - start) < Math.abs(best.offsetLeft - start) ? card : best))
+  }
+
+  /**
+   * The card a row stands on is said on the row itself, by hand — no render —
+   * as the row moves: that card is at full strength and the others wait
+   * dimmed, as the one that peeks at the row's end (the styles; design
+   * «Player – mobil», 2026-12-11). Only what changed is touched.
+   */
+  private markFront(rail: HTMLElement): void {
+    const front = this.cardAtRest(rail)
+    for (const card of Array.from(rail.querySelectorAll<HTMLElement>('.card[data-front]'))) {
+      if (card !== front) card.removeAttribute('data-front')
+    }
+    if (front && !front.hasAttribute('data-front')) front.setAttribute('data-front', '')
+    if (rail.hasAttribute('data-fronted') !== !!front) rail.toggleAttribute('data-fronted', !!front)
   }
 
   private railCameToRest(rail: HTMLElement): void {
@@ -3864,6 +3958,8 @@ export class VioReel extends LitElement {
           ...(cartHint ? { cartHint: true, cartHintLabel: this.cartHintLabel } : {}),
           // Quantity + «Legg i handlekurv» pinned to the bottom of the product page: in view when it opens (`pinned-buy`).
           pinnedBuy: true,
+          // The product page says what the campaign offers too, as the reel does over the video.
+          showOffer: true,
         },
       }),
     )
@@ -4294,6 +4390,8 @@ export class VioReel extends LitElement {
     const sound = on && this.soundOffer
     const cards = this.cardsOf(video)
     const veil = on && !failed && this.veil?.index === index ? (video.media.posterUrl ?? '') : ''
+    // What the page's campaign offers this video's brand: read when drawn, so a bootstrap that came later is in.
+    const offer = this.offerOf(whose)
     return html`
       <div
         class="surface ${many ? 'many' : ''}"
@@ -4390,6 +4488,7 @@ export class VioReel extends LitElement {
               : nothing}
           </div>
         </div>
+        ${this.renderOffers(video, on, offer)}
         ${many
           ? html`<div class="nav" data-no-swipe>
               <button class="ctrl prev" type="button" data-vio-cta="reel_prev" @click=${() => this.go(-1)} aria-label="Forrige video">${ICON.up}</button>
@@ -4398,7 +4497,7 @@ export class VioReel extends LitElement {
             </div>`
           : nothing}
         <div class="bottom ${cards.length ? '' : 'bare'}">
-          ${cards.length ? html`<div class="blur-bottom" aria-hidden="true"></div>${this.renderCarousel(video, cards, on)}` : nothing}
+          ${cards.length ? html`<div class="blur-bottom" aria-hidden="true"></div>${this.renderCarousel(video, cards, on, offer)}` : nothing}
           ${on && this.landed && this.media === 'ready' && this.duration > 0
             ? html`<div class="coming-bar seek-under" aria-hidden="true">${reelBarShapes}</div>`
             : nothing}
@@ -4600,6 +4699,56 @@ export class VioReel extends LitElement {
     this.promotionsTimer = undefined
   }
 
+  /** A product's prices as its card shows them: the brand's live promotion (its price and the one before), else today's price and, when it is higher, the catalogue's price before. */
+  private pricesOf(doc: Experience | null, productId: number, p: Product | undefined) {
+    const promo = doc ? this.promotionOf(doc, productId, p) : null
+    const amount = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
+    const before = Number(p?.price?.compare_at_incl_taxes ?? p?.price?.compare_at)
+    const reduced = !promo && !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
+    return { promo, amount, before, reduced }
+  }
+
+  /**
+   * What the page's campaign offers the brand of a reel before its cart has a
+   * line (core/campaign-offer.ts): a gift, a free delivery, and when it ends.
+   * Null before the bootstrap, or for a brand no campaign of the page has.
+   * Tolerates a `Vio` facade from an older bundle. Never throws.
+   */
+  private offerOf(doc: Experience | null): CampaignOffer | null {
+    try {
+      const facade = Vio as unknown as { campaignOffer?: typeof Vio.campaignOffer }
+      return doc && typeof facade.campaignOffer === 'function' ? facade.campaignOffer.call(Vio, doc.sponsorId) : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * What the campaign offers, over the video under the buttons (design
+   * «Player – mobil», 2026-12-11; ./offer-badges.ts). The labels speak of the
+   * product the video shows now — the card marked «I videoen nå»: how much
+   * lower its price is, as its card has it; whether its delivery is free, by
+   * a code of the campaign or by its own rates; and the campaign's gift. Then
+   * the countdown to the campaign's end. A video that shows no product says
+   * only what is the campaign's. One below the other, only the video that
+   * plays has a product it shows now.
+   */
+  private renderOffers(video: ExperienceVideo, on: boolean, offer: CampaignOffer | null) {
+    const host = this.hostOf(video)
+    const id = on ? this.cueProductId : null
+    const p = id === null || !video.products.some((ref) => ref.productId === id) ? undefined : host.products.get(id)
+    const { promo, amount, before, reduced } = this.pricesOf(this.docOf(video), id ?? 0, p)
+    const badges = renderOfferBadges({
+      percent: promo ? percentOff(promo.price, promo.before) : reduced ? percentOff(amount, before) : null,
+      freeShipping: offer?.freeShipping === true || (!!p && host.shipsFree.has(id!)),
+      gift: offer?.gift === true,
+    })
+    // Every surface drawn at once is of one brand (one below the other, the reel's own): one end for the clock.
+    this.offerClock.end = offer?.endsAt ?? null
+    const countdown = renderCountdown(this.offerClock.left, 'light')
+    return badges === nothing && countdown === nothing ? nothing : html`<div class="offers">${badges}${countdown}</div>`
+  }
+
   /** Whose video it is — the avatar, else the name's first letters — and what it is called. */
   private renderHead(doc: Experience, video: ExperienceVideo) {
     const shown = this.brandOf(doc, video)
@@ -4647,7 +4796,7 @@ export class VioReel extends LitElement {
     return host.productsReady ? video.products.filter((ref) => host.products.has(ref.productId)) : video.products
   }
 
-  private renderCarousel(video: ExperienceVideo, cards: ExperienceProduct[], on = true) {
+  private renderCarousel(video: ExperienceVideo, cards: ExperienceProduct[], on = true, offer: CampaignOffer | null = null) {
     const count = cards.length
     const heading = this.labelOf('products', video)
     const host = this.hostOf(video)
@@ -4680,7 +4829,7 @@ export class VioReel extends LitElement {
           @touchcancel=${this.onRailRelease}
           @wheel=${this.onRailWheel}
         >
-          ${cards.map((ref) => this.renderCard(video, ref, on))}
+          ${cards.map((ref) => this.renderCard(video, ref, on, offer))}
         </div>
         ${on && this.hint === 'row' ? this.renderHint('row') : nothing}
       </div>
@@ -4693,8 +4842,14 @@ export class VioReel extends LitElement {
     return !!from && this.cardsOf(from).length === 0
   }
 
-  /** The whole card opens the product: its image shown whole, the brand, the name, the price — and «I videoen nå» on the one the video shows. */
-  private renderCard(video: ExperienceVideo, ref: ExperienceProduct, on = true) {
+  /**
+   * The whole card opens the product: its image shown whole, the brand, the
+   * name, the price — and «I videoen nå» on the one the video shows. A price
+   * lowered has a ribbon across the card's corner; a delivery that is free —
+   * by the product's rates, or by a code of the page's campaign (`offer`) —
+   * its tag under the price.
+   */
+  private renderCard(video: ExperienceVideo, ref: ExperienceProduct, on = true, offer: CampaignOffer | null = null) {
     const host = this.hostOf(video)
     const p = host.products.get(ref.productId)
     const img = this.imageOf(ref, p)
@@ -4708,14 +4863,15 @@ export class VioReel extends LitElement {
     // The line above the name already says the brand: the name does not say it again, and what the product is fits.
     const name = titleWithoutBrand(p?.title, brand)
     // The brand's promotion in Vio, live now: its title is the tag and its price the price.
-    const promo = doc ? this.promotionOf(doc, ref.productId, p) : null
     // Else the price before, when the catalogue has one above today's.
-    const amount = Number(p?.price?.amount_incl_taxes ?? p?.price?.amount)
-    const before = Number(p?.price?.compare_at_incl_taxes ?? p?.price?.compare_at)
-    const reduced = !promo && !!p && Number.isFinite(amount) && Number.isFinite(before) && before > amount
-    const sale = reduced ? saleTagText(this.labelOf('sale', video), amount, before) : ''
+    const { promo, amount, before, reduced } = this.pricesOf(doc, ref.productId, p)
+    // The lowered price's word goes on the ribbon — how much lower is said over the video. A text too long for a
+    // ribbon stays a tag under the price, whole.
+    const saleLabel = reduced ? this.labelOf('sale', video) : ''
+    const ribbon = saleRibbonText(saleLabel)
+    const sale = ribbon || !saleLabel ? '' : saleTagText(saleLabel, amount, before)
     const label = this.labelOf('freeShipping', video)
-    const free = !!p && !!label && host.shipsFree.has(ref.productId)
+    const free = !!p && !!label && (host.shipsFree.has(ref.productId) || offer?.freeShipping === true)
     const cue = this.labelOf('cue', video)
     // The catalogue has not answered for it yet: the card is its shape (./reel-skeleton.ts) — nothing to tap or to read.
     const loading = !p && !host.productsReady
@@ -4739,6 +4895,7 @@ export class VioReel extends LitElement {
         @click=${() => this.onCardTap(video, ref)}
       >
         <span class="img ${img || loading ? '' : 'none'}">${img ? keyed(photo, html`<img loading="lazy" src=${photo} alt="" style=${focal} ${elementRef(photoIn)} />`) : nothing}</span>
+        ${ribbon ? html`<span class="ribbon"><b>${ribbon}</b></span>` : nothing}
         ${hinted ? this.renderHint('product') : nothing}
         <span class="txt">
           ${shapes ? reelCardShapes : nothing}

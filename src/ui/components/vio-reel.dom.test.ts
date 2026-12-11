@@ -1387,15 +1387,16 @@ describe('vio-reel — the video on screen', () => {
     expect(play).toHaveBeenCalledTimes(1)
   })
 
-  it('a product on offer shows the price before, struck, and «Salg»', async () => {
+  it('a product on offer shows the price before, struck, and «Salg» on a ribbon', async () => {
     getByIds.mockResolvedValue([{ ...products[0], price: { amount: 400, currency_code: 'NOK', compare_at: 524 } }, products[1], products[2]])
     const el = await mountReel()
     const [first, second] = cards(el)
     expect(first!.querySelector('.p')!.classList.contains('reduced')).toBe(true)
     expect(first!.querySelector('.was')!.textContent).toContain('524')
-    expect(first!.querySelector('.sale')!.textContent).toBe('Salg')
+    expect(first!.querySelector('.ribbon')!.textContent).toBe('Salg')
+    expect(first!.querySelector('.sale')).toBeNull()
     expect(second!.querySelector('.was')).toBeNull()
-    expect(second!.querySelector('.sale')).toBeNull()
+    expect(second!.querySelector('.ribbon, .sale')).toBeNull()
   })
 })
 
@@ -1871,7 +1872,7 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
   })
 })
 
-describe('vio-reel — «Fri frakt» on the cards', () => {
+describe('vio-reel — «Gratis frakt» on the cards', () => {
   const observers = (el: HTMLElement) => FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
   const onScreen = async (el: HTMLElement) => {
     observers(el).forEach((o) => o.show(1))
@@ -1895,7 +1896,7 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     await onScreen(el)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
     expect(ratesByIds).toHaveBeenCalledWith([416052, 416053, 416056], { currency: 'NOK' })
-    expect(free(el)).toEqual(['Fri frakt', null])
+    expect(free(el)).toEqual(['Gratis frakt', null])
     // Beside «Salg», in the same row.
     expect(cards(el)[0]!.querySelector('.tags .free')).not.toBeNull()
   })
@@ -1909,7 +1910,7 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     root(el).querySelector('video')!.dispatchEvent(new Event('loadeddata'))
     for (let i = 0; i < 4; i++) await settle(el)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
-    expect(free(el)).toEqual(['Fri frakt', null])
+    expect(free(el)).toEqual(['Gratis frakt', null])
   })
 
   it('a reel the reader is not near asks for nothing; it asks when they get there', async () => {
@@ -1926,19 +1927,19 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     const el = await mountReel({ noAutoplay: true })
     await onScreen(el)
     expect(campaign).toHaveBeenCalledWith(1338, { campaignId: 12 })
-    expect(free(el)).toEqual(['Fri frakt', 'Fri frakt'])
+    expect(free(el)).toEqual(['Gratis frakt', 'Gratis frakt'])
     unmountAll()
     campaign.mockReturnValue({ shippingId: 'r59', name: '', countries: ['SE'] })
     const other = await mountReel({ noAutoplay: true })
     await onScreen(other)
-    expect(free(other)).toEqual(['Fri frakt', null])
+    expect(free(other)).toEqual(['Gratis frakt', null])
   })
 
   it('a pick-up at 0 is not a free delivery', async () => {
     ratesByIds.mockResolvedValue(new Map<number, unknown>([[416052, [rate(0, { name: 'Hent selv' }), rate(79)]], [416053, [rate(0)]]]))
     const el = await mountReel({ noAutoplay: true })
     await onScreen(el)
-    expect(free(el)).toEqual([null, 'Fri frakt'])
+    expect(free(el)).toEqual([null, 'Gratis frakt'])
   })
 
   it('a brand whose checkout picks the delivery says nothing and asks for nothing', async () => {
@@ -1960,10 +1961,10 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     expect(ratesByIds).not.toHaveBeenCalled()
     expect(free(none)).toEqual([null, null])
     // Set later: asked then.
-    ;(none as unknown as { freeShippingLabel: string }).freeShippingLabel = 'Fri frakt'
+    ;(none as unknown as { freeShippingLabel: string }).freeShippingLabel = 'Gratis frakt'
     for (let i = 0; i < 4; i++) await settle(none)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
-    expect(free(none)).toEqual(['Fri frakt', null])
+    expect(free(none)).toEqual(['Gratis frakt', null])
   })
 
   it('rates that cannot be read leave the cards as they are', async () => {
@@ -2015,20 +2016,20 @@ describe('vio-reel — the products on the bar, and the reader going to another 
   }
   /**
    * jsdom lays nothing out: the row gets the measures of a phone — a row 390
-   * wide, its cards 300 wide and 10 apart, 16 in from each end. Three cards
-   * leave 562 to scroll; the second is at the start of the row at 310.
+   * wide, its cards 345 wide and 9 apart, 14 in from each end. Three cards
+   * leave 691 to scroll; the second is at the start of the row at 354.
    */
   const row = (el: HTMLElement) => {
     const rail = root(el).querySelector('.rail') as HTMLElement
     const list = cards(el)
     list.forEach((card, i) => {
-      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 })
-      card.getBoundingClientRect = () => ({ width: 300 }) as DOMRect
+      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 })
+      card.getBoundingClientRect = () => ({ width: 345 }) as DOMRect
     })
     let left = 0
     Object.defineProperty(rail, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
     Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 390 })
-    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 16 + list.length * 310 - 10 + 16 })
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 14 + list.length * 354 - 9 + 14 })
     // What the browser does when the reel or the arrows move the row: it gets there, and says it scrolled.
     const scrollTo = vi.fn((to: { left: number }) => {
       left = to.left
@@ -2065,7 +2066,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
       const el = await mountReel()
       await loaded(el)
       const { readerScrolls } = row(el)
-      readerScrolls(310)
+      readerScrolls(354)
       await rest(el)
       const taps = events.filter((e) => e.name === 'cta_click').map((e) => e.context)
       expect(taps).toHaveLength(1)
@@ -2133,7 +2134,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     expect(marked(el)).toEqual([true, false, false])
 
     // The second card at the start of the row.
-    readerScrolls(310)
+    readerScrolls(354)
     // Not while it moves: only where it stops.
     expect(clock.at).toBe(0)
     await rest(el)
@@ -2141,7 +2142,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     expect(marked(el)).toEqual([false, true, false])
 
     // The far end of the row: the last card cannot get to the start, and it is the one the row stopped on.
-    readerScrolls(562)
+    readerScrolls(691)
     await rest(el)
     expect(clock.at).toBe(8)
     expect(marked(el)).toEqual([false, false, true])
@@ -2166,7 +2167,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     readerScrolls(140)
     readerScrolls(230)
     await rest(el)
-    // 230 is nearer the second card (310) than the first (0).
+    // 230 is nearer the second card (354) than the first (0).
     expect(clock.at).toBe(4)
     expect(seeks).toBe(1)
     // Stopping again on the card the video is on asks nothing of the video.
@@ -2181,7 +2182,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const { clock, playsTo } = await loaded(el)
     const { readerScrolls } = row(el)
     await playsTo(2.5)
-    readerScrolls(310)
+    readerScrolls(354)
     await rest(el)
     expect(clock.at).toBe(2.5)
     expect(marked(el)).toEqual([true, false, false])
@@ -2193,14 +2194,14 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const { clock, playsTo } = await loaded(el)
     const { rail, scrollTo, readerScrolls } = row(el)
     rail.dispatchEvent(new Event('touchstart'))
-    readerScrolls(562)
+    readerScrolls(691)
     await rest(el)
     expect(clock.at).toBe(0)
     // Meanwhile the video gets to the second product: its card is marked, and the row stays where the finger has it.
     await playsTo(4.5)
     expect(marked(el)).toEqual([false, true, false])
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(rail.scrollLeft).toBe(562)
+    expect(rail.scrollLeft).toBe(691)
     await rest(el)
     expect(clock.at).toBe(4.5)
 
@@ -2220,7 +2221,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     await playsTo(4.5)
     expect(marked(el)).toEqual([false, true, false])
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo.mock.calls[0]![0]).toMatchObject({ left: 310 })
+    expect(scrollTo.mock.calls[0]![0]).toMatchObject({ left: 354 })
     await rest(el)
     expect(clock.at).toBe(4.5)
     expect(marked(el)).toEqual([false, true, false])
@@ -2248,7 +2249,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const el = await mountReel({ expanded: true })
     const { clock } = await loaded(el)
     const { readerScrolls } = row(el)
-    readerScrolls(310)
+    readerScrolls(354)
     // Before the row is at rest, the reader is on the next video.
     ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
     await new Promise((r) => setTimeout(r, 500))
@@ -2273,16 +2274,16 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const below = blocks[1]!.querySelector('.rail') as HTMLElement
     const belowCards = Array.from(below.querySelectorAll<HTMLElement>('.card'))
     expect(belowCards).toHaveLength(3)
-    belowCards.forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 }))
-    Object.defineProperty(below, 'scrollLeft', { configurable: true, value: 310 })
+    belowCards.forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 }))
+    Object.defineProperty(below, 'scrollLeft', { configurable: true, value: 354 })
     Object.defineProperty(below, 'clientWidth', { configurable: true, value: 390 })
-    Object.defineProperty(below, 'scrollWidth', { configurable: true, value: 952 })
+    Object.defineProperty(below, 'scrollWidth', { configurable: true, value: 1081 })
     below.dispatchEvent(new Event('scroll'))
     await rest(el)
     expect(clock.at).toBe(0)
     // Its own row does.
     const { readerScrolls } = row(el)
-    readerScrolls(310)
+    readerScrolls(354)
     await rest(el)
     expect(clock.at).toBe(4)
   })
@@ -2402,15 +2403,34 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(heads(el)).toEqual([{ name: 'Vendela Kirsebom', image: null, letters: 'VK', fills: false }])
   })
 
-  it('the texts Vio says win over the page’s own; `{percent}` in the sale tag is the discount', async () => {
+  it('the texts Vio says win over the page’s own; the sale text is the ribbon’s, without its `{percent}` — the discount is said over the video', async () => {
     onOffer()
-    fetchMock.mockImplementation(answer(experience({ labels: { products: 'Shop the look', cue: 'Vises nå', sale: '−{percent} %', freeShipping: null } })))
+    fetchMock.mockImplementation(answer(experience({ labels: { products: 'Shop the look', cue: 'Vises nå', sale: 'Kupp −{percent} %', freeShipping: null } })))
     const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
     expect(root(el).querySelector('.label')!.textContent).toBe('Shop the look')
     expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Vises nå')
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Kupp')
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+    expect(cards(el)[1]!.querySelector('.ribbon, .sale')).toBeNull()
     // 524 → 400 is 23.7 % off.
-    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('−24 %')
-    expect(cards(el)[1]!.querySelector('.sale')).toBeNull()
+    expect(root(el).querySelector('.offers .offer-badge.percent')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Rabatt −24%')
+  })
+
+  it('a sale text that is only the discount leaves «Salg» on the ribbon', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: null, cue: null, sale: '−{percent} %', freeShipping: null } })))
+    const el = await seen(await mountReel())
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Salg')
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+  })
+
+  it('a sale text too long for a ribbon stays a tag under the price, whole', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: null, cue: null, sale: 'Spar {percent} % i dag', freeShipping: null } })))
+    const el = await seen(await mountReel())
+    expect(cards(el)[0]!.querySelector('.ribbon')).toBeNull()
+    // 524 → 400 is 23.7 % off.
+    expect(cards(el)[0]!.querySelector('.tags .sale')!.textContent).toBe('Spar 24 % i dag')
   })
 
   it('what Vio does not say is the page’s: `sale-label` and the others, else Norwegian', async () => {
@@ -2418,7 +2438,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
     expect(root(el).querySelector('.label')!.textContent).toBe('Kjøp')
     expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Nå')
-    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('Tilbud')
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Tilbud')
   })
 
   it('a text Vio leaves empty is not shown', async () => {
@@ -2431,7 +2451,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(root(el).querySelector('.now')).toBeNull()
     // The card of the product on screen is still marked.
     expect(cards(el)[0]!.classList.contains('current')).toBe(true)
-    expect(root(el).querySelector('.sale')).toBeNull()
+    expect(root(el).querySelector('.ribbon, .sale')).toBeNull()
     // The price before is still struck.
     expect(cards(el)[0]!.querySelector('.was')!.textContent).toContain('524')
   })
@@ -2455,7 +2475,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
       return cards(el).map((c) => c.querySelector('.free')?.textContent?.trim() ?? null)
     }
     fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: 'Gratis levering' } })))
-    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Gratis frakt' })
     expect(await shown(el)).toEqual(['Gratis levering', null])
     expect(rates).toHaveBeenCalledTimes(1)
     resetConnection()
@@ -2466,7 +2486,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     const rates = vi.fn().mockResolvedValue(new Map<number, unknown>())
     vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds, getShippingRatesByIds: rates } } } as any)
     fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: '' } })))
-    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Gratis frakt' })
     FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
     for (let i = 0; i < 4; i++) await settle(el)
     expect(root(el).querySelector('.free')).toBeNull()
@@ -3637,11 +3657,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   const bare = () => experience({ videos: experience().videos.map((v) => ({ ...v, products: [], cues: [] })) })
   /**
    * jsdom lays nothing out: every row of cards gets the measures of a phone —
-   * 390 wide — with `room` more than it shows (two cards of 300, 10 apart and
-   * 16 in from each end, leave 252 out of sight). Without it a row here shows
+   * 390 wide — with `room` more than it shows (two cards of 345, 9 apart and
+   * 14 in from each end, leave 337 out of sight). Without it a row here shows
    * all it has, and no finger slides along it.
    */
-  const phoneRow = (room = 252) => {
+  const phoneRow = (room = 337) => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
       return this.classList.contains('rail') ? 390 : 0
     })
@@ -3652,7 +3672,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   /** The row of the video on screen, its cards where a phone has them, and what a browser does when the reel or the arrows move it: it gets there, and says it scrolled. */
   const rowOf = (el: HTMLElement) => {
     const rail = root(el).querySelector('.rail') as HTMLElement
-    cards(el).forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 }))
+    cards(el).forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 }))
     let left = 0
     Object.defineProperty(rail, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
     const scrollTo = vi.fn((to: { left: number }) => {
@@ -4285,7 +4305,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     localStorage.removeItem(reelHintKey('row'))
     resetReelHints()
     const late = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
-    rowOf(late).rail.scrollLeft = 252
+    rowOf(late).rail.scrollLeft = 337
     await afterTheSound(late)
     await pass(late, REEL_HINT_REST_MS)
     expect(kind(late)).toBe('row')
@@ -4451,7 +4471,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     video.dispatchEvent(new Event('timeupdate'))
     await pass(el, 0)
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(rail.scrollLeft).toBe(310)
+    expect(rail.scrollLeft).toBe(354)
     expect(seen('row')).toBeNull()
     // Its glide is long over — by the clock the row reads, which is not the timers' — when the row says once more that it scrolled.
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1_500)

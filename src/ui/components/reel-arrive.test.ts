@@ -225,6 +225,6 @@ describe('reel-arrive — the parts come in', () => {
   })
 
   it('the bar keeps its room while it is not there', () => {
-    expect(always).toContain('.seek-space { height: calc(24px + max(8px, env(safe-area-inset-bottom))); pointer-events: none; }')
+    expect(always).toContain('.seek-space { height: calc(24px + max(14px, env(safe-area-inset-bottom))); pointer-events: none; }')
   })
 })

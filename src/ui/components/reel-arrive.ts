@@ -173,7 +173,7 @@ export const nextArrival = (now: ReelArrival): ReelArrival => (now === 'a' ? 'b'
  */
 export const reelArriveStyles = css`
   /* The bar's room while the bar is not there (no frame yet, or a video that failed): the cards never move for it. */
-  .seek-space { height: calc(24px + max(8px, env(safe-area-inset-bottom))); pointer-events: none; }
+  .seek-space { height: calc(24px + max(14px, env(safe-area-inset-bottom))); pointer-events: none; }
   /* The poster over a video that has no frame of its own yet: it sits exactly on the video (same fit), and lets the video through when it plays. */
   .veil { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: var(--vio-reel-video-fit, cover); pointer-events: none; }
   .veil.gone { opacity: 0; }
@@ -191,11 +191,11 @@ export const reelArriveStyles = css`
        they are while the videos move beneath them (./reel-skeleton.ts, «From one video to the next»). */
     .shade-top, .blur-top, .blur-bottom, .ctrl, .pos { animation: vio-reel-in-a 220ms ease-out backwards; }
     /* The video's own parts: each time another video takes the place. */
-    .head, .seek { animation: vio-reel-in-a 220ms ease-out backwards; }
+    .head, .offers, .seek { animation: vio-reel-in-a 220ms ease-out backwards; }
     .carousel { animation: vio-reel-rise-a 220ms ease-out backwards; }
-    .surface[data-arrive="b"] .head, .surface[data-arrive="b"] .seek { animation-name: vio-reel-in-b; }
+    .surface[data-arrive="b"] .head, .surface[data-arrive="b"] .offers, .surface[data-arrive="b"] .seek { animation-name: vio-reel-in-b; }
     .surface[data-arrive="b"] .carousel { animation-name: vio-reel-rise-b; }
     /* What lands after its card. */
-    .card .b, .card .prices, .card .sale, .card .free, .card .now, .card:not(.loading) .n { animation: vio-reel-in-a 220ms ease-out backwards; }
+    .card .b, .card .prices, .card .sale, .card .free, .card .now, .card .ribbon, .card:not(.loading) .n { animation: vio-reel-in-a 220ms ease-out backwards; }
   }
 `

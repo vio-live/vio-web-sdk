@@ -1387,7 +1387,7 @@ describe('vio-reel-editor — whose reel it is and what its texts say (Angelo, 2
   it('texts: an empty field is the player’s own text, shown as what it would say; a text is saved as written', async () => {
     const el = await mountEditor()
     const input = (key: string) => field(el, `[data-texts] [data-text="${key}"]`)
-    expect(['products', 'cue', 'sale', 'freeShipping'].map((key) => input(key).placeholder)).toEqual(['Direkte kjøp', 'I videoen nå', 'Salg', 'Fri frakt'])
+    expect(['products', 'cue', 'sale', 'freeShipping'].map((key) => input(key).placeholder)).toEqual(['Direkte kjøp', 'I videoen nå', 'Salg', 'Gratis frakt'])
     expect(['products', 'cue', 'sale', 'freeShipping'].map((key) => input(key).value)).toEqual(['', '', '', ''])
     expect(text(need(el, '[data-texts]'))).toContain('Write {percent} where the discount goes')
 
@@ -1416,7 +1416,7 @@ describe('vio-reel-editor — whose reel it is and what its texts say (Angelo, 2
 
     await check(el, hide(), false)
     expect(input().disabled).toBe(false)
-    expect(input().placeholder).toBe('Fri frakt')
+    expect(input().placeholder).toBe('Gratis frakt')
     await click(el, button(el, 'save'))
     expect(saved().labels).toEqual({ products: null, cue: null, sale: null, freeShipping: null })
   })

@@ -8,7 +8,7 @@
  *     is (a disc and two lines), a row of cards, the bar;
  *   · a card whose product the catalogue has not answered yet
  *     (`reelCardShapes`): the photo, the brand, the name, the price and the
- *     one before, the two tags — as many cards as the video has products;
+ *     one before, the tag — as many cards as the video has products;
  *   · a card's photo, and the avatar, until the image has landed: a block
  *     under it (styles only — the image brings its own ground with it);
  *   · the bar, while the video the reader waits for has no frame yet
@@ -47,14 +47,14 @@ export const REEL_SKELETON_HANDOVER_MS = 400
 
 /**
  * A card's parts while its product is not here: brand, the name's two lines, the price and
- * the one before, the two tags. They lie over the place of the card's text,
+ * the one before, the tag under them. They lie over the place of the card's text,
  * so a card that was drawn as its shape can keep them a moment longer: the
  * shapes go as the text comes in, one through the other.
  */
 export const reelCardShapes = html`<span class="sk-set" aria-hidden="true"
   ><i class="sk sk-brand"></i><i class="sk sk-name"></i><i class="sk sk-name sk-name-2"></i
   ><span class="sk-row sk-prices"><i class="sk sk-price"></i><i class="sk sk-was"></i></span
-  ><span class="sk-row sk-tags"><i class="sk sk-tag"></i><i class="sk sk-tag sk-end"></i></span
+  ><span class="sk-row sk-tags"><i class="sk sk-tag"></i></span
 ></span>`
 
 /** The bar in its room while the video has no frame yet: the two times and the line between them. */
@@ -149,8 +149,8 @@ export interface ReelSlideShape {
   current: number
 }
 
-const comingCard = (current: boolean) =>
-  html`<span class="coming-card ${current ? 'current' : ''}"><span class="coming-img"></span><span class="coming-txt">${reelCardShapes}</span></span>`
+const comingCard = (current: boolean, front: boolean) =>
+  html`<span class="coming-card ${current ? 'current' : ''} ${front ? 'front' : ''}"><span class="coming-img"></span><span class="coming-txt">${reelCardShapes}</span></span>`
 
 /**
  * The shape of what one video of the feed has around it, over the frame:
@@ -192,7 +192,7 @@ export const reelComing = (at: -1 | 0 | 1, shape: ReelSlideShape) => html`
                 </div>`
               : nothing}
             <div class="coming-rail" style=${shape.current > 0 ? `--_k:${shape.current};--_n:${shape.cards}` : ''}>
-              ${at === 0 ? nothing : Array.from({ length: shape.cards }, (_card, i) => comingCard(i === shape.current))}
+              ${at === 0 ? nothing : Array.from({ length: shape.cards }, (_card, i) => comingCard(i === shape.current, i === Math.max(0, shape.current)))}
             </div>
           </div>`
         : nothing}
@@ -225,7 +225,7 @@ export const reelSkeletonStyles = css`
   .card.loading { overflow: hidden; cursor: default; }
   /* The shapes lie over the text's place (the same box: the text's own padding), out of its flow. */
   .card .txt { position: relative; }
-  .sk-set { position: absolute; inset: 8px; display: flex; flex-direction: column; pointer-events: none; }
+  .sk-set { position: absolute; inset: 8px 8px 8px 0; display: flex; flex-direction: column; pointer-events: none; }
   /* The product is here: its shapes go, as its text comes in over the same places. */
   .card:not(.loading) .sk-set { opacity: 0; }
   .sk-brand { width: 38%; height: 8px; margin: 2.3px 0; }
@@ -234,12 +234,11 @@ export const reelSkeletonStyles = css`
   .sk-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
   /* In a narrow card the blocks of a row give way, like the words they stand for. */
   .sk-row .sk { flex: 0 1 auto; min-width: 0; }
-  .sk-prices { height: 22.4px; margin-top: 2px; }
-  .sk-price { width: 57px; height: 14px; }
+  .sk-prices { height: 26.6px; margin-top: 2px; }
+  .sk-price { width: 62px; height: 17px; }
   .sk-was { width: 34px; height: 9px; }
-  .sk-tags { height: 22px; margin-top: 4px; }
-  .sk-tag { width: 44px; height: 22px; border-radius: 0; }
-  .sk-end { width: 72px; margin-left: auto; }
+  .sk-tags { height: 20.6px; margin-top: 4px; }
+  .sk-tag { width: 90px; height: 20.6px; border-radius: 0; }
   /* The one highlight: a band of the card's own ground crossing it, so every block lights as it passes. */
   .card.loading::before {
     content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
@@ -269,7 +268,7 @@ export const reelSkeletonStyles = css`
   .logo img { background: rgba(255,255,255,.95); }
 
   /* ── The bar's shape, in the room the bar keeps ────────────────────── */
-  .seek-space { display: flex; align-items: center; gap: 8px; padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .seek-space { display: flex; align-items: center; gap: 10px; padding: 0 14px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
   .sk-time { width: 22px; height: 8px; }
   .sk-line { flex: 1 1 auto; height: 3px; border-radius: 2px; }
 
@@ -279,13 +278,15 @@ export const reelSkeletonStyles = css`
   /* Shapes do not come in the way real parts do, move, or take a finger. */
   .pending .head, .pending .carousel { animation: none; }
   .pending .rail { overflow: hidden; }
+  /* The second card only peeks, dimmed, as the real one will. */
+  .pending .card + .card { opacity: .4; }
   .pending .skeleton, .pending .skeleton * { pointer-events: none; }
   .pending .logo { box-shadow: none; }
   /* A column, so the two lines keep their margins apart (as two lines of text keep their own height). */
   .pending .names { display: flex; flex-direction: column; align-items: flex-start; }
   .sk-whose { width: 72px; height: 8px; margin: 3px 0; }
   .sk-title { width: 150px; max-width: 100%; height: 12px; margin: 3.4px 0; }
-  .sk-label { width: 84px; height: 8px; }
+  .sk-label { width: 98px; height: 9px; }
 
   /* The first surface took the place of the reel's own shapes, where they were: its row of cards was already
      there and does not come in again (data-carried) — what is new in the row does. */
@@ -304,7 +305,7 @@ export const reelSkeletonStyles = css`
   .coming .sk { opacity: 1; transition: none; }
   /* What is the video's own gives way while the strip moves: whose it is, the cards and how many, the bar. The
      heading of the row only when the video the strip goes to has no row. The frame's buttons are not touched. */
-  .surface[data-moving] .head, .surface[data-moving] .arrows, .surface[data-moving] .rail,
+  .surface[data-moving] .head, .surface[data-moving] .offers, .surface[data-moving] .arrows, .surface[data-moving] .rail,
   .surface[data-moving] .seek, .surface[data-moving] .seek-space,
   .surface[data-moving-bare] .label { opacity: 0; }
   /* Nor does a drawing that shows how the row slides stay over a row that is not there. */
@@ -328,7 +329,7 @@ export const reelSkeletonStyles = css`
   }
   .coming-top {
     position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-    padding: 12px; padding-top: max(12px, env(safe-area-inset-top));
+    padding: 12px 10px; padding-top: max(12px, env(safe-area-inset-top));
   }
   .coming-head { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; padding-top: 2px; }
   .coming-logo { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.2); }
@@ -345,7 +346,7 @@ export const reelSkeletonStyles = css`
   .coming-title .sk { position: absolute; left: 0; top: 3.4px; width: 150px; max-width: 100%; height: 12px; }
   .coming-title .sk + .sk { top: 22.15px; width: 108px; }
   /* The room the frame's own buttons take, top right (they stay as they are): the title wraps before them. */
-  .coming-room { flex: 0 0 auto; height: 40px; width: calc(var(--_c, 2) * 40px + (var(--_c, 2) - 1) * 4px); }
+  .coming-room { flex: 0 0 auto; height: 36px; width: calc(var(--_c, 2) * 36px + (var(--_c, 2) - 1) * 4px); }
   .coming-bottom { position: absolute; left: 0; right: 0; bottom: 0; }
   .coming-bottom.bare { padding-top: 24px; }
   /* The shade behind a row that the video now on screen does not have: the plain one the strip moved under. */
@@ -357,26 +358,28 @@ export const reelSkeletonStyles = css`
     .coming-band { background: linear-gradient(to top, rgba(0,0,0,.62) 55%, rgba(0,0,0,.372) 78%, transparent); }
   }
   .coming-carousel { position: relative; padding: 12px 0; }
-  .coming-label { display: flex; height: 36px; align-items: center; justify-content: space-between; padding: 0 16px; margin-bottom: 8px; }
-  .sk-count { width: 76px; height: 8px; margin-right: 76px; }
-  .coming-rail { display: flex; gap: 10px; height: 132px; padding: 0 16px; overflow: hidden; }
+  .coming-label { display: flex; height: 44px; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; margin-bottom: 0; }
+  .sk-count { width: 94px; height: 9px; margin-right: 76px; }
+  .coming-rail { display: flex; gap: 9px; height: 132px; padding: 0 14px; overflow: hidden; }
   .coming-card {
-    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 78%); max-width: 300px; height: 132px;
-    display: flex; padding: 0 0 0 8px; overflow: hidden;
+    position: relative; flex: 0 0 auto; width: var(--vio-reel-card-width, 95.3%); max-width: 384px; height: 132px;
+    display: flex; padding: 0; overflow: hidden; opacity: .4;
     background: var(--vio-color-surface, #fff); border-radius: var(--_card-radius);
   }
+  /* The card the row will stand on is at full strength; the others dimmed, as the real ones will be. */
+  .coming-card.front { opacity: 1; }
   /* The product the video shows at its start: its mark, as on the real card… */
   .coming-card.current::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid var(--_mark); border-radius: inherit; opacity: .85; }
   /* …and the row stands on that card, as far as the real row can go (the last ones cannot get to its start). */
   .coming-card:first-child {
-    --_w: min(var(--vio-reel-card-width, 78%), 300px);
-    margin-left: calc(-1 * min(var(--_k, 0) * (var(--_w) + 10px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 10px - 100%)));
+    --_w: min(var(--vio-reel-card-width, 95.3%), 384px);
+    margin-left: calc(-1 * min(var(--_k, 0) * (var(--_w) + 9px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 9px - 100%)));
   }
-  .coming-img { flex: 0 0 auto; align-self: center; width: 96px; height: 96px; background: var(--_sk); }
-  .coming-txt { position: relative; min-width: 0; flex: 1; padding: 8px; }
+  .coming-img { flex: 0 0 auto; align-self: center; width: 72px; height: 96px; margin: 0 10px; background: var(--_sk); }
+  .coming-txt { position: relative; min-width: 0; flex: 1; padding: 8px 8px 8px 0; }
   .coming-bar {
-    display: flex; align-items: center; gap: 8px; height: calc(24px + max(8px, env(safe-area-inset-bottom)));
-    padding: 0 16px; padding-bottom: max(8px, env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; height: calc(24px + max(14px, env(safe-area-inset-bottom)));
+    padding: 0 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
 
   /* The strip has come to rest on a video whose shapes were up (data-landed). What was over the video — whose it
@@ -404,7 +407,7 @@ export const reelSkeletonStyles = css`
     /* The strip starts to move, or a gesture is taken back to the same video (data-ease, by hand): what goes and
        what comes are eased, briefly — a flick is over in a third of a second. Not a landing: there the parts come in
        by themselves (below, and ./reel-arrive.ts), and an easing of this kind would fight theirs. */
-    .surface[data-ease] .head, .surface[data-ease] .arrows, .surface[data-ease] .label,
+    .surface[data-ease] .head, .surface[data-ease] .offers, .surface[data-ease] .arrows, .surface[data-ease] .label,
     .surface[data-ease] .seek, .surface[data-ease] .seek-space { transition: opacity 120ms ease-out; }
     .surface[data-ease] .coming { transition: opacity 120ms ease-out, visibility 0s linear 120ms; }
     .surface[data-ease][data-moving="next"] .coming[data-at="1"],
@@ -427,14 +430,14 @@ export const reelSkeletonStyles = css`
     .surface[data-landed] .arrows, .surface[data-landed] .label.new,
     .surface[data-landed] .card .b, .surface[data-landed] .card .prices, .surface[data-landed] .card .sale,
     .surface[data-landed] .card .free, .surface[data-landed] .card .now, .surface[data-landed] .card:not(.loading) .n,
-    .surface[data-landed] .card .img img[data-in] {
+    .surface[data-landed] .card .ribbon, .surface[data-landed] .card .img img[data-in] {
       animation: vio-reel-in-a 220ms ease-out backwards;
     }
     .surface[data-landed][data-arrive="b"] .arrows, .surface[data-landed][data-arrive="b"] .label.new,
     .surface[data-landed][data-arrive="b"] .card .b, .surface[data-landed][data-arrive="b"] .card .prices,
     .surface[data-landed][data-arrive="b"] .card .sale, .surface[data-landed][data-arrive="b"] .card .free,
     .surface[data-landed][data-arrive="b"] .card .now, .surface[data-landed][data-arrive="b"] .card:not(.loading) .n,
-    .surface[data-landed][data-arrive="b"] .card .img img[data-in] {
+    .surface[data-landed][data-arrive="b"] .card .ribbon, .surface[data-landed][data-arrive="b"] .card .img img[data-in] {
       animation-name: vio-reel-in-b;
     }
     .surface[data-landed] .card:not(.loading) .sk-set { animation: vio-reel-out-a 220ms ease-out backwards; }

@@ -100,9 +100,9 @@ export interface ExperienceLabels {
   products: string | null
   /** On the card of the product the current second names («I videoen nå»). */
   cue: string | null
-  /** The tag of a lowered price («Salg»). `{percent}` becomes the discount. */
+  /** The ribbon of a lowered price («Salg»); a text too long for it is a tag, where `{percent}` becomes the discount. */
   sale: string | null
-  /** The tag of a free delivery («Fri frakt»). */
+  /** The tag of a free delivery («Gratis frakt»). */
   freeShipping: string | null
 }
 
@@ -344,6 +344,30 @@ export function saleTagText(template: string | null | undefined, price: number, 
   if (!label || !label.includes('{percent}')) return label
   const percent = before > 0 && price >= 0 && before > price ? Math.round(((before - price) / before) * 100) : 0
   return percent > 0 ? label.split('{percent}').join(String(percent)) : ''
+}
+
+/** The most characters a card's ribbon holds: the band is cut where it meets the card's two edges. */
+export const SALE_RIBBON_MAX = 8
+
+/**
+ * The word on the ribbon of a card whose price is lowered: the sale label
+ * without its `{percent}` and the signs around it — how much lower is said
+ * over the video, not on the card —, «Salg» when nothing else is left. `''`
+ * for no label (the reel says none) and for one too long for a ribbon: that
+ * one stays a tag under the price (`saleTagText`).
+ */
+export function saleRibbonText(template: string | null | undefined): string {
+  const label = (template ?? '').trim()
+  if (!label) return ''
+  let word = label
+  if (label.includes('{percent}')) {
+    word = label
+      .replace(/[\s\-−–—+(]*\{percent\}[\s%)]*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!/[\p{L}\p{N}]/u.test(word)) word = 'Salg'
+  }
+  return word.length <= SALE_RIBBON_MAX ? word : ''
 }
 
 /** `GET /v2/experiences/:id` — the published revision (or a preview, `revision: null`). */

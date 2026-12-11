@@ -127,7 +127,7 @@ export const PLAYER_TEXTS: Readonly<Record<StudioLabelKey, string>> = {
   products: 'Direkte kjøp',
   cue: 'I videoen nå',
   sale: 'Salg',
-  freeShipping: 'Fri frakt',
+  freeShipping: 'Gratis frakt',
 }
 
 /** A brand as the service sends it: what it does not say is null. */

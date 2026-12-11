@@ -367,6 +367,13 @@ describe('the rest of the cart, as the design has it', () => {
     expect(rule('.qty-btn')).toContain('width: 28px')
     expect(rule('.qty-btn')).toContain('height: 28px')
     expect(rule('.sponsor-label')).toContain('font-size: 10px')
+    expect(rule('.sponsor-label')).toContain('font-weight: 600')
+  })
+
+  it('the brand\'s letter-spacing and the quantity buttons\' border follow their theme tokens', () => {
+    expect(rule('.sponsor-label')).toContain('letter-spacing: var(--vio-cart-brand-tracking, var(--vio-tracking-label')
+    expect(rule('.qty-btn')).toContain('border: 1px solid var(--vio-cart-qty-border, var(--vio-color-border')
+    expect(rule('.qty-btn:disabled:hover')).toContain('var(--vio-cart-qty-border, var(--vio-color-border')
   })
 
   it('the brand and a gift\'s struck price follow the theme\'s tertiary text colour', () => {
@@ -379,6 +386,8 @@ describe('the rest of the cart, as the design has it', () => {
     const drawer = $(el, '.drawer')!
     expect(drawer.style.getPropertyValue('--vio-cart-brand-color').trim()).toBe('#5f5f5f')
     expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color').trim()).toBe('#6b6b6b')
+    expect(drawer.style.getPropertyValue('--vio-cart-brand-tracking').trim()).toBe('0.14em')
+    expect(drawer.style.getPropertyValue('--vio-cart-qty-border').trim()).toBe('#d6d6d6')
   })
 
   it('…and the same where the page\'s tertiary colour is the SDK\'s default', async () => {
@@ -401,6 +410,20 @@ describe('the rest of the cart, as the design has it', () => {
     const drawer = $(el, '.drawer')!
     expect(drawer.style.getPropertyValue('--vio-cart-brand-color')).toBe('')
     expect(drawer.style.getPropertyValue('--vio-cart-gift-before-color')).toBe('')
+  })
+
+  it('a page that themed its border colour or its label tracking keeps them; the tokens it kept still get the design\'s', async () => {
+    const el = await mount<CartEl>('vio-cart')
+    el.style.setProperty('--vio-color-border', '#abcdef')
+    el.style.setProperty('--vio-tracking-label', '2px')
+    el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [DRESS] }]])
+    el.itemCount = 1
+    el.open = true
+    await settle(el)
+    const drawer = $(el, '.drawer')!
+    expect(drawer.style.getPropertyValue('--vio-cart-qty-border')).toBe('')
+    expect(drawer.style.getPropertyValue('--vio-cart-brand-tracking')).toBe('')
+    expect(drawer.style.getPropertyValue('--vio-cart-brand-color').trim()).toBe('#5f5f5f')
   })
 })
 

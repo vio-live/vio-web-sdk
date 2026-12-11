@@ -279,7 +279,9 @@ and *when*, and links there.
   `discount-none`, `cart-gift-line`, `cart-gift-badge`, `cart-gift-meta`. New custom properties:
   `--vio-discount-pill-bg`, `--vio-discount-pill-border`, `--vio-discount-pill-color`, `--vio-gift-badge-bg`,
   `--vio-gift-badge-color`, `--vio-saving-color`, `--vio-cart-total-border`. The brand over the lines and a
-  gift's struck price take the design's greys unless the page themed `--vio-color-text-tertiary`. A page that
+  gift's struck price take the design's greys unless the page themed `--vio-color-text-tertiary`, the brand
+  its letter-spacing unless it themed `--vio-tracking-label`, and the quantity buttons their border unless it
+  themed `--vio-color-border`. A page that
   counted on «Til kassen» (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any
   more, and in any cart it shows only once the brand's ways to pay are known.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the

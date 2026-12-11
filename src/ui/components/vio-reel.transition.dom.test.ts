@@ -1242,19 +1242,19 @@ describe('vio-reel — the shapes take the real parts’ places: the same number
   })
 
   it('the room kept for the buttons is the buttons’: as many of them, as wide, as far apart', () => {
-    expect(says('.ctrl', 'width')).toBe('40px')
-    expect(says('.ctrl', 'height')).toBe('40px')
+    expect(says('.ctrl', 'width')).toBe('36px')
+    expect(says('.ctrl', 'height')).toBe('36px')
     expect(says('.controls', 'gap')).toBe('4px')
-    expect(says('.coming-room', 'width')).toBe('calc(var(--_c, 2) * 40px + (var(--_c, 2) - 1) * 4px)')
-    expect(says('.coming-room', 'height')).toBe('40px')
+    expect(says('.coming-room', 'width')).toBe('calc(var(--_c, 2) * 36px + (var(--_c, 2) - 1) * 4px)')
+    expect(says('.coming-room', 'height')).toBe('36px')
   })
 
   it('the row’s shape stands where the real row goes: on the card shown first, as far as the row can go', () => {
     const margin = says('.coming-card:first-child', 'margin-left')!
     // k cards and their gaps to the left, never past the row's end (its cards, their gaps, less the row's own width).
-    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + 10px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 10px - 100%)))')
+    expect(margin).toBe('calc(-1 * min(var(--_k, 0) * (var(--_w) + 9px), max(0px, var(--_n, 1) * var(--_w) + (var(--_n, 1) - 1) * 9px - 100%)))')
     expect(says('.coming-card:first-child', '--_w')).toBe(`min(${says('.card', 'width')}, ${says('.card', 'max-width')})`)
-    expect(says('.rail', 'gap')).toBe('10px')
+    expect(says('.rail', 'gap')).toBe('9px')
   })
 })
 

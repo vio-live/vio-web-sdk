@@ -109,6 +109,7 @@ import { livePromotionFor, sponsorPromotionsOf } from './promotions.js'
 import { rememberedChannelProducts } from './channel-products.js'
 import { priceDisplayOf, type PriceDisplayConfig } from './price-display.js'
 import { campaignFreeShippingOf, type CampaignFreeShipping } from './campaign-free-shipping.js'
+import { campaignOfferFor, type CampaignOffer } from './campaign-offer.js'
 
 /** Mount storms (a carousel of cards, Vev blocks) collapse into ONE manifest. */
 const SLOT_DECLARATION_DEBOUNCE_MS = 1_000
@@ -1018,6 +1019,26 @@ class VioFacade {
   ): CampaignFreeShipping | null {
     try {
       return campaignFreeShippingOf(this.sponsorCommerce(sponsorId, ctx)?.commerce?.freeShipping)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * What the page's campaign offers a brand's shopper before the brand's cart
+   * has a line (`campaign-offer.ts`): whether its codes give a gift or free
+   * shipping to any cart of the brand, and when the campaign ends. The
+   * campaign is the one whose code goes on that brand's cart on this page —
+   * the page's elements' campaigns, then `Vio.init({ campaignId })`, else the
+   * default one — so nothing is promised that this page's cart would not
+   * get. `null` before the bootstrap or when no such campaign has the
+   * sponsor. Never throws.
+   */
+  campaignOffer(sponsorId: number | string | null | undefined): CampaignOffer | null {
+    try {
+      const id = toSponsorId(sponsorId)
+      if (id === undefined || !this.cachedBootstrap) return null
+      return campaignOfferFor(this.cachedBootstrap, id, this.pageCampaignCandidates(documentCampaignHints()))
     } catch {
       return null
     }

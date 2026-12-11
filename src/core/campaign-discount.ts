@@ -71,7 +71,7 @@ export function sponsorDiscountRef(sponsor: unknown): string | undefined {
 }
 
 /** The block of `sponsorId` in a campaign: its primary, else one of its secondaries. */
-function sponsorBlockIn(campaign: BootstrapCampaignEntry, sponsorId: number): unknown {
+export function sponsorBlockIn(campaign: BootstrapCampaignEntry, sponsorId: number): unknown {
   if (toNumber(campaign.primarySponsor?.id) === sponsorId) return campaign.primarySponsor
   const secondaries = Array.isArray(campaign.secondarySponsors) ? campaign.secondarySponsors : []
   return secondaries.find((s) => !!s && typeof s === 'object' && toNumber(s.id) === sponsorId)

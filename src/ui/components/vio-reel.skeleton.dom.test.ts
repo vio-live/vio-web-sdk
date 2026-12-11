@@ -352,7 +352,7 @@ describe('vio-reel — a card whose product is on its way is the shape of its pa
       expect(card.querySelector('.txt .sk-name')).not.toBeNull()
       expect(card.querySelector('.txt .sk-prices .sk-price')).not.toBeNull()
       expect(card.querySelector('.txt .sk-prices .sk-was')).not.toBeNull()
-      expect(card.querySelectorAll('.txt .sk-tags .sk-tag')).toHaveLength(2)
+      expect(card.querySelectorAll('.txt .sk-tags .sk-tag')).toHaveLength(1)
       // No part of the real card, and not a word.
       expect(card.querySelector('.n, .b, .prices, .tags, .now')).toBeNull()
       expect(card.textContent?.trim()).toBe('')

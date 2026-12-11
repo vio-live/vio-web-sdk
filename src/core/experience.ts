@@ -100,9 +100,9 @@ export interface ExperienceLabels {
   products: string | null
   /** On the card of the product the current second names («I videoen nå»). */
   cue: string | null
-  /** The tag of a lowered price («Salg»). `{percent}` becomes the discount. */
+  /** The ribbon of a lowered price («Salg»); a text too long for it is a tag, where `{percent}` becomes the discount. */
   sale: string | null
-  /** The tag of a free delivery («Fri frakt»). */
+  /** The tag of a free delivery («Gratis frakt»). */
   freeShipping: string | null
 }
 
@@ -307,11 +307,67 @@ export function brandInitials(name: string | null | undefined): string {
   return words.length === 1 ? first(words[0]!, 2) : first(words[0]!, 1) + first(words[1]!, 1)
 }
 
+/**
+ * A product's name for a place that already says its brand: «Nude Beauty Shaping Brow Gel» under «NUDE BEAUTY» reads
+ * «Shaping Brow Gel». The brand comes off the start only, as whole words, whatever its case, accents or spacing; a
+ * name that is nothing but the brand stays as it is.
+ */
+export function titleWithoutBrand(title: string | null | undefined, brand: string | null | undefined): string {
+  const fold = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
+  const name = (title ?? '').trim()
+  const want = fold((brand ?? '').trim()).replace(/\s+/g, ' ')
+  if (!name || !want) return name
+  const chars = Array.from(name)
+  let seen = ''
+  let end = -1
+  for (let i = 0; i < chars.length && end < 0; i++) {
+    const char = chars[i]!
+    if (/\s/.test(char)) {
+      if (!seen.endsWith(' ')) seen += ' '
+    } else seen += fold(char)
+    if (!want.startsWith(seen)) return name
+    if (seen === want) end = i + 1
+  }
+  if (end < 0) return name
+  const rest = chars.slice(end).join('')
+  // «Nude» does not come off «Nudestix»: the brand ends where a word ends.
+  const gap = /^[\s\-–—:|,·/]+/u
+  if (rest && !gap.test(rest)) return name
+  const left = rest.replace(gap, '')
+  if (!left) return name
+  const first = Array.from(left)[0]!
+  return first.toLocaleUpperCase() + left.slice(first.length)
+}
+
 export function saleTagText(template: string | null | undefined, price: number, before: number): string {
   const label = (template ?? '').trim()
   if (!label || !label.includes('{percent}')) return label
   const percent = before > 0 && price >= 0 && before > price ? Math.round(((before - price) / before) * 100) : 0
   return percent > 0 ? label.split('{percent}').join(String(percent)) : ''
+}
+
+/** The most characters a card's ribbon holds: the band is cut where it meets the card's two edges. */
+export const SALE_RIBBON_MAX = 8
+
+/**
+ * The word on the ribbon of a card whose price is lowered: the sale label
+ * without its `{percent}` and the signs around it — how much lower is said
+ * over the video, not on the card —, «Salg» when nothing else is left. `''`
+ * for no label (the reel says none) and for one too long for a ribbon: that
+ * one stays a tag under the price (`saleTagText`).
+ */
+export function saleRibbonText(template: string | null | undefined): string {
+  const label = (template ?? '').trim()
+  if (!label) return ''
+  let word = label
+  if (label.includes('{percent}')) {
+    word = label
+      .replace(/[\s\-−–—+(]*\{percent\}[\s%)]*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!/[\p{L}\p{N}]/u.test(word)) word = 'Salg'
+  }
+  return word.length <= SALE_RIBBON_MAX ? word : ''
 }
 
 /** `GET /v2/experiences/:id` — the published revision (or a preview, `revision: null`). */

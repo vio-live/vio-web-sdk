@@ -7,7 +7,7 @@ import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 import { pageScrollLocks } from '../page-scroll-lock.js'
 import { connectionHeld, resetConnection } from '../../core/connection.js'
 import { resetHlsPrefetch } from '../hls.js'
-import { REEL_HINT_MS, REEL_HINT_REST_MS, REEL_SOUND_OFFER_MS } from './vio-reel.js'
+import { REEL_HINT_MS, REEL_HINT_REST_MS, REEL_HINT_SEEN_MS, REEL_HINT_TRIES, REEL_SOUND_OFFER_MS } from './vio-reel.js'
 import { reelHintKey, resetReelHints } from './reel-hints.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
@@ -1387,15 +1387,16 @@ describe('vio-reel — the video on screen', () => {
     expect(play).toHaveBeenCalledTimes(1)
   })
 
-  it('a product on offer shows the price before, struck, and «Salg»', async () => {
+  it('a product on offer shows the price before, struck, and «Salg» on a ribbon', async () => {
     getByIds.mockResolvedValue([{ ...products[0], price: { amount: 400, currency_code: 'NOK', compare_at: 524 } }, products[1], products[2]])
     const el = await mountReel()
     const [first, second] = cards(el)
     expect(first!.querySelector('.p')!.classList.contains('reduced')).toBe(true)
     expect(first!.querySelector('.was')!.textContent).toContain('524')
-    expect(first!.querySelector('.sale')!.textContent).toBe('Salg')
+    expect(first!.querySelector('.ribbon')!.textContent).toBe('Salg')
+    expect(first!.querySelector('.sale')).toBeNull()
     expect(second!.querySelector('.was')).toBeNull()
-    expect(second!.querySelector('.sale')).toBeNull()
+    expect(second!.querySelector('.ribbon, .sale')).toBeNull()
   })
 })
 
@@ -1871,7 +1872,7 @@ describe('vio-reel — the slot decides what plays (ADR-0042 point 4)', () => {
   })
 })
 
-describe('vio-reel — «Fri frakt» on the cards', () => {
+describe('vio-reel — «Gratis frakt» on the cards', () => {
   const observers = (el: HTMLElement) => FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el))
   const onScreen = async (el: HTMLElement) => {
     observers(el).forEach((o) => o.show(1))
@@ -1895,7 +1896,7 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     await onScreen(el)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
     expect(ratesByIds).toHaveBeenCalledWith([416052, 416053, 416056], { currency: 'NOK' })
-    expect(free(el)).toEqual(['Fri frakt', null])
+    expect(free(el)).toEqual(['Gratis frakt', null])
     // Beside «Salg», in the same row.
     expect(cards(el)[0]!.querySelector('.tags .free')).not.toBeNull()
   })
@@ -1909,7 +1910,7 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     root(el).querySelector('video')!.dispatchEvent(new Event('loadeddata'))
     for (let i = 0; i < 4; i++) await settle(el)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
-    expect(free(el)).toEqual(['Fri frakt', null])
+    expect(free(el)).toEqual(['Gratis frakt', null])
   })
 
   it('a reel the reader is not near asks for nothing; it asks when they get there', async () => {
@@ -1926,19 +1927,19 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     const el = await mountReel({ noAutoplay: true })
     await onScreen(el)
     expect(campaign).toHaveBeenCalledWith(1338, { campaignId: 12 })
-    expect(free(el)).toEqual(['Fri frakt', 'Fri frakt'])
+    expect(free(el)).toEqual(['Gratis frakt', 'Gratis frakt'])
     unmountAll()
     campaign.mockReturnValue({ shippingId: 'r59', name: '', countries: ['SE'] })
     const other = await mountReel({ noAutoplay: true })
     await onScreen(other)
-    expect(free(other)).toEqual(['Fri frakt', null])
+    expect(free(other)).toEqual(['Gratis frakt', null])
   })
 
   it('a pick-up at 0 is not a free delivery', async () => {
     ratesByIds.mockResolvedValue(new Map<number, unknown>([[416052, [rate(0, { name: 'Hent selv' }), rate(79)]], [416053, [rate(0)]]]))
     const el = await mountReel({ noAutoplay: true })
     await onScreen(el)
-    expect(free(el)).toEqual([null, 'Fri frakt'])
+    expect(free(el)).toEqual([null, 'Gratis frakt'])
   })
 
   it('a brand whose checkout picks the delivery says nothing and asks for nothing', async () => {
@@ -1960,10 +1961,10 @@ describe('vio-reel — «Fri frakt» on the cards', () => {
     expect(ratesByIds).not.toHaveBeenCalled()
     expect(free(none)).toEqual([null, null])
     // Set later: asked then.
-    ;(none as unknown as { freeShippingLabel: string }).freeShippingLabel = 'Fri frakt'
+    ;(none as unknown as { freeShippingLabel: string }).freeShippingLabel = 'Gratis frakt'
     for (let i = 0; i < 4; i++) await settle(none)
     expect(ratesByIds).toHaveBeenCalledTimes(1)
-    expect(free(none)).toEqual(['Fri frakt', null])
+    expect(free(none)).toEqual(['Gratis frakt', null])
   })
 
   it('rates that cannot be read leave the cards as they are', async () => {
@@ -2015,20 +2016,20 @@ describe('vio-reel — the products on the bar, and the reader going to another 
   }
   /**
    * jsdom lays nothing out: the row gets the measures of a phone — a row 390
-   * wide, its cards 300 wide and 10 apart, 16 in from each end. Three cards
-   * leave 562 to scroll; the second is at the start of the row at 310.
+   * wide, its cards 345 wide and 9 apart, 14 in from each end. Three cards
+   * leave 691 to scroll; the second is at the start of the row at 354.
    */
   const row = (el: HTMLElement) => {
     const rail = root(el).querySelector('.rail') as HTMLElement
     const list = cards(el)
     list.forEach((card, i) => {
-      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 })
-      card.getBoundingClientRect = () => ({ width: 300 }) as DOMRect
+      Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 })
+      card.getBoundingClientRect = () => ({ width: 345 }) as DOMRect
     })
     let left = 0
     Object.defineProperty(rail, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
     Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 390 })
-    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 16 + list.length * 310 - 10 + 16 })
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 14 + list.length * 354 - 9 + 14 })
     // What the browser does when the reel or the arrows move the row: it gets there, and says it scrolled.
     const scrollTo = vi.fn((to: { left: number }) => {
       left = to.left
@@ -2065,7 +2066,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
       const el = await mountReel()
       await loaded(el)
       const { readerScrolls } = row(el)
-      readerScrolls(310)
+      readerScrolls(354)
       await rest(el)
       const taps = events.filter((e) => e.name === 'cta_click').map((e) => e.context)
       expect(taps).toHaveLength(1)
@@ -2133,7 +2134,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     expect(marked(el)).toEqual([true, false, false])
 
     // The second card at the start of the row.
-    readerScrolls(310)
+    readerScrolls(354)
     // Not while it moves: only where it stops.
     expect(clock.at).toBe(0)
     await rest(el)
@@ -2141,7 +2142,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     expect(marked(el)).toEqual([false, true, false])
 
     // The far end of the row: the last card cannot get to the start, and it is the one the row stopped on.
-    readerScrolls(562)
+    readerScrolls(691)
     await rest(el)
     expect(clock.at).toBe(8)
     expect(marked(el)).toEqual([false, false, true])
@@ -2166,7 +2167,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     readerScrolls(140)
     readerScrolls(230)
     await rest(el)
-    // 230 is nearer the second card (310) than the first (0).
+    // 230 is nearer the second card (354) than the first (0).
     expect(clock.at).toBe(4)
     expect(seeks).toBe(1)
     // Stopping again on the card the video is on asks nothing of the video.
@@ -2181,7 +2182,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const { clock, playsTo } = await loaded(el)
     const { readerScrolls } = row(el)
     await playsTo(2.5)
-    readerScrolls(310)
+    readerScrolls(354)
     await rest(el)
     expect(clock.at).toBe(2.5)
     expect(marked(el)).toEqual([true, false, false])
@@ -2193,14 +2194,14 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const { clock, playsTo } = await loaded(el)
     const { rail, scrollTo, readerScrolls } = row(el)
     rail.dispatchEvent(new Event('touchstart'))
-    readerScrolls(562)
+    readerScrolls(691)
     await rest(el)
     expect(clock.at).toBe(0)
     // Meanwhile the video gets to the second product: its card is marked, and the row stays where the finger has it.
     await playsTo(4.5)
     expect(marked(el)).toEqual([false, true, false])
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(rail.scrollLeft).toBe(562)
+    expect(rail.scrollLeft).toBe(691)
     await rest(el)
     expect(clock.at).toBe(4.5)
 
@@ -2220,7 +2221,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     await playsTo(4.5)
     expect(marked(el)).toEqual([false, true, false])
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo.mock.calls[0]![0]).toMatchObject({ left: 310 })
+    expect(scrollTo.mock.calls[0]![0]).toMatchObject({ left: 354 })
     await rest(el)
     expect(clock.at).toBe(4.5)
     expect(marked(el)).toEqual([false, true, false])
@@ -2248,7 +2249,7 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const el = await mountReel({ expanded: true })
     const { clock } = await loaded(el)
     const { readerScrolls } = row(el)
-    readerScrolls(310)
+    readerScrolls(354)
     // Before the row is at rest, the reader is on the next video.
     ;(root(el).querySelector('.ctrl.next') as HTMLButtonElement).click()
     await new Promise((r) => setTimeout(r, 500))
@@ -2273,16 +2274,16 @@ describe('vio-reel — the products on the bar, and the reader going to another 
     const below = blocks[1]!.querySelector('.rail') as HTMLElement
     const belowCards = Array.from(below.querySelectorAll<HTMLElement>('.card'))
     expect(belowCards).toHaveLength(3)
-    belowCards.forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 }))
-    Object.defineProperty(below, 'scrollLeft', { configurable: true, value: 310 })
+    belowCards.forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 }))
+    Object.defineProperty(below, 'scrollLeft', { configurable: true, value: 354 })
     Object.defineProperty(below, 'clientWidth', { configurable: true, value: 390 })
-    Object.defineProperty(below, 'scrollWidth', { configurable: true, value: 952 })
+    Object.defineProperty(below, 'scrollWidth', { configurable: true, value: 1081 })
     below.dispatchEvent(new Event('scroll'))
     await rest(el)
     expect(clock.at).toBe(0)
     // Its own row does.
     const { readerScrolls } = row(el)
-    readerScrolls(310)
+    readerScrolls(354)
     await rest(el)
     expect(clock.at).toBe(4)
   })
@@ -2351,6 +2352,19 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(cards(el)[0]!.querySelector('.b')!.textContent).toBe('Vendela Kirsebom')
   })
 
+  it('a card does not say the brand twice: the name under the brand line starts at what the product is', async () => {
+    identity()
+    getByIds.mockResolvedValue(
+      products.map((p, i) => ({ ...p, brand: 'NUDE BEAUTY', title: i === 0 ? 'Nude Beauty Shaping Brow Gel' : 'Kiss Lip Oil 07 Angel' })),
+    )
+    const el = await mountReel()
+    const said = cards(el).map((card) => [card.querySelector('.b')!.textContent, card.querySelector('.n')!.textContent, card.getAttribute('aria-label')])
+    // Starts with the brand: it comes off, and the card is read out with the brand once.
+    expect(said[0]).toEqual(['NUDE BEAUTY', 'Shaping Brow Gel', 'NUDE BEAUTY Shaping Brow Gel'])
+    // Does not: untouched.
+    expect(said[1]).toEqual(['NUDE BEAUTY', 'Kiss Lip Oil 07 Angel', 'NUDE BEAUTY Kiss Lip Oil 07 Angel'])
+  })
+
   it('only an avatar said in Vio: the brand keeps its name', async () => {
     identity({ avatarUrl: 'https://cdn.test/faves-avatar.png' })
     fetchMock.mockImplementation(answer(experience({ brand: { name: null, logoUrl: 'https://cdn.test/december.png' } })))
@@ -2389,15 +2403,34 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(heads(el)).toEqual([{ name: 'Vendela Kirsebom', image: null, letters: 'VK', fills: false }])
   })
 
-  it('the texts Vio says win over the page’s own; `{percent}` in the sale tag is the discount', async () => {
+  it('the texts Vio says win over the page’s own; the sale text is the ribbon’s, without its `{percent}` — the discount is said over the video', async () => {
     onOffer()
-    fetchMock.mockImplementation(answer(experience({ labels: { products: 'Shop the look', cue: 'Vises nå', sale: '−{percent} %', freeShipping: null } })))
+    fetchMock.mockImplementation(answer(experience({ labels: { products: 'Shop the look', cue: 'Vises nå', sale: 'Kupp −{percent} %', freeShipping: null } })))
     const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
     expect(root(el).querySelector('.label')!.textContent).toBe('Shop the look')
     expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Vises nå')
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Kupp')
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+    expect(cards(el)[1]!.querySelector('.ribbon, .sale')).toBeNull()
     // 524 → 400 is 23.7 % off.
-    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('−24 %')
-    expect(cards(el)[1]!.querySelector('.sale')).toBeNull()
+    expect(root(el).querySelector('.offers .offer-badge.percent')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Rabatt −24%')
+  })
+
+  it('a sale text that is only the discount leaves «Salg» on the ribbon', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: null, cue: null, sale: '−{percent} %', freeShipping: null } })))
+    const el = await seen(await mountReel())
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Salg')
+    expect(cards(el)[0]!.querySelector('.sale')).toBeNull()
+  })
+
+  it('a sale text too long for a ribbon stays a tag under the price, whole', async () => {
+    onOffer()
+    fetchMock.mockImplementation(answer(experience({ labels: { products: null, cue: null, sale: 'Spar {percent} % i dag', freeShipping: null } })))
+    const el = await seen(await mountReel())
+    expect(cards(el)[0]!.querySelector('.ribbon')).toBeNull()
+    // 524 → 400 is 23.7 % off.
+    expect(cards(el)[0]!.querySelector('.tags .sale')!.textContent).toBe('Spar 24 % i dag')
   })
 
   it('what Vio does not say is the page’s: `sale-label` and the others, else Norwegian', async () => {
@@ -2405,7 +2438,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     const el = await seen(await mountReel({ productsLabel: 'Kjøp', cueLabel: 'Nå', saleLabel: 'Tilbud' }))
     expect(root(el).querySelector('.label')!.textContent).toBe('Kjøp')
     expect(cards(el)[0]!.querySelector('.now')!.textContent!.trim()).toBe('Nå')
-    expect(cards(el)[0]!.querySelector('.sale')!.textContent).toBe('Tilbud')
+    expect(cards(el)[0]!.querySelector('.ribbon')!.textContent).toBe('Tilbud')
   })
 
   it('a text Vio leaves empty is not shown', async () => {
@@ -2418,7 +2451,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     expect(root(el).querySelector('.now')).toBeNull()
     // The card of the product on screen is still marked.
     expect(cards(el)[0]!.classList.contains('current')).toBe(true)
-    expect(root(el).querySelector('.sale')).toBeNull()
+    expect(root(el).querySelector('.ribbon, .sale')).toBeNull()
     // The price before is still struck.
     expect(cards(el)[0]!.querySelector('.was')!.textContent).toContain('524')
   })
@@ -2442,7 +2475,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
       return cards(el).map((c) => c.querySelector('.free')?.textContent?.trim() ?? null)
     }
     fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: 'Gratis levering' } })))
-    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Gratis frakt' })
     expect(await shown(el)).toEqual(['Gratis levering', null])
     expect(rates).toHaveBeenCalledTimes(1)
     resetConnection()
@@ -2453,7 +2486,7 @@ describe('vio-reel — whose reel it is, what its texts say and what its tags sh
     const rates = vi.fn().mockResolvedValue(new Map<number, unknown>())
     vi.spyOn(Vio, 'commerceFor').mockReturnValue({ channel: { product: { getByIds, getShippingRatesByIds: rates } } } as any)
     fetchMock.mockImplementation(answer(experience({ labels: { freeShipping: '' } })))
-    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Fri frakt' })
+    const el = await mountReel({ noAutoplay: true, freeShippingLabel: 'Gratis frakt' })
     FakeIntersectionObserver.instances.filter((o) => o.observed.includes(el)).forEach((o) => o.show(1))
     for (let i = 0; i < 4; i++) await settle(el)
     expect(root(el).querySelector('.free')).toBeNull()
@@ -3452,7 +3485,10 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
       expect(offer(el)).toBeNull()
       expect(tap(el).getAttribute('aria-label')).toBe('Pause video')
     }
-    await started(await covering({ noAutoplay: true }))
+    // Three readers, each on their own page (the reels of one page are one player: ./vio-reel.page.dom.test.ts).
+    const silent = await covering({ noAutoplay: true })
+    await started(silent)
+    silent.remove()
 
     play.mockImplementationOnce(refusal)
     const refused = await onScreen(await mountReel())
@@ -3460,6 +3496,7 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
     expect((refused as any).autoplayBlocked).toBe(true)
     await setExpanded(refused, true)
     await started(refused)
+    refused.remove()
 
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: /reduced-motion/.test(q), addEventListener() {}, removeEventListener() {} }))
     await started(await covering())
@@ -3558,7 +3595,7 @@ describe('vio-reel — the sound is offered in the middle when the reel covers t
   })
 })
 
-describe('vio-reel — a first-time reader on a phone is shown, once, that a finger moves the reel and that a card opens its product (Angelo, 2026-12-10)', () => {
+describe('vio-reel — a first-time reader on a phone is shown, once, that a finger moves the reel and that a card opens its product (Angelo, 2026-12-10; every reader, whatever they did first: 2026-12-11)', () => {
   beforeEach(() => {
     resetReelHints()
     Vio.analytics.start({ host: 'replit' })
@@ -3603,7 +3640,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   const marks = (el: HTMLElement) => root(el).querySelectorAll('.unmute, .hint').length
   const tap = (el: HTMLElement) => root(el).querySelector('.tap') as HTMLButtonElement
   const active = (el: HTMLElement) => (root(el).querySelector('video[data-slot="active"]') ?? root(el).querySelector('video')) as HTMLVideoElement
-  const seen = (which: 'swipe' | 'row' | 'product') => localStorage.getItem(reelHintKey(which))
+  const seen = (which: 'swipe' | 'row' | 'product' | 'cart') => localStorage.getItem(reelHintKey(which))
   /** The reader answered the sound: the hints do not wait for its six seconds. */
   const afterTheSound = async (el: HTMLElement) => {
     tap(el).click()
@@ -3620,11 +3657,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   const bare = () => experience({ videos: experience().videos.map((v) => ({ ...v, products: [], cues: [] })) })
   /**
    * jsdom lays nothing out: every row of cards gets the measures of a phone —
-   * 390 wide — with `room` more than it shows (two cards of 300, 10 apart and
-   * 16 in from each end, leave 252 out of sight). Without it a row here shows
+   * 390 wide — with `room` more than it shows (two cards of 345, 9 apart and
+   * 14 in from each end, leave 337 out of sight). Without it a row here shows
    * all it has, and no finger slides along it.
    */
-  const phoneRow = (room = 252) => {
+  const phoneRow = (room = 337) => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
       return this.classList.contains('rail') ? 390 : 0
     })
@@ -3635,7 +3672,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   /** The row of the video on screen, its cards where a phone has them, and what a browser does when the reel or the arrows move it: it gets there, and says it scrolled. */
   const rowOf = (el: HTMLElement) => {
     const rail = root(el).querySelector('.rail') as HTMLElement
-    cards(el).forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 16 + i * 310 }))
+    cards(el).forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: 14 + i * 354 }))
     let left = 0
     Object.defineProperty(rail, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
     const scrollTo = vi.fn((to: { left: number }) => {
@@ -3689,10 +3726,14 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
     expect(hint(el)!.hasAttribute('data-no-swipe')).toBe(false)
     expect(hint(el)!.closest('[data-no-swipe]')).toBeNull()
-    // Remembered as soon as it is shown; the other one not yet.
+    // Not remembered the moment it shows: once it has been there long enough to be read. The other one not yet.
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_SEEN_MS - 1)
+    expect(seen('swipe')).toBeNull()
+    await pass(el, 1)
     expect(seen('swipe')).toBe('1')
     expect(seen('product')).toBeNull()
-    await pass(el, REEL_HINT_MS - 1)
+    await pass(el, REEL_HINT_MS - REEL_HINT_SEEN_MS - 1)
     expect(kind(el)).toBe('swipe')
     await pass(el, 1)
     expect(marks(el)).toBe(0)
@@ -3708,8 +3749,9 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(cards(el)[0]!.getAttribute('aria-label')).toBe('Faves Dr. Michael Zangani Skin Restore')
     expect(hint(el)!.getAttribute('aria-hidden')).toBe('true')
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
-    expect(seen('product')).toBe('1')
+    expect(seen('product')).toBeNull()
     await pass(el, REEL_HINT_MS)
+    expect(seen('product')).toBe('1')
     expect(marks(el)).toBe(0)
 
     // That was all, and nothing of it counted as a tap.
@@ -3811,7 +3853,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(seen('product')).toBeNull()
   })
 
-  it('the reader\'s first touch anywhere takes the hint away and does what it would have done; the other hint still has its turn', async () => {
+  it('the reader\'s touch anywhere takes the hint away and does what it would have done; a hint that had no time to be read comes back, one that was read does not', async () => {
     phone()
     const el = await covering()
     await afterTheSound(el)
@@ -3825,7 +3867,19 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     corner.click()
     await pass(el, 0)
     expect(active(el).muted).toBe(true)
-    // Seen is seen: it does not come back; the card's has not been shown yet.
+    // It was there for an instant: this browser has not seen it, and it comes back after the pause.
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_REST_MS - 1)
+    expect(hint(el)).toBeNull()
+    await pass(el, 1)
+    expect(kind(el)).toBe('swipe')
+    // This time the reader has it in front of them long enough: seen is seen, whatever takes it away.
+    await pass(el, REEL_HINT_SEEN_MS)
+    expect(seen('swipe')).toBe('1')
+    touch(el, root(el).querySelector('.ctrl.cart') ?? corner)
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    // It does not come back; the card's has its turn.
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
     // On the video: the hint goes and the tap pauses, as without it.
@@ -3839,6 +3893,27 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 20_000)
     expect(hint(el)).toBeNull()
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute', 'reel_sound_off', 'reel_pause'])
+  })
+
+  it('a hint that touches keep taking away before it can be read comes back — as many times as it has tries in a page view, no more', async () => {
+    phone()
+    const el = await covering()
+    await afterTheSound(el)
+    const corner = root(el).querySelector('.ctrl.sound') as HTMLButtonElement
+    for (let shown = 1; shown <= REEL_HINT_TRIES; shown++) {
+      await pass(el, REEL_HINT_REST_MS)
+      expect(kind(el)).toBe('swipe')
+      expect(seen('swipe')).toBeNull()
+      await pass(el, REEL_HINT_SEEN_MS - 1)
+      touch(el, corner)
+      await pass(el, 0)
+      expect(hint(el)).toBeNull()
+      // Its last try: that was it, read or not.
+      expect(seen('swipe')).toBe(shown < REEL_HINT_TRIES ? null : '1')
+    }
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])
   })
 
   it('the finger of the hint is no obstacle: a swipe that starts under it moves the feed', async () => {
@@ -3856,10 +3931,12 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 600)
     expect(position(el)).toBe('2/2')
     expect(hint(el)).toBeNull()
+    // The reader did what it showed while it showed: understood, however briefly it was there.
+    expect(seen('swipe')).toBe('1')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute', 'reel_swipe_next'])
   })
 
-  it('a reader who already moved to another video by themselves is not told how; a video that ended and handed over does not count', async () => {
+  it('a reader who already moved to another video by themselves is shown how all the same (Angelo, 2026-12-11: every first-time reader sees each hint); nor does a video that ended and handed over count', async () => {
     phone()
     const el = await covering()
     // The first video ends: the reel moves on, not the reader.
@@ -3871,11 +3948,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     ;(root(el).querySelector('.ctrl.prev') as HTMLButtonElement).click()
     await pass(el, 600)
     expect(position(el)).toBe('1/2')
-    expect(seen('swipe')).toBe('1')
+    // Doing it is not having been shown it.
+    expect(seen('swipe')).toBeNull()
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
-    // Straight to the card's.
-    expect(kind(el)).toBe('product')
+    expect(kind(el)).toBe('swipe')
   })
 
   it('a reader who moves on while the finger shows: it leaves with them', async () => {
@@ -3921,15 +3998,37 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect((el as any).soundOfferTimer).toBeUndefined()
   })
 
-  it('a reader who already opened a product is not told how', async () => {
+  it('a reader who already opened a product is shown the finger on the card all the same, in its turn', async () => {
     phone()
     const el = await covering({ noShell: true })
     await afterTheSound(el)
     cards(el)[0]!.click()
     await pass(el, 0)
-    expect(seen('product')).toBe('1')
+    expect(seen('product')).toBeNull()
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('swipe')
+    await pass(el, REEL_HINT_MS)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    await pass(el, REEL_HINT_MS)
+    expect(seen('product')).toBe('1')
+    await pass(el, 20_000)
+    expect(hint(el)).toBeNull()
+  })
+
+  it('a tap on the card while its finger shows opens the product, and the hint is understood', async () => {
+    phone()
+    localStorage.setItem(reelHintKey('swipe'), '1')
+    const el = await covering({ noShell: true })
+    await afterTheSound(el)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('product')
+    touch(el, cards(el)[0]!)
+    touch(el, cards(el)[0]!, 'pointerup')
+    cards(el)[0]!.click()
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    expect(seen('product')).toBe('1')
     await pass(el, 20_000)
     expect(hint(el)).toBeNull()
   })
@@ -4007,7 +4106,29 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(seen('swipe')).toBeNull()
   })
 
-  it('a reader who swipes to the next video before any hint is not told how either', async () => {
+  it('no finger comes up while the strip is on its way to another video: it waits for the strip to rest there, and its pause starts over', async () => {
+    phone()
+    const el = await covering()
+    await afterTheSound(el)
+    await pass(el, REEL_HINT_REST_MS - 100)
+    const surface = root(el).querySelector('.surface') as HTMLElement
+    surface.getBoundingClientRect = () => ({ height: 800, width: 450, top: 0, left: 0, right: 450, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    touch(el, surface, 'pointerdown', 600)
+    touch(el, surface, 'pointermove', 400)
+    touch(el, surface, 'pointermove', 200)
+    touch(el, surface, 'pointerup', 200)
+    // The pause is over, and the strip still moves: nothing.
+    await pass(el, 150)
+    expect(hint(el)).toBeNull()
+    await pass(el, 500)
+    expect(position(el)).toBe('2/2')
+    expect(hint(el)).toBeNull()
+    expect(seen('swipe')).toBeNull()
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('swipe')
+  })
+
+  it('a reader who swipes to the next video before any hint is shown how all the same, on the video they went to', async () => {
     phone()
     const el = await covering()
     const surface = root(el).querySelector('.surface') as HTMLElement
@@ -4017,8 +4138,13 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     touch(el, surface, 'pointermove', 200)
     expect(seen('swipe')).toBeNull()
     touch(el, surface, 'pointerup', 200)
-    expect(seen('swipe')).toBe('1')
+    expect(seen('swipe')).toBeNull()
     await pass(el, 600)
+    expect(position(el)).toBe('2/2')
+    // The sound is still on offer (nobody answered it): the finger comes after it, as for anyone.
+    await pass(el, REEL_SOUND_OFFER_MS)
+    await pass(el, REEL_HINT_REST_MS)
+    expect(kind(el)).toBe('swipe')
     expect(position(el)).toBe('2/2')
   })
 
@@ -4044,6 +4170,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(marks(under)).toBe(0)
     expect(seen('swipe')).toBeNull()
     query.mockRestore()
+    // Another page view.
+    under.remove()
 
     const el = await covering()
     await afterTheSound(el)
@@ -4113,10 +4241,12 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(hint(el)!.getAttribute('aria-hidden')).toBe('true')
     expect(hint(el)!.closest('[data-vio-cta]')).toBeNull()
     expect(hint(el)!.querySelector('button,[data-vio-cta],[tabindex]')).toBeNull()
-    // Remembered as soon as it is shown; the card's not yet.
+    // Remembered once it has been there long enough to be read; the card's not yet.
+    expect(seen('row')).toBeNull()
+    await pass(el, REEL_HINT_SEEN_MS)
     expect(seen('row')).toBe('1')
     expect(seen('product')).toBeNull()
-    await pass(el, REEL_HINT_MS - 1)
+    await pass(el, REEL_HINT_MS - REEL_HINT_SEEN_MS - 1)
     expect(kind(el)).toBe('row')
     await pass(el, 1)
     expect(marks(el)).toBe(0)
@@ -4175,7 +4305,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     localStorage.removeItem(reelHintKey('row'))
     resetReelHints()
     const late = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
-    rowOf(late).rail.scrollLeft = 252
+    rowOf(late).rail.scrollLeft = 337
     await afterTheSound(late)
     await pass(late, REEL_HINT_REST_MS)
     expect(kind(late)).toBe('row')
@@ -4321,7 +4451,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(kind(el)).toBe('row')
   })
 
-  it('a reader who slid the row themselves is not told how; the row the reel moves to the product of the second, or one that scrolls with no hand on it, is not the reader', async () => {
+  it('a reader who slid the row themselves is shown how all the same; the row the reel moves to the product of the second, or one that scrolls with no hand on it, is not the reader', async () => {
     phone()
     phoneRow()
     const el = await covering()
@@ -4341,7 +4471,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     video.dispatchEvent(new Event('timeupdate'))
     await pass(el, 0)
     expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(rail.scrollLeft).toBe(310)
+    expect(rail.scrollLeft).toBe(354)
     expect(seen('row')).toBeNull()
     // Its glide is long over — by the clock the row reads, which is not the timers' — when the row says once more that it scrolled.
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1_500)
@@ -4349,36 +4479,45 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, 400)
     expect(seen('row')).toBeNull()
 
-    // A finger on the row, and the row moving under it: that is the reader.
+    // A finger on the row, and the row moving under it: that is the reader — and doing it is not having been shown it.
     rail.dispatchEvent(new Event('touchstart'))
-    expect(seen('row')).toBeNull()
     rail.dispatchEvent(new Event('scroll'))
-    expect(seen('row')).toBe('1')
     rail.dispatchEvent(new Event('touchend'))
     await pass(el, 400)
+    expect(seen('row')).toBeNull()
 
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('swipe')
     await pass(el, REEL_HINT_MS)
     await pass(el, REEL_HINT_REST_MS)
-    // Past the row, to the card.
-    expect(kind(el)).toBe('product')
+    // The finger along the row has its turn all the same.
+    expect(kind(el)).toBe('row')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])
   })
 
-  it('the arrows over the cards are the reader sliding the row too', async () => {
+  it('the arrows over the cards are the reader sliding the row too: pressed while the finger along the row shows, the hint is understood', async () => {
     phone()
     phoneRow()
+    localStorage.setItem(reelHintKey('swipe'), '1')
     const el = await covering()
     rowOf(el)
-    ;(root(el).querySelector('.arrow[aria-label="Neste produkt"]') as HTMLButtonElement).click()
-    expect(seen('row')).toBe('1')
+    const arrow = root(el).querySelector('.arrow[aria-label="Neste produkt"]') as HTMLButtonElement
+    // Before any hint: it slides the row and teaches this browser nothing.
+    arrow.click()
     await pass(el, 400)
+    expect(seen('row')).toBeNull()
     await afterTheSound(el)
     await pass(el, REEL_HINT_REST_MS)
-    expect(kind(el)).toBe('swipe')
-    await pass(el, REEL_HINT_MS)
+    expect(kind(el)).toBe('row')
+    touch(el, arrow)
+    touch(el, arrow, 'pointerup')
+    arrow.click()
+    await pass(el, 0)
+    expect(hint(el)).toBeNull()
+    expect(seen('row')).toBe('1')
+    await pass(el, 400)
+    await pass(el, REEL_HINT_REST_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
   })
@@ -4402,8 +4541,11 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     touch(el, rail, 'pointermove', 704, 60)
     touch(el, rail, 'pointerup', 704, 60)
     slides(rail)
+    // The touch that took the hint away was the very gesture it showed: understood.
+    expect(seen('row')).toBe('1')
     await pass(el, 600)
     expect(position(el)).toBe('1/2')
+    await pass(el, REEL_HINT_REST_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
     expect(taps().map((c) => c.cta)).toEqual(['reel_unmute'])
@@ -4480,6 +4622,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(marks(off)).toBe(0)
     expect((off as any).playing).toBe(true)
     expect([seen('swipe'), seen('row'), seen('product')]).toEqual([null, null, null])
+    // Another page — on one page the first reel's switch is every reel's (./vio-reel.page.dom.test.ts).
+    off.remove()
 
     const on = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
     await afterTheSound(on)
@@ -4491,8 +4635,6 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(on, REEL_HINT_MS)
     await pass(on, REEL_HINT_REST_MS)
     expect(kind(on)).toBe('product')
-    // The reel with them off still shows none.
-    expect(root(off).querySelector('.hint')).toBeNull()
   })
 
   it('the switch as Vio publishes it: a document whose player says `hints: false` reaches the reel so, and the reel shows none; one that says nothing shows them', async () => {
@@ -4506,6 +4648,8 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(off, 30_000)
     expect(marks(off)).toBe(0)
     expect([seen('swipe'), seen('row'), seen('product')]).toEqual([null, null, null])
+    // Another page.
+    off.remove()
 
     const on = await covering({ experienceId: 0, experience: experience({ id: 8 }) })
     expect((on as any).doc.player.hints).toBeUndefined()
@@ -4544,6 +4688,197 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     await pass(el, REEL_HINT_MS)
     await pass(el, REEL_HINT_REST_MS)
     expect(kind(el)).toBe('product')
+  })
+
+  // ── The fourth: «Legg i handlekurv», on the product page a card opened (Angelo, 2026-12-11) ──
+  // The product page may be the page's own: the reel asks for the hint with the card's click, the
+  // product page draws it (its own tests: vio-product-detail.cart-hint.dom.test.ts) and tells how it
+  // went; the reel remembers.
+
+  /** What a card's click says, as the product page hears it. */
+  const clicks = (el: HTMLElement) => {
+    const heard: Array<Record<string, any>> = []
+    el.addEventListener('vio:product-click', (e) => heard.push((e as CustomEvent).detail))
+    return heard
+  }
+  /** A product page as the reel knows one: an element with the product it shows, that tells how its hint went. */
+  const productPage = (productId: string) => {
+    const page = Object.assign(document.createElement('div'), { productId, cartHint: true })
+    document.body.appendChild(page)
+    const tell = (state: string) => page.dispatchEvent(new CustomEvent('vio:cart-hint', { bubbles: true, composed: true, detail: { state, productId: Number(productId) } }))
+    return { page, tell }
+  }
+  const openCard = async (el: HTMLElement, at = 0) => {
+    cards(el)[at]!.click()
+    await pass(el, 0)
+  }
+
+  it('a card of a reel that covers the screen asks the product page for the add-to-cart hint, with the page\'s text (`cart-hint-label`)', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    expect(heard[0]).toMatchObject({ productId: '416052', cartHint: true, cartHintLabel: 'Trykk for å legge i handlekurven' })
+    ;(el as any).cartHintLabel = ''
+    await openCard(el, 1)
+    expect(heard[1]).toMatchObject({ productId: '416053', cartHint: true, cartHintLabel: '' })
+    // Asking is not showing: nothing is remembered until the product page says it was read.
+    expect(seen('cart')).toBeNull()
+  })
+
+  it('every card asks the product page to pin quantity + «Legg i handlekurv» to its bottom (`pinnedBuy`): hints on or off, with a mouse too', async () => {
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    expect(heard[0]).toMatchObject({ productId: '416052', pinnedBuy: true })
+    expect(heard[0]).not.toHaveProperty('cartHint')
+  })
+
+  it('not asked for in the article, with a mouse, in an editor\'s preview, with Vio\'s switch off, nor of a browser that has seen it', async () => {
+    const asked = async (el: HTMLElement) => {
+      const heard = clicks(el)
+      await openCard(el)
+      expect(heard).toHaveLength(1)
+      return 'cartHint' in heard[0]!
+    }
+    // A mouse, the reel covering the screen.
+    expect(await asked(await covering({ noShell: true }))).toBe(false)
+    unmountAll()
+
+    phone()
+    // In the article: the hints are the covering reel's.
+    vi.useRealTimers()
+    const inArticle = await onScreen(await mountReel({ noShell: true }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    expect(await asked(inArticle)).toBe(false)
+    unmountAll()
+
+    expect(await asked(await covering({ preview: true, noShell: true }))).toBe(false)
+    unmountAll()
+
+    const off = await covering({ noShell: true })
+    await vioSays(off, false)
+    expect(await asked(off)).toBe(false)
+    unmountAll()
+
+    // Each of those asked nothing and taught nothing: a reader's reel still asks…
+    expect(seen('cart')).toBeNull()
+    expect(await asked(await covering({ noShell: true }))).toBe(true)
+    unmountAll()
+    // …until this browser has seen it.
+    localStorage.setItem(reelHintKey('cart'), '1')
+    resetReelHints()
+    expect(await asked(await covering({ noShell: true }))).toBe(false)
+  })
+
+  it('the product page says it was read: seen, once per browser — the next product opens without the ask', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    await openCard(el)
+    const { tell } = productPage('416052')
+    tell('shown')
+    expect(seen('cart')).toBeNull()
+    tell('read')
+    expect(seen('cart')).toBe('1')
+    await openCard(el, 1)
+    expect(heard[1]).not.toHaveProperty('cartHint')
+    // None of it is a tap of the reel's.
+    expect(taps().map((c) => c.cta)).toEqual(['reel_product', 'reel_product'])
+  })
+
+  it('the reader added to the cart while it showed: understood, seen', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    await openCard(el)
+    const { tell } = productPage('416052')
+    tell('shown')
+    tell('dismissed')
+    expect(seen('cart')).toBeNull()
+    tell('added')
+    expect(seen('cart')).toBe('1')
+  })
+
+  it('taken away unread it is asked for again with the next product — until it has come up three times in the page view: then it is seen, and the product page is told to leave it', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    const heard = clicks(el)
+    // The first product: up twice, taken away both times.
+    await openCard(el)
+    const first = productPage('416052')
+    first.tell('shown')
+    first.tell('dismissed')
+    first.tell('shown')
+    first.tell('dismissed')
+    expect(seen('cart')).toBeNull()
+    expect(first.page.cartHint).toBe(true)
+    first.page.remove()
+    // The second: asked again, and its showing is the third.
+    await openCard(el, 1)
+    expect(heard[1]).toMatchObject({ productId: '416053', cartHint: true })
+    const second = productPage('416053')
+    second.tell('shown')
+    expect(seen('cart')).toBeNull()
+    second.tell('dismissed')
+    expect(seen('cart')).toBe('1')
+    expect(second.page.cartHint).toBe(false)
+    await openCard(el)
+    expect(heard[2]).not.toHaveProperty('cartHint')
+    expect(REEL_HINT_TRIES).toBe(3)
+  })
+
+  it('what another product page tells, or one this reel did not ask, changes nothing', async () => {
+    phone()
+    const el = await covering({ noShell: true })
+    // Before any product was opened from the reel.
+    const early = productPage('416052')
+    early.tell('shown')
+    early.tell('read')
+    expect(seen('cart')).toBeNull()
+    await openCard(el)
+    // A page showing another product (a card in the article opened it since).
+    const other = productPage('999')
+    other.tell('shown')
+    other.tell('read')
+    other.tell('added')
+    expect(seen('cart')).toBeNull()
+    // A reel the page took away does not listen any more.
+    el.remove()
+    early.tell('read')
+    expect(seen('cart')).toBeNull()
+  })
+
+  it('with the product page the reel brings: the card\'s click asks it, it draws the finger on its button, and an add while it shows is remembered', async () => {
+    phone()
+    vi.spyOn(Vio.cart, 'addProduct').mockReturnValue({} as any)
+    const stocked = products.map((p) => ({ ...p, quantity: 5 }))
+    getByIds.mockResolvedValue(stocked)
+    const el = await covering()
+    // The product page loads its product on the real clock.
+    vi.useRealTimers()
+    cards(el)[0]!.click()
+    const page = document.querySelector(`vio-product-detail[${SHELL_ATTR}]`) as HTMLElement & Record<string, any>
+    expect(page).not.toBeNull()
+    for (let i = 0; i < 8; i++) await settle(page)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    expect(page.open).toBe(true)
+    expect(page.cartHint).toBe(true)
+    const button = page.shadowRoot!.querySelector<HTMLButtonElement>('.add-to-cart')!
+    expect(button.disabled).toBe(false)
+    // The button is in view; after the pause the finger is on it.
+    FakeIntersectionObserver.instances.filter((o) => !o.disconnected && o.observed.includes(button)).forEach((o) => o.show(1))
+    await pass(page, REEL_HINT_REST_MS)
+    const drawn = page.shadowRoot!.querySelector('.cart-hint')!
+    expect(drawn).not.toBeNull()
+    expect(drawn.querySelector('b')?.textContent).toBe('Trykk for å legge i handlekurven')
+    // No hint of the reel's own stands over the video meanwhile.
+    expect(hint(el)).toBeNull()
+    expect(seen('cart')).toBeNull()
+    button.click()
+    await pass(page, 0)
+    expect(Vio.cart.addProduct).toHaveBeenCalledTimes(1)
+    expect(seen('cart')).toBe('1')
+    expect(page.cartHint).toBe(false)
   })
 })
 

@@ -51,6 +51,9 @@ import {
 import { shippingDescriptionOf } from '../../core/api/commerce.js'
 import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
 import { campaignFreeShippingAppliesIn, type CampaignFreeShipping } from '../../core/campaign-free-shipping.js'
+import { percentOff, type CampaignOffer } from '../../core/campaign-offer.js'
+import { isPickUpRate } from '../../core/ships-free.js'
+import { OfferClock, hasOfferBadges, offerBadgeStyles, renderCountdown, renderOfferBadges, type OfferBadges } from '../offer-badges.js'
 import {
   formatPrice,
   getGlobalCountryCode,
@@ -63,6 +66,7 @@ import {
 import { isMethodEnabled, NO_EXPRESS_BUTTON_METHODS } from '../../core/checkout/method-taxonomy.js'
 import { paymentMarksStyles, renderPaymentMarks } from '../payment-marks.js'
 import { DialogFocus } from '../dialog-focus.js'
+import { CART_HINT_REST_MS, HINT_MS, HINT_SEEN_MS, HINT_TRIES, hintFinger } from './first-time-hint.js'
 import { BottomSheet } from '../bottom-sheet.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { HIGHLIGHT_ICONS, highlightsStyles, renderHighlights } from '../highlights.js'
@@ -103,6 +107,16 @@ const layoutAttribute = {
 
 /** How long «Lagt i handlekurven» stays without a tap. */
 const ADDED_TOAST_MS = 8000
+/** The room the text of the first-time hint takes above «Legg i handlekurv» (`cart-hint`). */
+const CART_HINT_TEXT_ROOM_PX = 48
+/**
+ * A product page that moves slower than this (px per ms) with no finger on it
+ * is as good as at rest for the hint: a scroll let go glides on for seconds
+ * on a phone, and the reader is already looking at the button.
+ */
+const CART_HINT_SLOW_PX_MS = 0.3
+/** Two `scroll` events further apart than this are not one movement: the speed between them says nothing. */
+const CART_HINT_SCROLL_GAP_MS = 120
 
 interface SelectedOptions {
   [optionName: string]: string
@@ -190,6 +204,73 @@ export class VioProductDetail extends LitElement {
    */
   @property({ type: Boolean, attribute: 'no-added-toast' }) noAddedToast = false
   /**
+   * Asks for the first-time hint on «Legg i handlekurv»: a finger that presses
+   * the button, with `cart-hint-label` above it — for a reader who may not
+   * know that is how a product goes in the cart (Angelo, 2026-12-11). Off by
+   * default, and nothing of it exists until it is set. `<vio-reel>` asks for
+   * it by itself, with the click of a card of a reel that covers the screen
+   * (`cartHint` in `vio:product-click`); a page can set it too.
+   *
+   * While it is set and a product is open on a touch screen (`pointer:
+   * coarse`), the hint comes up after a short pause whenever the button can
+   * be pressed — in stock, its options chosen — and is in view, with nothing
+   * under a finger and nothing scrolling. It stays 3.5 s; a touch takes it
+   * away, and one taken away before it could be read (1.5 s) comes back after
+   * the next pause, three times at most. A drawing: it takes no touch, a
+   * screen reader does not hear it, it is no `cta_click`, and a reader who
+   * asked for less motion gets it still.
+   *
+   * The element turns the property off again — the ask is over — once the
+   * hint has been read, the shopper added to the cart while it showed, it
+   * came up for the third time, or the product page closed. `vio:cart-hint`
+   * (bubbles, composed) says how it went, `detail.state`: `shown`, `read`,
+   * `added` or `dismissed` (taken away unread). Who has seen it is not kept
+   * here: whoever asks remembers.
+   */
+  @property({ type: Boolean, attribute: 'cart-hint', reflect: true }) cartHint = false
+  /** The text of that hint. Empty: the finger alone. */
+  @property({ type: String, attribute: 'cart-hint-label' }) cartHintLabel = 'Trykk for å legge i handlekurven'
+  /**
+   * Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them,
+   * to the bottom of the product page: they leave the buy zone and stay in
+   * view from the moment the page opens, while the shopper reads and scrolls
+   * (Angelo, 2026-12-11: on a phone every buy button is below the photo, out
+   * of sight when the page opens). The row comes first, Vipps under it — the
+   * row's first-time hint points at the row. The other ways to pay and what
+   * the page says about them stay in the buy zone. Off by default: all of it
+   * is in the buy zone, Vipps first, as always.
+   *
+   * `<vio-reel>` asks for it by itself for the products it opens (`pinnedBuy`
+   * in its card's `vio:product-click`); that ask is for the product the click
+   * opens, and the next click says again. A page that wants it for every
+   * product sets the attribute. The pinned row is `::part(buy-bar)`.
+   */
+  @property({ type: Boolean, attribute: 'pinned-buy', reflect: true }) pinnedBuy = false
+  /** The card whose click opened this product asked for the pinned row. */
+  @state() private pinnedBuyAsked = false
+  /**
+   * The product page as the «Produktark» design draws it (Angelo, 2026-12-11),
+   * with what the page's campaign offers the brand said on it: over the photo,
+   * how much lower the price is («−25%»), «Gratis frakt» and «Kjøp nå og få
+   * en gave»; at the end of the price row, the countdown to the campaign's
+   * end («Kampanjen slutter om»). With it the photos take the whole width —
+   * no peek of the next, whatever `--vio-detail-carousel-peek` says — with a
+   * dot per photo that can be tapped; «Kjøp nå med Vipps» comes before
+   * quantity + «Legg i handlekurv», in the pinned row too (`pinned-buy`);
+   * and the sizes are the design's. Off by default: the product page of
+   * always.
+   *
+   * `<vio-reel>` asks for it by itself for the products it opens (`showOffer`
+   * in its card's `vio:product-click`), as it asks for `pinned-buy`: for the
+   * product the click opens, and the next click says again. A page that wants
+   * it for every product sets the attribute. What the campaign offers is
+   * `Vio.campaignOffer(sponsorId)`, read when drawing. A delivery that is
+   * free is said under the price and in «Frakt & retur» with or without this.
+   */
+  @property({ type: Boolean, attribute: 'show-offer', reflect: true }) showOffer = false
+  /** The card whose click opened this product asked for the offer design. */
+  @state() private showOfferAsked = false
+  /**
    * «Kjøp nå med Vipps» when the brand's cart already has lines: `express`
    * (default) adds the product and pays the WHOLE cart with Vipps Express —
    * the line under the button says how many items and what total — or
@@ -270,6 +351,11 @@ export class VioProductDetail extends LitElement {
   private readonly slotRegistration = new SlotRegistration(this, 'detail')
   /** Redraws the price when the open product's promotion starts or ends. */
   private readonly promotionTimer = new PromotionTimer(this)
+  /** Keeps the countdown to the campaign's end right, second by second (`show-offer`). */
+  private readonly offerClock = new OfferClock(this)
+  /** Tells when the name or the price takes another height: the photo's room follows it (`syncOfferPhotoRoom`). */
+  private offerRoomWatch: ResizeObserver | null = null
+  private offerRoomWatched: Element | null = null
   /** The price display's info note is open (ADR-0046). */
   @state() private priceNoteOpen = false
   /** What the click that opened the detail carried ('' when nothing), and for which product. */
@@ -405,6 +491,30 @@ export class VioProductDetail extends LitElement {
   /** The top bar's logo file is square-ish: a mark, so its name goes beside it. */
   @state() private logoSquare = false
   @state() private adding = false
+  /** The first-time hint is drawn over «Legg i handlekurv» now (`cart-hint`). */
+  @state() private cartHintOn = false
+  /** The pause before it, then its seconds on screen; and the time it needs to count as read. */
+  private cartHintTimer: ReturnType<typeof setTimeout> | undefined
+  private cartHintReadTimer: ReturnType<typeof setTimeout> | undefined
+  /** The one on screen has been read; how many times this ask has come up. */
+  private cartHintRead = false
+  private cartHintShows = 0
+  /** The press that took it away landed on the button itself: an add that follows was the hint understood. */
+  private cartHintTaken = false
+  /**
+   * A finger is on the product page: no hint comes up under it. A pointer
+   * that is down — or a touch, because a phone takes the pointer away
+   * (`pointercancel`) when the finger starts to scroll and stays down.
+   */
+  private cartHintPressed = false
+  private cartHintFingers = false
+  /** Where the product page was at its last `scroll`, and when: how fast it moves. */
+  private cartHintScrolled: { at: number; top: number } | null = null
+  /** Watches whether the button is in view — only while the hint is asked for. */
+  private cartHintSight: IntersectionObserver | null = null
+  private cartHintTarget: Element | null = null
+  private cartHintInSight = false
+  private cartHintWired = false
   /**
    * «Lagt i handlekurven» after an add, with «Til kassen» and «Fortsett å
    * handle» (Mote & Livsstil, 2026-10-28: an add closed the detail and said
@@ -479,6 +589,10 @@ export class VioProductDetail extends LitElement {
       contentTitle?: string
       imageUrl?: string
       imageSrc?: string
+      cartHint?: boolean
+      cartHintLabel?: string
+      pinnedBuy?: boolean
+      showOffer?: boolean
     }>
     const productIdNum = parseInt(ev.detail.productId, 10)
     // Skip non-numeric IDs (affiliate products) — host handles those.
@@ -511,6 +625,15 @@ export class VioProductDetail extends LitElement {
     )
     // The event may carry the page currency; otherwise use the global one.
     this.currency = ev.detail.currency || getGlobalCurrency()
+    // A reel that covers the screen asks for the first-time hint on «Legg i handlekurv» with its card's click.
+    if (ev.detail.cartHint === true) {
+      if (typeof ev.detail.cartHintLabel === 'string') this.cartHintLabel = ev.detail.cartHintLabel
+      this.cartHint = true
+    }
+    // Where quantity + «Legg i handlekurv» go for this product: every click says (a reel's card asks to pin them).
+    this.pinnedBuyAsked = ev.detail.pinnedBuy === true
+    // …and whether it is drawn as the offer design, with what the page's campaign gives (a reel's card asks).
+    this.showOfferAsked = ev.detail.showOffer === true
     this.show()
     void this.fetchProduct()
   }
@@ -959,8 +1082,9 @@ export class VioProductDetail extends LitElement {
     .sr-method { font-size: 13px; }
     .sr-time { margin: 0 0 14px; }
     .sr-price { font-weight: 600; color: var(--vio-color-text, #0a0a0a); white-space: nowrap; }
-    /* A delivery made free here: the soft green of «Gratis frakt», «~~29 Kr~~ Gratis»
-       and, when the page's campaign gives it, a solid pill under its name. */
+    /* A delivery made free here: the soft green of «Gratis frakt», «Gratis» over
+       its struck price and, when the page's campaign gives it, a solid pill
+       under its name. */
     .sr-rates li.sr-free {
       margin: 4px -10px;
       padding: 10px;
@@ -981,8 +1105,10 @@ export class VioProductDetail extends LitElement {
       letter-spacing: 0.02em;
       line-height: 1.3;
     }
-    .sr-was { margin-right: 2px; font-weight: 400; color: var(--vio-color-text-secondary, #666); }
-    .sr-gratis { font-weight: 700; color: var(--vio-discount-strong, #27500a); }
+    /* «Gratis» with the price it replaces struck under it; read out price first («Ordinær pris 29 Kr, Gratis»). */
+    .sr-price-free { display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 1px; line-height: 1.3; }
+    .sr-was { font-size: 11px; font-weight: 400; color: var(--vio-color-text-secondary, #666); }
+    .sr-gratis { font-weight: 600; color: var(--vio-detail-free-color, var(--vio-discount-strong, #2f6b2f)); }
     .sr-links { display: flex; gap: 16px; padding-left: 32px; }
     .sr-links a { color: inherit; }
     /* Name and price read as one block (stock on the name's line, right);
@@ -1041,6 +1167,8 @@ export class VioProductDetail extends LitElement {
       font-size: 13px;
       color: var(--vio-color-text-secondary, #666);
     }
+    /* «Gratis frakt» when the cheapest delivery is free: in green, as in «Frakt & retur». */
+    .delivery-free { font-weight: 600; color: var(--vio-detail-free-color, var(--vio-discount-strong, #2f6b2f)); }
     .stock {
       font-size: 12px;
       text-transform: uppercase;
@@ -1197,6 +1325,28 @@ export class VioProductDetail extends LitElement {
       gap: 16px;
       align-items: stretch;
     }
+    /* The same row, and «Kjøp nå med Vipps» under it, pinned to the bottom
+       of the product page (pinned-buy): they stay at the lower edge of the
+       panel while the page scrolls under them, and rest at the end of the
+       page when the shopper gets there. Room for the phone's home bar below. */
+    .buy-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 3;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px var(--vio-detail-padding-x, var(--vio-space-lg, 24px)) max(12px, env(safe-area-inset-bottom));
+      background: var(--vio-detail-buy-bg, var(--vio-color-surface, #fff));
+      border-top: 1px solid var(--vio-color-border, #e5e5e5);
+      box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: var(--vio-detail-buy-gap, 10px);
+    }
+    .buy-bar > * { margin-top: 0 !important; }
+    /* A picker asked for a choice comes into view above the pinned row, not under it. */
+    .pins-buy .option-group { scroll-margin-bottom: 96px; }
     .qty-stepper {
       display: flex;
       align-items: center;
@@ -1237,6 +1387,74 @@ export class VioProductDetail extends LitElement {
     .add-to-cart:disabled {
       background: var(--vio-color-text-tertiary, #999);
       cursor: not-allowed;
+    }
+    /* The first-time hint on «Legg i handlekurv» (cart-hint): a finger that
+       presses the button from below, its text above the button. A drawing
+       laid over the button's cell of the row: it takes no touch — a press on
+       it is a press on the button — and is there only while the hint shows. */
+    .qty-cta-row.hinted { position: relative; }
+    .cart-hint {
+      position: absolute;
+      grid-area: 1 / 2 / 2 / 3;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .cart-hint i {
+      position: absolute;
+      right: 8px;
+      bottom: -27px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      color: #0a0a0a;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+    .cart-hint b {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 12px);
+      box-sizing: border-box;
+      width: max-content;
+      max-width: calc(100vw - 48px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #141414;
+      color: #fff;
+      font-size: 13px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-align: center;
+    }
+    /* Pinned to the bottom there is no room under the button: the finger stays inside the row, at its end. */
+    .buy-bar .cart-hint i { right: -20px; bottom: -6px; }
+    .cart-hint b::after {
+      content: '';
+      position: absolute;
+      right: 26px;
+      top: 100%;
+      border: 6px solid transparent;
+      border-top-color: #141414;
+    }
+    /* It fades in and out and the finger presses; drawn still for a reader who asked for less motion. */
+    @media (prefers-reduced-motion: no-preference) {
+      .cart-hint { animation: vio-detail-hint var(--_for, 3.5s) ease both; }
+      .cart-hint i { animation: vio-detail-press 1.3s ease-in-out infinite; }
+    }
+    @keyframes vio-detail-hint {
+      0% { opacity: 0; }
+      6%, 92% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    @keyframes vio-detail-press {
+      0%, 100% { transform: none; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(140, 140, 140, 0.6); }
+      35% { transform: translateY(-7px) scale(0.86); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(140, 140, 140, 0.6); }
+      75% { transform: none; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), 0 0 0 14px rgba(140, 140, 140, 0); }
     }
     /* Klarna express button — sits full-width below the add-to-cart row. */
     /* Generic buy-now for the embedded checkouts, which have no branded
@@ -1528,6 +1746,166 @@ export class VioProductDetail extends LitElement {
       color: var(--vio-color-accent, #c14a3b);
       font-size: 14px;
     }
+
+    /* ── show-offer: the «Produktark» design (2026-12-11) ─────────────────────
+       Everything below needs .offer on the panel: without the switch the
+       product page is the one of always. The design's sizes win over the
+       page's own variables here — the photos take the whole width whatever
+       --vio-detail-carousel-peek says. Fonts and text colours stay the page's. */
+    .modal.offer {
+      --vio-detail-padding-x: 21px;
+      --vio-detail-carousel-peek: 0px;
+      --vio-detail-image-bg: #f7f7f7;
+      --vio-detail-topbar-height: 56px;
+      --vio-detail-logo-name-size: 11px;
+      --vio-detail-title-size: 24px;
+      --vio-detail-headline-gap: 12px;
+      --vio-detail-button-height: 48px;
+      --vio-offer-align: flex-start;
+      --vio-offer-shadow: 0.18;
+    }
+    @media (max-width: 600px) {
+      .modal.offer { border-radius: 20px 20px 0 0; }
+      .modal.offer .handle { padding: 9px 0 0; }
+      .modal.offer .handle::before { width: 36px; background: #d6d6d6; }
+    }
+    .modal.offer .topbar { padding: 6px 10px 6px var(--vio-detail-padding-x); }
+    .modal.offer .topbar-name { letter-spacing: 0.16em; }
+    /* The close: a 44 px target, its cross where it was. */
+    .modal.offer .close { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+    .modal.offer .body { gap: 18px; padding-bottom: 32px; }
+
+    /* The labels over the photo: part of the gallery, and they take no touch.
+       They and the dots are above the photo, and the gallery keeps its layers
+       to itself: nothing of it goes over the bar at the top when the page scrolls. */
+    .modal.offer .gallery { isolation: isolate; }
+    .gallery-offer { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; pointer-events: none; }
+    /* A dot per photo, dark on the light box, each with a 22 px target that brings its photo. */
+    .modal.offer .carousel-dots { bottom: 8px; gap: 0; z-index: 2; }
+    .carousel-dot-hit {
+      all: unset;
+      box-sizing: border-box;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .carousel-dot-hit:focus-visible { outline: 2px solid var(--vio-color-text, #0a0a0a); outline-offset: -4px; border-radius: 50%; }
+    .modal.offer .carousel-dot {
+      width: 7px;
+      height: 7px;
+      background: #c4c4c4;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+      transform: none;
+    }
+    .modal.offer .carousel-dot.active { background: #111; }
+
+    /* With the buy row pinned (pinned-buy) the photo gives way to what is
+       under it: its 4:5 when the screen has the room, shorter when it has
+       not, so the name, the price with the countdown and the line about the
+       delivery are above the pinned row when the page opens. What is left of
+       the sheet's height after the bar at the top, the pinned row with Vipps
+       in it and what stands under the photo (--_offer-under: measured when
+       drawn — until then, a name of three lines). Never under 240 px, where
+       the labels and the dots still fit, and the photo is shown whole. */
+    .modal.offer {
+      --_offer-sheet: 92vh;
+      --_offer-top: 69px;
+      --_offer-under: 191px;
+    }
+    @supports (height: 1svh) {
+      .modal.offer { --_offer-sheet: 92svh; }
+    }
+    @media (min-width: 601px) {
+      .modal.offer { --_offer-sheet: 100vh; --_offer-top: 56px; }
+      @supports (height: 1svh) {
+        .modal.offer { --_offer-sheet: 100svh; }
+      }
+    }
+    .modal.offer .body.pins-buy { --vio-detail-image-fit: contain; }
+    .modal.offer .body.pins-buy .carousel-slide,
+    .modal.offer .body.pins-buy .gallery-main {
+      max-height: min(
+        var(--vio-detail-image-max-height, 85vh),
+        max(
+          240px,
+          calc(
+            var(--_offer-sheet) - var(--_offer-top) - 121px - max(12px, env(safe-area-inset-bottom, 0px)) -
+              var(--_offer-under) - 6px
+          )
+        )
+      );
+    }
+    /* The main photo over its thumbnails keeps the page's width when its height
+       is held: a browser may hold its proportion instead and draw it narrower. */
+    .modal.offer .body.pins-buy .gallery-main {
+      width: calc(
+        100% - 2 *
+          (
+            var(--vio-detail-image-inset, var(--vio-detail-padding-x, var(--vio-space-lg, 24px))) -
+              var(--vio-detail-padding-x, var(--vio-space-lg, 24px))
+          )
+      );
+    }
+
+    .modal.offer .title-row { align-items: flex-start; gap: 12px; }
+    .modal.offer .name { line-height: 1.2; letter-spacing: normal; }
+    .modal.offer .stock { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; }
+    .modal.offer .title-row .stock { padding-top: 6px; }
+    .modal.offer .stock.in-stock { color: var(--vio-detail-free-color, #2f6b2f); }
+    /* The prices at the start of their row, on one baseline; the countdown at its end. */
+    .modal.offer .price-row { align-items: flex-end; justify-content: space-between; gap: 12px; }
+    .price-figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; line-height: 1.25; }
+    .modal.offer .price-row .offer-countdown { flex: none; }
+    .modal.offer .compare-at { font-size: 14px; color: #6b6b6b; }
+    .modal.offer .headline + .purchase,
+    .modal.offer .headline + .buy-options.options-apart { margin-top: calc(8px - var(--vio-detail-info-gap, 20px)); }
+    .modal.offer .headline + .purchase.options-apart { margin-top: 0; }
+
+    /* The buy block: Vipps 18 px under the line of the price, its note 8 px
+       under it, the row 12 px on, who sells 14 px on. */
+    .modal.offer .buy, .modal.offer .buy-bar { gap: 12px; }
+    .modal.offer .buy > .delivery-note + .buy-vipps-official,
+    .modal.offer .buy > .delivery-note + .buy-vipps,
+    .modal.offer .buy > .delivery-note + .buy-pending { margin-top: 6px !important; }
+    .modal.offer .buy-vipps-official + .vipps-note,
+    .modal.offer .buy-vipps + .vipps-note { margin-top: -4px !important; }
+    .modal.offer .buy > .seller-note { margin-top: 2px !important; }
+    .modal.offer .buy-vipps { min-height: 48px; }
+    .modal.offer .qty-cta-row { gap: 14px; }
+    .modal.offer .qty-stepper { box-sizing: border-box; width: 115px; height: 48px; justify-content: space-between; }
+    .modal.offer .qty-btn { width: 38px; height: 46px; padding: 0; }
+    .modal.offer .qty-value { width: auto; }
+    .modal.offer .add-to-cart { padding: 0 8px; font-weight: 700; letter-spacing: 0.18em; }
+    /* «Kjøp nå med Vipps» is above the pinned row here: the first-time hint's
+       text goes above the whole bar, over the page — on no button, nor on the
+       quantity — and the hand stays on «Legg i handlekurv». */
+    .modal.offer .buy-bar > * + .qty-cta-row .cart-hint b {
+      bottom: calc(100% + var(--vio-detail-button-height, 48px) + 37px);
+    }
+
+    /* The folds: 52 px headings, one right after the other, 24 px under the buy block. */
+    .modal.offer .purchase { gap: 24px; }
+    .modal.offer .description-block + .description-block { margin-top: -24px; }
+    .modal.offer .description-block > summary,
+    .modal.offer .description-preview .desc-head { min-height: 52px; padding: 0; letter-spacing: 0.16em; }
+    .modal.offer .desc-more { margin: 4px 0 24px; }
+    .modal.offer .sr-title { letter-spacing: 0.16em; }
+    .modal.offer .sr-rates li { min-height: 26px; padding: 10px 0; }
+    .modal.offer .sr-icon { width: 22px; height: 22px; stroke-width: 1.6; }
+    /* A free delivery is a row like the others here: «Gratis» says it. */
+    .modal.offer .sr-rates li.sr-free {
+      margin: 0;
+      border: 0;
+      border-bottom: 1px solid var(--vio-color-border, #eee);
+      border-radius: 0;
+      background: none;
+    }
+    .modal.offer .sr-rates li.sr-free:last-child { border-bottom: 0; }
   `,
     highlightsStyles('detail'),
     ratingStyles,
@@ -1537,6 +1915,7 @@ export class VioProductDetail extends LitElement {
     promotionPriceStyles,
     priceDisplayStyles,
     paymentMarksStyles,
+    offerBadgeStyles,
   ]
 
   /** Stops reporting the taps on the buttons (`vio:cta-click`). */
@@ -1609,6 +1988,8 @@ export class VioProductDetail extends LitElement {
     this.renderRoot.removeEventListener('error', this.onGalleryImageSettled, true)
     if (this.heroShownTimer) clearTimeout(this.heroShownTimer)
     this.heroShownTimer = null
+    this.dropCartHint()
+    this.watchOfferRoom(null)
     Vio.cart.removeEventListener('change', this.boundCartChange)
     this.stopCtaClicks?.()
     this.stopCtaClicks = null
@@ -1643,7 +2024,10 @@ export class VioProductDetail extends LitElement {
       else this.revealActiveSlide()
     }
     this.measureLogo()
+    this.syncOfferPhotoRoom()
     this.announceLayout()
+    // The first-time hint, where it is asked for: whether it may come up is asked again with every change.
+    if (this.cartHint) this.syncCartHint()
     if (this.open && this.product) this.promotionTimer.arm(this.sponsorId, this.product.id, { campaignId: this.commerceCampaigns() })
     else this.promotionTimer.clear()
     // The React wrappers set properties after mount.
@@ -1655,6 +2039,17 @@ export class VioProductDetail extends LitElement {
   override willUpdate(changed: Map<string, unknown>): void {
     // Every update: the element's own layout or the page's may have changed.
     this.layoutNow = resolveDetailLayout(this.layout)
+    // The product page closed: the ask for the first-time hint was for the product that was open.
+    if (changed.has('open')) {
+      this.cartHintTaken = false
+      if (!this.open && this.cartHint) {
+        this.endCartHint()
+        this.cartHint = false
+      }
+    }
+    if (!this.cartHint && (changed.has('cartHint') || changed.has('open'))) this.dropCartHint()
+    // The countdown runs only while it is drawn: an open product page with the offer design.
+    this.offerClock.end = this.offerShown && this.open ? (this.campaignOffer()?.endsAt ?? null) : null
     if (changed.has('gallery') || (changed.has('open') && this.open)) this.galleryMode = this.resolveGalleryMode()
     if (changed.has('descriptionMode') || (changed.has('open') && this.open)) {
       const value = this.themeChoice(this.descriptionMode, '--vio-detail-description-mode')
@@ -2375,7 +2770,8 @@ export class VioProductDetail extends LitElement {
       const group = this.renderRoot.querySelector<HTMLElement>('.option-group.needs-choice')
       // In the buy zone the picker is right above the buttons; apart from it
       // (a layout, 0.34) it may be far away — brought to the middle then.
-      const apart = !!group?.closest('.options-apart')
+      // …and so it is when the row is pinned to the bottom (`pinned-buy`): the picker is wherever the page is.
+      const apart = !!group?.closest('.options-apart') || this.buyPinned
       group?.scrollIntoView?.({ behavior: 'smooth', block: apart ? 'center' : 'nearest' })
     })
     return false
@@ -2463,6 +2859,292 @@ export class VioProductDetail extends LitElement {
     return this.allImages()[this.activeImageIndex]
   }
 
+  // ── The first-time hint on «Legg i handlekurv» (`cart-hint`) ───────────────
+
+  /** Quantity + «Legg i handlekurv» are pinned to the bottom of the product page: the page says so, or the card that opened this product. */
+  private get buyPinned(): boolean {
+    return this.pinnedBuy || this.pinnedBuyAsked
+  }
+
+  /** The product page is drawn as the offer design (`show-offer`): the page says so, or the card that opened this product. */
+  private get offerShown(): boolean {
+    return this.showOffer || this.showOfferAsked
+  }
+
+  /**
+   * `show-offer` with the pinned row: how much stands under the photo down to
+   * the end of the line about the delivery — the name, the price, what the
+   * brand says under it — written on the panel (`--_offer-under`), so the
+   * photo takes the room that is left above the pinned row and no more: its
+   * whole 4:5 over a short name, less over a long one. Measured with every
+   * draw, and when the name wraps anew (a font that arrives, a narrower
+   * screen). Without both, nothing is written.
+   */
+  private syncOfferPhotoRoom(): void {
+    const panel = this.renderRoot.querySelector<HTMLElement>('.modal')
+    if (!panel) return
+    const on = this.open && this.offerShown && this.buyPinned
+    const photo = on ? this.renderRoot.querySelector('.gallery .carousel-track, .gallery .gallery-main') : null
+    const last = on ? this.renderRoot.querySelector('.buy > .delivery-note') : null
+    const under = photo && last ? Math.ceil(last.getBoundingClientRect().bottom - photo.getBoundingClientRect().bottom) : 0
+    if (under > 0) panel.style.setProperty('--_offer-under', `${under}px`)
+    else panel.style.removeProperty('--_offer-under')
+    this.watchOfferRoom(on ? this.renderRoot.querySelector('.headline') : null)
+  }
+
+  private watchOfferRoom(headline: Element | null): void {
+    if (headline === this.offerRoomWatched) return
+    this.offerRoomWatch?.disconnect()
+    this.offerRoomWatched = headline
+    if (!headline || typeof ResizeObserver !== 'function') return
+    this.offerRoomWatch ??= new ResizeObserver(() => this.syncOfferPhotoRoom())
+    this.offerRoomWatch.observe(headline)
+  }
+
+  /** A finger is what presses here: with a mouse the button needs no showing. */
+  private get coarsePointer(): boolean {
+    try {
+      return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * The hint may come up, or stay: it is asked for, the product is open and
+   * its button adds at once — in stock, every option chosen, no add under
+   * way —, the button is in view, and no finger is on the page.
+   */
+  private get cartHintReady(): boolean {
+    return (
+      this.cartHint &&
+      this.open &&
+      !!this.product &&
+      !this.fetchError &&
+      this.availableQuantity > 0 &&
+      !this.adding &&
+      !this.giftInCart &&
+      !this.missingOption() &&
+      !this.cartHintPressed &&
+      !this.cartHintFingers &&
+      this.cartHintInSight &&
+      this.coarsePointer
+    )
+  }
+
+  /**
+   * The hint by its clock (./first-time-hint.ts, the reel's, with a shorter
+   * pause): once the button is in view, no finger is on the page and the page
+   * is at rest or gliding to a stop, it comes up after the pause and stays
+   * its seconds; what takes it away before it could be read — a touch, the
+   * button out of view — lets it come back after the next pause. Called with
+   * every update while it is asked for, and by what no update tells: the
+   * button coming into view, a finger lifted, the page scrolling.
+   */
+  private syncCartHint(): void {
+    if (!this.cartHint) return
+    this.watchCartHint()
+    if (this.cartHintOn) {
+      if (!this.cartHintReady) this.endCartHint()
+      return
+    }
+    if (!this.cartHintReady) {
+      if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+      this.cartHintTimer = undefined
+      return
+    }
+    if (this.cartHintTimer !== undefined) return
+    this.cartHintTimer = setTimeout(() => {
+      this.cartHintTimer = undefined
+      // Not under the bar that stays at the top of the page: there it would be half hidden.
+      if (!this.cartHintReady || !this.cartHintUncovered()) return
+      this.cartHintShows++
+      this.cartHintRead = false
+      this.cartHintTaken = false
+      this.cartHintOn = true
+      this.cartHintReadTimer = setTimeout(() => {
+        this.cartHintReadTimer = undefined
+        this.cartHintRead = true
+        this.tellCartHint('read')
+      }, HINT_SEEN_MS)
+      this.cartHintTimer = setTimeout(() => this.endCartHint(), HINT_MS)
+      this.tellCartHint('shown')
+    }, CART_HINT_REST_MS)
+  }
+
+  /**
+   * The hint leaves the screen. Read, or up for the last time: the ask is
+   * over (`cart-hint` goes off). Taken away unread: said so, and it comes
+   * back after the next pause.
+   */
+  private endCartHint(): void {
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    if (this.cartHintReadTimer !== undefined) clearTimeout(this.cartHintReadTimer)
+    this.cartHintReadTimer = undefined
+    if (!this.cartHintOn) return
+    this.cartHintOn = false
+    const read = this.cartHintRead
+    if (read || this.cartHintShows >= HINT_TRIES) this.cartHint = false
+    if (!read) this.tellCartHint('dismissed')
+  }
+
+  /** The ask is over, or was taken back: nothing of the hint is left — no timer, no listener, no observer. */
+  private dropCartHint(): void {
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    if (this.cartHintReadTimer !== undefined) clearTimeout(this.cartHintReadTimer)
+    this.cartHintReadTimer = undefined
+    const unread = this.cartHintOn && !this.cartHintRead
+    this.cartHintOn = false
+    this.cartHintRead = false
+    this.cartHintShows = 0
+    this.cartHintPressed = false
+    this.cartHintFingers = false
+    this.cartHintScrolled = null
+    this.cartHintSight?.disconnect()
+    this.cartHintSight = null
+    this.cartHintTarget = null
+    this.cartHintInSight = false
+    if (this.cartHintWired) {
+      this.cartHintWired = false
+      const root = this.renderRoot
+      root.removeEventListener('pointerdown', this.onCartHintPress, true)
+      root.removeEventListener('pointerup', this.onCartHintRelease, true)
+      root.removeEventListener('pointercancel', this.onCartHintRelease, true)
+      root.removeEventListener('touchstart', this.onCartHintTouch, true)
+      root.removeEventListener('touchend', this.onCartHintTouch, true)
+      root.removeEventListener('touchcancel', this.onCartHintTouch, true)
+      root.removeEventListener('scroll', this.onCartHintScroll, true)
+    }
+    // Taken back by the page while it showed.
+    if (unread) this.tellCartHint('dismissed')
+  }
+
+  /**
+   * What the hint needs to know and no update tells, heard only while it is
+   * asked for: touches on the product page, its scroll, and whether the
+   * button — the one drawn now — is in view.
+   */
+  private watchCartHint(): void {
+    const root = this.renderRoot
+    if (!this.cartHintWired) {
+      this.cartHintWired = true
+      root.addEventListener('pointerdown', this.onCartHintPress, { capture: true, passive: true })
+      root.addEventListener('pointerup', this.onCartHintRelease, true)
+      root.addEventListener('pointercancel', this.onCartHintRelease, true)
+      // The fingers themselves: they stay down through a scroll, when the pointer has been taken away.
+      root.addEventListener('touchstart', this.onCartHintTouch, { capture: true, passive: true })
+      root.addEventListener('touchend', this.onCartHintTouch, { capture: true, passive: true })
+      root.addEventListener('touchcancel', this.onCartHintTouch, { capture: true, passive: true })
+      // `scroll` does not bubble: heard on its way down, whatever scrolls in here.
+      root.addEventListener('scroll', this.onCartHintScroll, { capture: true, passive: true })
+    }
+    const add = root.querySelector('.add-to-cart')
+    if (add === this.cartHintTarget) return
+    this.cartHintSight?.disconnect()
+    this.cartHintSight = null
+    this.cartHintTarget = add
+    this.cartHintInSight = false
+    if (!add) return
+    if (typeof IntersectionObserver !== 'function') {
+      this.cartHintInSight = true
+      return
+    }
+    this.cartHintSight = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1]
+        this.cartHintInSight = !!last && last.isIntersecting && last.intersectionRatio >= 0.98
+        this.syncCartHint()
+      },
+      { threshold: [0, 0.98] },
+    )
+    this.cartHintSight.observe(add)
+  }
+
+  /**
+   * The button, and the text above it, are below the bar that stays at the
+   * top of the product page — not under it. Without a layout to ask: yes.
+   */
+  private cartHintUncovered(): boolean {
+    const add = this.cartHintTarget
+    const bar = this.renderRoot.querySelector('.topbar')
+    if (!add || !bar) return !!add
+    const barBox = bar.getBoundingClientRect()
+    return barBox.height === 0 || add.getBoundingClientRect().top >= barBox.bottom + (this.cartHintLabel ? CART_HINT_TEXT_ROOM_PX : 0)
+  }
+
+  /** A touch on the product page takes the hint away — and no hint comes up while the finger is down. */
+  private onCartHintPress = (e: Event): void => {
+    this.cartHintPressed = true
+    const on = this.cartHintOn
+    const add = this.cartHintTarget
+    this.cartHintTaken = on && !!add && e.composedPath().includes(add)
+    if (on) this.endCartHint()
+    else this.syncCartHint()
+  }
+
+  private onCartHintRelease = (): void => {
+    this.cartHintPressed = false
+    this.syncCartHint()
+  }
+
+  /** Fingers on the glass, or the last one off it (then no pointer is down either, whatever the pointer events said). */
+  private onCartHintTouch = (e: Event): void => {
+    const touches = (e as TouchEvent).touches
+    this.cartHintFingers = !!touches && touches.length > 0
+    if (!this.cartHintFingers) this.cartHintPressed = false
+    this.syncCartHint()
+  }
+
+  /**
+   * The page moves: the pause starts over — unless it is only gliding to a
+   * stop (slower than `CART_HINT_SLOW_PX_MS`), which is as good as at rest. A
+   * finger that moves it holds the hint back by itself (`cartHintReady`).
+   */
+  private onCartHintScroll = (e: Event): void => {
+    if (this.cartHintOn) return
+    const target = e.target
+    const top = target instanceof Element ? target.scrollTop : 0
+    const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const last = this.cartHintScrolled
+    this.cartHintScrolled = { at, top }
+    if (last) {
+      const ms = at - last.at
+      if (ms > 0 && ms <= CART_HINT_SCROLL_GAP_MS && Math.abs(top - last.top) / ms <= CART_HINT_SLOW_PX_MS) return
+    }
+    if (this.cartHintTimer !== undefined) clearTimeout(this.cartHintTimer)
+    this.cartHintTimer = undefined
+    this.syncCartHint()
+  }
+
+  /** The shopper added to the cart while the hint showed, or with the very press that took it away: understood. */
+  private cartHintAdded(): void {
+    if (!this.cartHintOn && !this.cartHintTaken) return
+    this.cartHintTaken = false
+    // Not «taken away unread» as well: it did what it was for.
+    this.cartHintRead = true
+    this.tellCartHint('added')
+    this.cartHint = false
+  }
+
+  /** `vio:cart-hint`: how the hint went, for whoever asked for it (a reel remembers it as seen). */
+  private tellCartHint(state: 'shown' | 'read' | 'added' | 'dismissed'): void {
+    this.dispatchEvent(
+      new CustomEvent('vio:cart-hint', {
+        bubbles: true,
+        composed: true,
+        detail: { state, productId: this.product?.id, sponsorId: this.sponsorId },
+      }),
+    )
+  }
+
+  private renderCartHint() {
+    return html`<span class="cart-hint" aria-hidden="true" style=${`--_for:${HINT_MS}ms`}
+      >${this.cartHintLabel ? html`<b>${this.cartHintLabel}</b>` : nothing}<i>${hintFinger}</i></span
+    >`
+  }
+
   /** Add the current product + selected variant + qty to the cart. Returns the variant id used. */
   private addCurrentToCart(): number | undefined {
     if (!this.product) return undefined
@@ -2507,6 +3189,7 @@ export class VioProductDetail extends LitElement {
     this.adding = true
     try {
       const variantId = this.addCurrentToCart()
+      this.cartHintAdded()
       this.dispatchEvent(
         new CustomEvent('vio:added-to-cart', {
           bubbles: true,
@@ -3081,13 +3764,87 @@ export class VioProductDetail extends LitElement {
                 ?disabled=${current === count - 1}
                 @click=${() => this.stepCarousel(1)}
               >›</button>
-              <div class="carousel-dots" part="image-dots" aria-hidden="true">
+              ${this.offerShown
+                ? // The design's dots: each one a button that brings its photo.
+                  html`<div class="carousel-dots" part="image-dots">
+                    ${images.map(
+                      (_, idx) => html`<button
+                        type="button"
+                        class="carousel-dot-hit"
+                        aria-label=${`Vis bilde ${idx + 1}`}
+                        aria-current=${idx === current ? 'true' : 'false'}
+                        data-vio-cta=${idx === current ? nothing : 'gallery_swipe'}
+                        @click=${() => (this.activeImageIndex = idx)}
+                      ><span class="carousel-dot ${idx === current ? 'active' : ''}"></span></button>`,
+                    )}
+                  </div>`
+                : html`<div class="carousel-dots" part="image-dots" aria-hidden="true">
                 ${images.map((_, idx) => html`<span class="carousel-dot ${idx === current ? 'active' : ''}"></span>`)}
-              </div>
+              </div>`}
             `
           : ''}
+        ${this.renderGalleryOffer()}
       </div>
     `
+  }
+
+  /**
+   * Over the photo, top left (`show-offer`): what the page's campaign offers
+   * on this product. Part of the gallery — it scrolls away with it — and it
+   * takes no touch: a swipe that starts on a label moves the photos.
+   */
+  private renderGalleryOffer() {
+    if (!this.offerShown) return nothing
+    const labels = this.offerLabels()
+    return hasOfferBadges(labels) ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(labels)}</div>` : nothing
+  }
+
+  /**
+   * What the labels over the photo say: how much lower the price the page
+   * shows is than the struck one beside it; «Gratis frakt» when the cheapest
+   * delivery is free here — as the line under the price says it — or a code
+   * of the page's campaign frees the delivery of any cart of the brand; and
+   * the gift such a code adds (not on the page of the gift the cart has).
+   */
+  private offerLabels(): OfferBadges {
+    const offer = this.campaignOffer()
+    return {
+      percent: this.shownPercentOff(),
+      freeShipping: !this.shippingAtCheckout && (this.cheapestDeliveryFree() || this.offerFreesShipping()),
+      gift: offer?.gift === true && !this.giftInCart,
+    }
+  }
+
+  /**
+   * How much lower the price shown is than the struck price shown, as a whole
+   * percentage: the chosen variant's, or the brand's live promotion's own
+   * price and the one before it. null without a struck price.
+   */
+  private shownPercentOff(): number | null {
+    const promo = this.promotionPurchase()?.view ?? null
+    const display = this.priceDisplayNow(promo)
+    if (display) {
+      // The brand's price display: the reference it strikes, with the percentage its own line says.
+      const struck = [display.view.original, display.view.lowest].find((r) => r?.struck)
+      if (!struck) return null
+      const percent = struck.saveType === 'percent' ? Math.abs(struck.off) : percentOff(display.view.main, struck.price)
+      return percent !== null && percent >= 1 && percent <= 99 ? percent : null
+    }
+    return percentOff(promo ? promo.price : this.unitPrice, promo ? promo.before : this.compareAt)
+  }
+
+  /**
+   * What the page's campaign offers the product's brand before its cart has a
+   * line (`Vio.campaignOffer`). Read when drawing: a bootstrap that comes
+   * later is picked up.
+   */
+  private campaignOffer(): CampaignOffer | null {
+    try {
+      const facade = Vio as unknown as { campaignOffer?: typeof Vio.campaignOffer }
+      return typeof facade.campaignOffer === 'function' ? facade.campaignOffer.call(Vio, this.sponsorId) : null
+    } catch {
+      return null
+    }
   }
 
   /**
@@ -3181,12 +3938,14 @@ export class VioProductDetail extends LitElement {
       identity?.termsUrl ? html`<a href=${identity.termsUrl} target="_blank" rel="noopener noreferrer" data-vio-cta="terms_link">Kjøpsvilkår</a>` : null,
     ].filter(Boolean)
     // A delivery the page's campaign or the cart's code makes free reads
-    // «~~29 Kr~~ Gratis», and the campaign's carries its pill (ADR-0051).
+    // «Gratis» over its struck price, and the campaign's carries its pill
+    // (ADR-0051) — not in the offer design, where the photo's label says it.
     const cart = Vio.cart.getCart(this.sponsorId)
     const off = cart && cart.items.length > 0 ? (cart.shippingDiscounts ?? []).filter((d) => Number(d?.amount) > 0) : []
     const offBy = (source: string) => Math.max(0, ...off.filter((d) => d?.source === source).map((d) => Number(d.amount)))
     const campaignCap = Math.max(this.campaignFreeCap(this.campaignFreeShippingOfPage()) ?? 0, offBy('CAMPAIGN')) || null
-    const codeOff = offBy('CODE')
+    // …and so does one a code of the page's campaign frees before the cart has a line.
+    const codeOff = Math.max(offBy('CODE'), this.offerFreeCap() ?? 0)
     return html`<details class="description-block shipping-returns" part="shipping-returns">
       <summary data-vio-cta="shipping_returns_open">Frakt &amp; retur</summary>
       <div class="description shipping-returns-body">
@@ -3205,14 +3964,14 @@ export class VioProductDetail extends LitElement {
                     <span class="sr-carrier">${carrier || method || 'Frakt'}</span>
                     ${carrier && method ? html`<span class="sr-method">${method}</span>` : nothing}
                     ${perRateTime && r.description ? html`<span class="sr-method">${r.description}</span>` : nothing}
-                    ${freeBy === 'campaign'
+                    ${freeBy === 'campaign' && !this.offerShown
                       ? html`<span class="sr-free-tag" part="shipping-free-tag">${DISCOUNT_TEXT.campaignFreeShippingTag}</span>`
                       : nothing}
                   </span>
-                  <span class="sr-price">${freeBy
+                  <span class=${freeBy ? 'sr-price sr-price-free' : 'sr-price'}>${freeBy
                     ? html`<s class="sr-was"><span class="promo-vh">${DISCOUNT_TEXT.listPrice} </span>${formatPrice(r.price, r.currency)}</s> <span class="sr-gratis">${DISCOUNT_TEXT.shippingFree}</span>`
                     : r.price <= 0
-                      ? 'Gratis'
+                      ? html`<span class="sr-gratis">${DISCOUNT_TEXT.shippingFree}</span>`
                       : formatPrice(r.price, r.currency)}</span>
                 </li>`
               })}
@@ -3236,19 +3995,58 @@ export class VioProductDetail extends LitElement {
    */
   private renderDeliveryNote() {
     const ship = this.shippingFrom
+    const free = this.cheapestDeliveryFree()
     const shipping = this.shippingAtCheckout
       ? 'Frakt beregnes i kassen'
       : ship
-        ? ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price || this.campaignFreeCovers(ship.price)
+        ? free
           ? 'Gratis frakt'
           : `Frakt fra ${formatPrice(ship.price, ship.currency)}`
         : ''
     return html`<div class="delivery-note" part="delivery-note">
-      ${shipping ? html`<span part="delivery-shipping">${shipping}</span><span aria-hidden="true"> · </span>` : ''}<span
+      ${shipping
+        ? html`<span class=${free ? 'delivery-free' : nothing} part="delivery-shipping">${shipping}</span><span aria-hidden="true"> · </span>`
+        : ''}<span
         part="delivery-withdrawal"
         >14 dagers angrerett</span
       >
     </div>`
+  }
+
+  /**
+   * The cheapest delivery costs nothing here: by itself, because the cart's
+   * free shipping takes it off or — before the cart has a line — because the
+   * page's campaign frees it, without a code (ADR-0051) or with one of its
+   * codes (`offerFreeCap`). What «Gratis frakt» under the price, and over the
+   * photo, stands on. Never when the checkout picks the delivery, or without
+   * a rate to speak of.
+   */
+  private cheapestDeliveryFree(): boolean {
+    const ship = this.shippingFrom
+    if (!ship || this.shippingAtCheckout) return false
+    if (ship.price <= 0 || (this.cartFreeShipping()?.amount ?? 0) >= ship.price || this.campaignFreeCovers(ship.price)) return true
+    const cap = this.offerFreeCap()
+    return cap !== null && ship.price <= cap
+  }
+
+  /** Before the cart has a line: a code of the page's campaign frees the delivery of any cart of the brand (`Vio.campaignOffer`). */
+  private offerFreesShipping(): boolean {
+    return !this.cartHasLines() && this.campaignOffer()?.freeShipping === true
+  }
+
+  /**
+   * What that code takes off at most: Commerce frees the cheapest delivery
+   * and any that costs no more — how a code's free shipping stands before a
+   * delivery is chosen — so it is the price of the cheapest delivery among
+   * the product's rates here. Collecting the order in a shop is not a
+   * delivery (`isPickUpRate`). A dearer delivery keeps its price: the page
+   * cannot know it free. null without the code, once the cart has a line
+   * (its answer counts then), or without a delivery among the rates.
+   */
+  private offerFreeCap(): number | null {
+    if (!this.offerFreesShipping()) return null
+    const prices = this.shippingRates.filter((r) => !isPickUpRate(r.name) && Number.isFinite(r.price)).map((r) => r.price)
+    return prices.length ? Math.min(...prices) : null
   }
 
   /** The seller's Company name; the brand when there is none; nothing while asking. */
@@ -3334,7 +4132,7 @@ export class VioProductDetail extends LitElement {
   override render() {
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
-      <div class="modal" role="dialog" aria-modal="true" aria-label="Produkt" tabindex="-1">
+      <div class=${this.offerShown ? 'modal offer' : 'modal'} role="dialog" aria-modal="true" aria-label="Produkt" tabindex="-1">
         <div class="handle" data-vio-cta="close" data-vio-cta-label="" @click=${this.close} aria-hidden="true"></div>
         <div class="topbar" part="topbar">
           <div class="topbar-sponsor ${this.logoSquare ? 'is-square' : ''}" part="sponsor">${this.renderTopbarSponsor()}</div>
@@ -3370,12 +4168,13 @@ export class VioProductDetail extends LitElement {
     const activeImage = this.activeImage
 
     return html`
-      <div class="body">
+      <div class=${this.buyPinned ? 'body pins-buy' : 'body'}>
         ${this.galleryMode === 'carousel' ? this.renderCarousel(images, p.title) : html`<div class="gallery" part="gallery">
           <div class="gallery-main" part="image">
             ${activeImage?.url
               ? html`${this.heroStandIn(activeImage, images.length > 1)}${this.renderImage(activeImage, 'detail', { alt: p.title, hero: true })}`
               : ''}
+            ${this.renderGalleryOffer()}
           </div>
           ${images.length > 1
             ? html`
@@ -3419,6 +4218,13 @@ export class VioProductDetail extends LitElement {
           ${this.renderSections(this.layoutNow.sections)}
         </div>
       </div>
+      ${this.buyPinned
+        ? html`<div class="buy-bar" part="buy-bar">${this.offerShown
+            ? // The design's order: Vipps first, then the row. Its note stays in the page: with it here the
+              // row covered the price and the countdown when the page opens, on a phone of 390 × 844.
+              html`${this.renderExpressPending()}${this.renderVippsButton()}${this.renderQuantityRow()}`
+            : html`${this.renderQuantityRow()}${this.renderExpressPending()}${this.renderVippsButton()}`}</div>`
+        : nothing}
     `
   }
 
@@ -3500,18 +4306,18 @@ export class VioProductDetail extends LitElement {
       } else if (this.priceDisplayNow(promo)) {
         // The brand's price display (ADR-0046): the main price and its reference lines; the badge beside it.
         const display = this.priceDisplayNow(promo)!
-        parts.push(html`<div class="price-row price-display">
+        parts.push(this.renderPriceRow('price-row price-display', html`
               <span class="price" part="price">${renderPriceDisplay(display.view, display.config, {
                 currency: p.price.currency_code,
                 noteOpen: this.priceNoteOpen,
                 onToggleNote: () => (this.priceNoteOpen = !this.priceNoteOpen),
               })}</span>
               ${promo ? renderPromotionBadge(promo) : ''}
-            </div>`)
+            `))
         this.pushPromotionBlock(parts, promo, condition)
         this.pushFreeShippingNote(parts)
       } else {
-        parts.push(html`<div class="price-row">
+        parts.push(this.renderPriceRow('price-row', html`
               <span class="price ${promo ? 'promo' : ''}" part="price">${promo
                 ? html`<span class="promo-vh">${DISCOUNT_TEXT.promotionPrice} </span>`
                 : ''}${formatPrice(shownPrice, p.price.currency_code)}</span>
@@ -3527,7 +4333,7 @@ export class VioProductDetail extends LitElement {
                 ? html`<span class="promo-pct" part="promotion-percent">${percentOffText(Math.round((1 - shownPrice / compare) * 100))}</span>`
                 : ''}
               ${promo ? renderPromotionBadge(promo) : ''}
-            </div>`)
+            `))
         this.pushPromotionBlock(parts, promo, condition)
         this.pushFreeShippingNote(parts)
       }
@@ -3535,6 +4341,16 @@ export class VioProductDetail extends LitElement {
     return html`<div class="headline">
             ${parts}
           </div>`
+  }
+
+  /**
+   * The price row. With `show-offer`, the prices keep to its start and the
+   * countdown to the campaign's end stands at its end, as long as there is
+   * one to show (`OfferClock`).
+   */
+  private renderPriceRow(cls: string, prices: unknown) {
+    if (!this.offerShown) return html`<div class=${cls}>${prices}</div>`
+    return html`<div class=${cls}><div class="price-figures">${prices}</div>${renderCountdown(this.offerClock.left, 'dark')}</div>`
   }
 
   /**
@@ -3641,8 +4457,9 @@ export class VioProductDetail extends LitElement {
    * In «Frakt & retur», what makes a rate free: the page's campaign
    * (ADR-0051, from the bootstrap, with or without lines in the cart: the
    * product bought here comes from the campaign) or a free shipping from a
-   * code the brand's cart has, up to what it takes off. null for a rate
-   * that costs what it says (and for one that is free anyway).
+   * code — the one the brand's cart has or, before it has a line, the one the
+   * page's campaign gives (`offerFreeCap`) —, up to what it takes off. null
+   * for a rate that costs what it says (and for one that is free anyway).
    */
   private rateFreeBy(price: number, campaignCap: number | null, codeOff: number): 'campaign' | 'code' | null {
     if (!(price > 0)) return null
@@ -3659,8 +4476,11 @@ export class VioProductDetail extends LitElement {
    */
   private pushFreeShippingNote(parts: unknown[]): void {
     const free = this.cartFreeShipping()
-    if (free) parts.push(renderFreeShippingNote(free.code))
-    else if (this.campaignFreeShippingHere()) parts.push(renderFreeShippingNote(null))
+    const code = free ? free.code : null
+    if (!free && !this.campaignFreeShippingHere()) return
+    // The offer design says a plain «Gratis frakt» over the photo: here only what names its code.
+    if (!code && this.offerShown && this.offerLabels().freeShipping) return
+    parts.push(renderFreeShippingNote(code))
   }
 
   /**
@@ -3710,25 +4530,16 @@ export class VioProductDetail extends LitElement {
     }
   }
 
-  /**
-   * The SDK-managed buy group, never split: «Frakt fra…», Vipps / Apple Pay /
-   * the other ways to pay, quantity + «Legg i handlekurv», «Du handler direkte
-   * hos …». The options when they come right before it; then what follows it.
-   */
-  private renderPurchase(optionsInBuy: boolean, rest: ReadonlyArray<DetailSectionId>) {
-    const p = this.product!
-    const shown = this.pickerOptions().length > 0
-    const optionsApart = !optionsInBuy && shown
-    return html`<div class=${optionsApart ? 'purchase options-apart' : 'purchase'}>
-          <div class="buy" part="buy">
-          ${optionsInBuy && shown
-            ? html`<div class="buy-options" part="buy-options">${this.renderOptionPickers(p.options)}</div>`
-            : ''}
-          ${this.renderDeliveryNote()}
-          ${this.methodsPending && this.availableQuantity > 0
-            ? html`<div class="buy-pending" part="buy-pending" role="status" aria-label="Laster betalingsmåter"></div>`
-            : ''}
-          ${this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
+  /** Where the express buttons go while the brand's ways to pay load: the same room, nothing to press yet. */
+  private renderExpressPending() {
+    return this.methodsPending && this.availableQuantity > 0
+      ? html`<div class="buy-pending" part="buy-pending" role="status" aria-label="Laster betalingsmåter"></div>`
+      : nothing
+  }
+
+  /** «Kjøp nå med Vipps», when the brand takes Vipps and there is something to pay for: in the buy zone, or with the pinned row (`pinned-buy`). */
+  private renderVippsButton() {
+    return this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
             ? this.vippsOfficial
               ? html`
                   <vipps-mobilepay-button
@@ -3759,12 +4570,16 @@ export class VioProductDetail extends LitElement {
                     <span class="vipps-badge">vipps</span>
                   </button>
                 `
-            : ''}
-          ${this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
-            ? this.renderVippsNote()
-            : ''}
+            : ''
+  }
 
-          <div class="qty-cta-row" part="quantity-row">
+  /**
+   * Quantity + «Legg i handlekurv»: one row, drawn once — in the buy zone,
+   * under Vipps, or pinned to the bottom of the product page (`pinned-buy`).
+   */
+  private renderQuantityRow() {
+    return html`
+          <div class=${this.cartHintOn ? 'qty-cta-row hinted' : 'qty-cta-row'} part="quantity-row">
             <div class="qty-stepper">
               <button
                 class="qty-btn"
@@ -3799,7 +4614,33 @@ export class VioProductDetail extends LitElement {
                 ? 'Utsolgt'
                 : 'Legg i handlekurv'}
             </button>
+            ${this.cartHintOn ? this.renderCartHint() : nothing}
           </div>
+    `
+  }
+
+  /**
+   * The SDK-managed buy group, never split: «Frakt fra…», Vipps / Apple Pay /
+   * the other ways to pay, quantity + «Legg i handlekurv», «Du handler direkte
+   * hos …». The options when they come right before it; then what follows it.
+   */
+  private renderPurchase(optionsInBuy: boolean, rest: ReadonlyArray<DetailSectionId>) {
+    const p = this.product!
+    const shown = this.pickerOptions().length > 0
+    const optionsApart = !optionsInBuy && shown
+    return html`<div class=${optionsApart ? 'purchase options-apart' : 'purchase'}>
+          <div class="buy" part="buy">
+          ${optionsInBuy && shown
+            ? html`<div class="buy-options" part="buy-options">${this.renderOptionPickers(p.options)}</div>`
+            : ''}
+          ${this.renderDeliveryNote()}
+          ${this.buyPinned ? nothing : this.renderExpressPending()}
+          ${this.buyPinned ? nothing : this.renderVippsButton()}
+          ${this.availableQuantity > 0 && this.hasPrice && this.methodEnabled('vipps')
+            ? this.renderVippsNote()
+            : ''}
+
+          ${this.buyPinned ? nothing : this.renderQuantityRow()}
           ${this.giftInCart
             ? html`<p class="gift-in-cart-note" part="gift-in-cart-note" role="note">${DISCOUNT_TEXT.giftInCart}</p>`
             : nothing}

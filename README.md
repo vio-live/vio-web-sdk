@@ -852,8 +852,9 @@ products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
 produkter», arrows, and one white card per product (image, brand, name, price;
 a product in one of the brand's live promotions shows the promotion's title
 as its tag and the promotion's price, the list price struck out; else a lower
-price shows the one before struck out and **«Salg»**, `sale-label`; a product
-with a free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
+price shows the one before struck out and **«Salg»** as a ribbon across the
+card's top-left corner, `sale-label`; a product with a free delivery says
+**«Gratis frakt»**, `free-shipping-label`) — and the bar that
 shows where the video is and moves it, marked at the seconds a cue brings a
 product up. The product of the current second
 carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
@@ -880,6 +881,64 @@ which would hide the cart): the reel's view is laid over the page as a layer
 at `--vio-reel-z` (90), the page under it does not scroll, and the element
 itself stays where the page put it. `vio:reel-expanded` (`{ expanded }`) says
 when it opens and closes.
+
+**Every reel of the page is one player in full screen.** An article can place
+several reels — one tag each, with the article's own text, product blocks and
+headings between them — and the page writes nothing else:
+
+```html
+<p>…</p>
+<vio-reel experience-id="7"></vio-reel>
+<p>…</p>
+<vio-reel experience-id="8"></vio-reel>
+```
+
+- **In the article** each tag is its own reel, exactly as a tag alone: its
+  videos, its products, its arrows and «1/3» when it has more than one video.
+  A reel with several videos is one block that shows them all; a video that
+  needs a block of its own is a reel of its own.
+- **Covering the screen** — from any tag: by itself, its button, `expanded` —
+  it is **one player with the videos of every `<vio-reel>` of the page**, in
+  the order of the page, each once (the same reel placed twice is in it once).
+  It starts at the video of the tag that opened it, in its place among the
+  page's («8/10»), and is the same ring: after the page's last video comes its
+  first. Closed, the tag is its own reel again, on its own video. Every video
+  keeps what is its reel's: brand and name, texts, products and their prices,
+  time marks. The player does not wait for every reel: it has the ones that
+  have loaded, and one that arrives later takes its place in the order without
+  moving the reader.
+- **The page's first reel says how the player is**: the first tag in the
+  document that has a published reel. Its `player` — full screen or not, when
+  it opens, the first-time hints — and its A/B test hold for every reel of the
+  page; the other reels' own `player` and `experiment` are not read there (a
+  reel alone on another page uses its own). A reel whose document arrives
+  before the first one's waits for it (at most 4 s) before it draws, opens or
+  reports anything. If the first tag has nothing to show, the next one
+  decides; once decided it does not change in that page view.
+- **It opens by itself once for the page**: on load, the first tag; when the
+  reader reaches one, the first tag they stop on. Never a second one, and none
+  after the reader closed it.
+- **One video plays at a time, and the sound is one.** In the article the tag
+  the reader sees most of plays and the others rest (the one that plays keeps
+  its turn until another shows clearly more of itself; a tap on a resting tag
+  gives it the turn). The player that covers the screen is the one that plays.
+  Sound turned on or off in one tag is on or off in all of them.
+- **A reel is asked for once**: its document, its products and their shipping
+  rates, however many tags of the page show it.
+- **Every video is counted as its own reel's, once.** Its events carry its own
+  `experience_id`, `experience_revision`, `video_id` and `video_index`, and the
+  slot of the tag that places it — also when the reader saw it inside the
+  player another tag opened. One `video_start` and one `view_item_list` per
+  video and page view, wherever it played. A reel whose video is on screen in
+  another tag's player for a second has been seen: its `component_impression`
+  is sent then, as its own (its slot, its products), and not again when the
+  reader scrolls to its tag. All of them say the page's A/B test (the first
+  reel's `experiment_id` / `variant_id`), and `experiment_exposure` is sent
+  once, for the first reel.
+
+A `preview` is not one of the page's reels: it decides nothing, joins no
+player and shares no count. A page view ends when its last `<vio-reel>` leaves
+the document (or the address changes): the next one starts clean.
 
 **The sound** is off when a reel starts — a browser starts a video by itself
 only that way — and the corner button turns it on. While the reel covers the
@@ -924,12 +983,15 @@ row, or where the video took it (the product of the current second) — with
 products) — 3.5 s each after a short pause, one at a time. An empty text
 leaves the finger alone. Each is shown once per browser — a mark in
 `localStorage` (`vio.reel-hint.swipe`, `vio.reel-hint.row`,
-`vio.reel-hint.product`: «shown», nothing about the reader); where the
-storage is blocked, once per page view — and not at all to a reader who
-already did it: moved to another video by themselves (a swipe, the arrows; a
-video that ends and hands over does not count), slid the row of products (a
-finger, its arrows; the row the video moves to the product of the second does
-not count), opened a product. The hints are drawings (`pointer-events:
+`vio.reel-hint.product`, `vio.reel-hint.cart`: «shown», nothing about the
+reader); where the storage is blocked, once per page view. Every first-time
+reader gets each one, whatever they did before: a hint is remembered as seen
+only once it has been on screen for 1.5 s, or when the reader does what it
+shows while it shows (moves to another video by themselves, slides the row
+of products, opens a product); one taken away sooner comes back after the
+next pause — three times at most in a page view — and none comes up while
+the videos are under a finger or on their way to the next one. The hints are
+drawings (`pointer-events:
 none`): a touch on one reaches what is under it, the reader's first touch
 anywhere takes the one on screen away, none is a `cta_click`, and nothing
 moves but the drawing — the finger along the row does not slide the row, nor
@@ -942,6 +1004,45 @@ turns them off per reel**: a reel whose document says `player.hints: false`
 shows none (the sound mark is not one of them), and what it did not show is
 not remembered as seen.
 
+**A fourth hint shows how a product goes in the cart**, on the product page
+a card opened: a finger that presses «Legg i handlekurv», with **«Trykk for å
+legge i handlekurven»** above the button (`cart-hint-label`; empty: the
+finger alone). The product page may be the page's own, so the reel does not
+draw it. The card's `vio:product-click` asks for it (`cartHint: true` and
+`cartHintLabel` in its detail), the `<vio-product-detail>` that opens draws
+it over its own button and tells how it went (its
+[`cart-hint`](#options-of-the-detail-and-the-product-cards-032) and
+`vio:cart-hint`), and the reel remembers (`vio.reel-hint.cart`). The rules
+are the other three's: asked for only by a reel that covers the screen, on a
+touch screen, with the hints on in Vio (`player.hints`; in an A/B test, in
+the half whose player has them), never from a `preview`; 3.5 s after a pause
+with the product page at rest; seen once it has been on screen for 1.5 s, or
+when the reader adds to the cart while it shows; a touch takes it away, and
+one taken away unread comes back — on that product page, or on the next one
+a card opens — three times at most in a page view. It waits for a button
+that can be pressed and is in view: not on «Utsolgt», not before the size is
+chosen.
+
+**The product page a card opens has quantity + «Legg i handlekurv», and
+«Kjøp nå med Vipps» under them, pinned to its bottom**, in view from the
+moment it opens — on a phone every buy button is below the photo otherwise,
+and neither the buttons nor the hint are seen until the reader scrolls. The
+card's `vio:product-click` asks for it (`pinnedBuy: true` in its detail) and
+the `<vio-product-detail>` that opens moves them out of its buy zone, see
+[`pinned-buy`](#options-of-the-detail-and-the-product-cards-032); the other
+ways to pay stay in the buy zone. A product opened by anything else on the
+page is laid out as that page has it.
+
+**The same card asks for the offer look** (`showOffer: true` in the detail):
+the labels the reel shows over the video are over the product's photo, the
+countdown is beside the price, and «Kjøp nå med Vipps» is above quantity +
+«Legg i handlekurv» in the pinned bar — see
+[`show-offer`](#options-of-the-detail-and-the-product-cards-032). Under the
+price the page says «Gratis frakt» when the campaign's code frees the delivery,
+and «Frakt & retur» marks «Gratis», over the struck price, each delivery the
+code covers: the cheapest one and those that cost no more. A dearer delivery
+keeps its price.
+
 **How a reel uses the screen is decided in Vio, per reel**, not on the page:
 the editor's «Player» section has one choice — «Full screen», with when it
 opens, or «Standard» — and the published reel carries it (`player`):
@@ -952,7 +1053,9 @@ opens, or «Standard» — and the published reel carries it (`player`):
 | Full screen · When the reader reaches it | `{ fullscreen: true, opens: 'view' }` | The reel plays in the article and covers the screen once most of it is on screen and the page has been at rest for a moment — a reader who only scrolls past is left alone. |
 | Standard | `{ fullscreen: false }` | No expand button, also when the page sets `expanded`. A reel with several videos shows them one below the other, each with its own products and no arrows: the page's scroll moves between them and the one the reader sees most of plays. |
 
-It opens by itself once per visit to the page: closed, it stays in the
+It opens by itself once per visit to the page — on a page with several reels,
+once for all of them, and their settings are the first reel's (see «Every reel
+of the page is one player» above): closed, it stays in the
 article — one video with its arrows — and the expand button opens it again. It
 never opens by itself in the editor's preview, on a page that set
 `no-autoplay`, for a reader who asked for less motion, or over another reel
@@ -1029,6 +1132,13 @@ and reads nothing from the URL. The published reel carries it next to
   no event says both (a `cta_click` that names a detail layout leaves the
   reel's test out). Cart and purchase events do not carry the reel's test:
   they are read against the half through the session of its exposure.
+- **On a page with several reels the test is the first reel's**: every reel
+  of the page gets that half's player and says that `experiment_id` /
+  `variant_id` on its events (each under its own `experience_id`), and one
+  `experiment_exposure` is sent, for the first reel. A test published on
+  another reel of the page is not read there: no half is drawn or kept for
+  it, and nothing of it is reported. To read a test across the reels of a
+  page, group by `experiment_id`, not by `experience_id`.
 - A page on an SDK from before this ignores `experiment`: all its readers get
   the document's own player and report no test.
 
@@ -1051,14 +1161,39 @@ checkout picks the delivery (Kustom) has no rate to speak of, and no card says
 it. The rates are asked once per experience, after the first frame, in one
 request for all the products — none when the surface's snapshot has them —
 and only for a reel the reader is near. `free-shipping-label=""` turns it off:
-no badge and no request.
+no badge and no request. The tag also shows when the page's campaign code frees
+the delivery (see the offer below).
+
+**What the campaign offers, over the video.** Top right of the video, under the
+buttons, the reel says what the reader gets now: **«−25%»** when the product
+shown at this second costs less than before; **«Gratis frakt»** and **«Kjøp nå
+og få en gave»** when Vio says the page's campaign gives them to any cart of
+the brand; and a countdown **«Kampanjen slutter om»** — days, hours, minutes,
+seconds — to the campaign's end date in Vio. It only repeats what Vio says:
+
+- the two labels need the campaign's code to give the gift or the free delivery
+  with no condition (`discount.gift` / `discount.freeShipping` in the bootstrap,
+  exactly `true`), and a brand whose checkout takes discounts;
+- no end date, or one 100 days or more away, shows no countdown; when the time
+  is up it goes away by itself;
+- a reel in the article that has not started shows the campaign's labels, not a
+  product's percentage.
+
+The labels take no touch (a tap goes through to the video) and never cover the
+buttons, the count of videos or the cards: on a narrow or short reel the
+countdown is dropped first (a block 322 px wide or less, a full-screen player
+573 px tall or less), then the labels (235 px / 419 px). The same is read by a
+host that draws its own with `Vio.campaignOffer(sponsorId)` →
+`{ campaignId, gift, freeShipping, endsAt } | null`.
 
 A reader who asked their device for less motion starts the video themselves.
 A video that has no frame after 15 s, or cannot be loaded, says so with
 «Prøv igjen».
 
 A card emits `vio:product-click` with the same detail as a `<vio-product>`
-(plus `experienceId`, `videoId`, `revision`), so `<vio-product-detail>` opens,
+(plus `experienceId`, `videoId`, `revision` — and `cartHint`, `cartHintLabel`
+when the product page is asked for the first-time hint on its add-to-cart
+button, see above), so `<vio-product-detail>` opens,
 the cart and the checkout are the usual ones — over the reel, also when it
 covers the screen — and the video keeps playing. The cart button pauses it.
 
@@ -1078,14 +1213,16 @@ elements and the cart button — to the page.
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
-`products-label` («Direkte kjøp»); `sale-label` («Salg»; `{percent}` in it
-becomes the discount); `free-shipping-label` («Fri frakt»; empty:
-none) — each of the four is what Vio says for the reel when it says it, see
+`products-label` («Direkte kjøp»); `sale-label` («Salg», drawn as the card's
+corner ribbon; a text longer than 8 characters, or one with `{percent}` — which
+becomes the discount — is a tag under the price instead);
+`free-shipping-label` («Gratis frakt»; empty: none) — each of the four is what Vio says for the reel when it says it, see
 below; `unmute-label` («Trykk for lyd», under the sound mark in the middle
 of a reel that covers the screen), `swipe-hint-label` («Sveip opp for neste
-video»), `row-hint-label` («Sveip for flere produkter») and
-`product-hint-label` («Trykk for å se produktet»; the three hints a
-first-time reader on a phone gets) — these four texts are the page's; Vio
+video»), `row-hint-label` («Sveip for flere produkter»),
+`product-hint-label` («Trykk for å se produktet») and `cart-hint-label`
+(«Trykk for å legge i handlekurven», on the product page; the four hints a
+first-time reader on a phone gets) — these five texts are the page's; Vio
 does not set them, it only turns the hints on or off;
 `expanded` (covers the screen; reflected,
 so the page can read and set it; stays false for a reel Vio published with
@@ -1183,9 +1320,11 @@ Rules it keeps, so a page published once never needs republishing:
   experience's theme. Reel-only knobs: `--vio-reel-max-width` (default
   `min(420px, 100%, 86svh·9/16)`), `--vio-reel-height` (`auto`: 9:16 of the
   width), `--vio-reel-radius` and `--vio-reel-card-radius` (`0`),
-  `--vio-reel-card-width` (`78%`, at most 300 px), `--vio-reel-highlight`
+  `--vio-reel-card-width` (`95.3%`, at most 384 px: one card is read at a time
+  and the next peeks at the edge; the card in front, or the one the video
+  shows, is whole and the others are dimmed), `--vio-reel-highlight`
   (`#c5a632`: the frame and dot of the current product, a lowered price,
-  «Salg»), `--vio-reel-video-fit` (`cover`), `--vio-reel-z` (`90`: the layer of
+  the «Salg» ribbon, the «−25%» label over the video), `--vio-reel-video-fit` (`cover`), `--vio-reel-z` (`90`: the layer of
   a reel that covers the screen).
 - **Video.** Cloudflare Stream serves HLS in five qualities. Apple's browsers
   (Safari, everything on iOS) play it with their own player; everywhere else
@@ -1622,6 +1761,10 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `highlights` | — | `[{ icon, title, text }]` (JSON) | The brand's promises under the buy zone. By default the brand's own (dashboard Settings → Brand, sponsor block `highlights`); this list replaces them on the page. Icons: `plane heart shirt truck return leaf star shield mailbox home pin clock`, or an image URL. `detailHighlightsDisplay: 'none'` hides the strip |
 | `delivery-time` | — | text, e.g. `2-5 virkedager` | «Leveringstid …» in «Frakt & retur» for a brand whose rates do not say it (each rate's own text in Commerce — «Leveringstid 1-5 dager» — wins) |
 | `size-guide-url` | — | absolute https URL | A «Størrelsesguide» link beside the size option's name («Størrelse», «Str.», «Size», «Storlek», «Taille», «Größe» — alone or first, as in «Størrelse EU»), opening in a new tab (`rel="noopener noreferrer"`, tracked as `cta_click` `size_guide`). Not https, or no size option: nothing. None by default |
+| `cart-hint` | — | present · absent (default) | Asks for the **first-time hint on «Legg i handlekurv»**: a finger that presses the button, with the text above it. While it is set and a product is open on a touch screen (`pointer: coarse`), the hint comes up after a short pause (0.3 s) whenever the button can be pressed (in stock, its options chosen) and is in view, with no finger on the page and the page at rest or gliding to a stop — a scroll let go does not hold it back once it is slow; it stays 3.5 s, a touch takes it away, and one taken away before it could be read (1.5 s) comes back after the next pause, three times at most. A drawing over the button: it takes no touch, a screen reader does not hear it, it is no `cta_click`, and it is drawn still for a reader who asked for less motion. **The element takes the attribute off again** once the hint has been read, the shopper added to the cart while it showed, it came up for the third time, or the product page closed — one ask is for one product. `vio:cart-hint` (bubbles, composed; React: `onCartHint`) says how it went: `detail.state` is `shown`, `read`, `added` or `dismissed` (taken away unread), with `productId` and `sponsorId`. Who has seen it is not kept by the element — whoever asks remembers: `<vio-reel>` asks by itself with its card's click (`cartHint` in `vio:product-click`) and keeps `vio.reel-hint.cart`, see [Shoppable video](#shoppable-video--vio-reel). Not set: nothing of it exists |
+| `cart-hint-label` | — | text, default `Trykk for å legge i handlekurven` | The text of that hint. Empty: the finger alone |
+| `pinned-buy` | — | present · absent (default) | **Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them, to the bottom of the product page**: they leave the buy zone and stay at the lower edge of the panel while the shopper reads and scrolls (they rest at the end of the page when they get there), so the buttons are in view from the moment the page opens — on a phone they are below the photo otherwise. Each is drawn once: the same parts (`quantity-row`, `add-to-cart`, `buy-vipps`), the same clicks, inside `::part(buy-bar)` — the row first, Vipps under it (a brand without Vipps: the row alone). The other ways to pay, and what the page says about Vipps, stay in the buy zone; a picker that still needs a choice comes to the middle of the page when a button is pressed. With `gallery="carousel"` the row's dots are under the pinned buttons when the page opens on a phone: `--vio-detail-carousel-peek` shows the edge of the next photo. `<vio-reel>` asks for it by itself for the products its cards open (`pinnedBuy` in `vio:product-click`): that ask is for the product the click opens, and the attribute is not set by it. Absent: the row is in the buy zone, under Vipps, as always |
+| `show-offer` | — | present · absent (default) | **The look of a product a reel opens, with what the page's campaign offers.** Over the photo, top left (`::part(offer-badges)`): «−25%» when the price is lower than before, «Gratis frakt» and «Kjøp nå og få en gave» when Vio says the campaign gives them to any cart of the brand; at the end of the price row a countdown «Kampanjen slutter om» to the campaign's end date (none without a date, or with one 100 days or more away; it leaves by itself when the time is up). The photos take the full width, one per swipe, with dots that can be tapped. With `pinned-buy`: «Kjøp nå med Vipps» is **above** quantity + «Legg i handlekurv» in the pinned bar; the photo takes the height the screen leaves (4:5 at most, 240 px at least, shown whole) so the name, the price, the countdown and the delivery line are in view when the page opens; and the first-time hint of `cart-hint` sits above the whole bar, covering no button. A reel's card asks for it (`showOffer: true` in the detail of its `vio:product-click`); a product opened by anything else on the page keeps the page's own look. The data is `Vio.campaignOffer(sponsorId)`, see [the reel](#shoppable-video--vio-reel) |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |

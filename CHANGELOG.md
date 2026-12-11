@@ -16,6 +16,35 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.54.0 — 2026-12-11
+
+The React components set their props again (#223), and three last details of the reel (#224): a lowered price in
+red, a slightly larger video title, and the row of products in proportion to the frame.
+
+### Changed
+- **Reel: a lowered price and its labels are red.** The lowered price on a card, its tag, the «Salg» ribbon and
+  the percentage over the video are red instead of the reel's gold, and so are the lowered price and the
+  percentage on the product page opened from a card (offer design). The red is the page's own
+  `--vio-promo-price-color` when it sets one, otherwise `#c40000`. The frame of the card the video shows now, its
+  dot and the marks on the bar keep `--vio-reel-highlight`; «Gratis frakt» stays green. (#224)
+- **Reel: the video's title is 17 px** in the design's 390 px frame (it was 15), never under 15. (#224)
+- **Reel: the row of products scales with the frame's width.** Its cards and texts measure one pixel per pixel at
+  390 px, less in a narrower frame (never under 78%), and do not grow in a wider one. On a 320 px phone a card is
+  283 × 108 (it was 278 × 132); in a narrow column the row's heading stays on one line. (#224)
+
+### Fixed
+- **React: the components from `@vio-live/web-sdk/react` and `/react/reel` set their props on the element.** The
+  build bundled the server-rendering build of `@lit/react`, which never sets a prop in the browser: a
+  `<VioReel experienceId={2}>` rendered a `<vio-reel>` with no experience (0 px high), and the other components
+  dropped theirs. `check:dist` now fails if that build comes back. (#223)
+
+### ⚠️ Upgrade notes
+- **React hosts: props you passed now arrive.** A page that worked around the bug (rendering `<vio-reel
+  experience-id>` itself, or setting properties through a ref) keeps working; one that passed props it did not
+  mean to will now see them take effect.
+- **Reel: the sale colour changed.** A page whose lowered prices should not be `#c40000` sets
+  `--vio-promo-price-color`.
+
 ## 0.53.0 — 2026-12-11
 
 The reel and the product page (#214, #220) and the cart (#221): a reel that opens full screen by itself and plays

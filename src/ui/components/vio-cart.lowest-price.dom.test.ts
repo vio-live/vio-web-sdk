@@ -115,3 +115,39 @@ describe('any other brand', () => {
     expect(el.shadowRoot!.querySelector('.discount-entry-value')).not.toBeNull()
   })
 })
+
+describe('beside another brand', () => {
+  const OTHER = 8
+  /** The other brand's product: the shop cut it, 279 → 209; its brand strikes the «før-pris». */
+  const MASCARA = { id: 'm', productId: 3, sponsorId: OTHER, brand: 'C', name: 'Mascara', quantity: 1, unitPrice: 209, compareAtPrice: 279, currency: 'NOK', imageUrl: '' }
+
+  it('each line as its own brand draws it; «Du sparer» counts only the cuts the lines strike as a «før-pris»', async () => {
+    vi.mocked(Vio.priceDisplay).mockImplementation(((sponsorId: number) => (sponsorId === SPONSOR ? LOWEST_ON : null)) as any)
+    const el = await mount<CartEl>('vio-cart')
+    el.carts = new Map([
+      [SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [SHORT, LONG], promotions: [PROMO] }],
+      [OTHER, { sponsorId: OTHER, currency: 'NOK', items: [MASCARA] }],
+    ])
+    el.itemCount = 3
+    el.availableMethods = ['Vipps']
+    el.open = true
+    await settle(el)
+    const byName = (name: string) => lines(el).find((n) => text(n.querySelector('.item-name')) === name)!
+    // The brand that shows its lowest price: its lowest price struck, not its «før-pris» (979, 1 999);
+    // the chip all the line saves from it — as in a cart of its own.
+    const short = byName('Mini Dress — S')
+    expect(text(short.querySelector('.item-price s'))).toBe('779 Kr')
+    expect(text(short.querySelector('.item-price .net-price'))).toBe('513 Kr')
+    expect(text(short.querySelector('.promo-chip'))).toBe('PROMO25 −266 Kr')
+    const long = byName('Dress — XS')
+    expect(text(long.querySelector('.item-price s'))).toBe('1 399 Kr')
+    expect(text(long.querySelector('.promo-chip'))).toBe('PROMO25 −425 Kr')
+    // The other brand: its «før-pris», as always.
+    const mascara = byName('Mascara')
+    expect(text(mascara.querySelector('.item-price s'))).toBe('279 Kr')
+    expect(text(mascara.querySelector('.item-price .net-price'))).toBe('209 Kr')
+    // The rows as always (not «Varer»): the mascara's cut (70) and the promotion (171 + 324,75).
+    expect(row(el, '.subtotal-row')).not.toContain('Varer')
+    expect(row(el, '.savings-row')).toBe('Du sparer 565,75 Kr')
+  })
+})

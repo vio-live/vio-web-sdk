@@ -108,6 +108,11 @@ and *when*, and links there.
   gets its start and no more. Not checked on a real iPhone.
 
 ### Fixed
+- **Cart: a brand that shows its lowest price of the last 30 days strikes it beside another brand too.** In a
+  cart with several brands, its lines struck their «før-pris» and its promotion's chip said only what the
+  promotion took off. Each line is now drawn as its own brand draws it alone: the lowest price struck, the chip
+  with all the line saves from it; the other brands' lines as always. The rows under the lines are the usual
+  ones while the cart has another brand, and «Du sparer» does not count that brand's cuts.
 - **Reel analytics: a reel that covers the screen was not counted as seen.** The reel's
   `component_impression` was watched only on its place in the article, so a reel that opens on
   load (its place is below what the page shows) never sent one while the reader was watching it.

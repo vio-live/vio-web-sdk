@@ -1354,8 +1354,12 @@ export class VioCart extends LitElement {
   override render() {
     const isEmpty = this.itemCount === 0
     const sponsorCarts = [...this.carts.values()].filter((c) => c.items.length > 0)
-    // A brand that shows its lowest price: its lines priced from it, as its own cart (lowest-price-cart.ts).
-    const lowest = this.lowestPriceView(sponsorCarts)
+    // A brand that shows its lowest price: its lines priced from it, as in a cart of its own
+    // (lowest-price-cart.ts) — beside another brand too; that brand's lines as always.
+    const lowestLines = this.lowestPriceLines(sponsorCarts)
+    const priced = (item: SponsorCartState['items'][number]) => lowestLines.get(item)?.line ?? item
+    // The rows under the lines as such a brand's own cart has them: only when every brand in it shows it.
+    const lowest = this.lowestPriceView(sponsorCarts, lowestLines)
 
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
@@ -1381,7 +1385,7 @@ export class VioCart extends LitElement {
                       ${this.renderPromotionHints(cart)}
                       ${cart.items.map((item) =>
                         isGiftLine(item) && !this.isPromotionLine(cart, item)
-                          ? this.renderGiftLine(item, lowest?.lines.get(item) ?? item)
+                          ? this.renderGiftLine(item, priced(item))
                           : html`
                           <div class="item">
                             <div class="item-image">
@@ -1395,7 +1399,9 @@ export class VioCart extends LitElement {
                                     this.promotionTitleOf(cart, item),
                                     item,
                                     cart.currency,
-                                    lowest ? lineSaving(lowest.lines.get(item) ?? item, lowest.totals.whole) : undefined,
+                                    lowestLines.has(item)
+                                      ? lineSaving(priced(item), lowest ? lowest.totals.whole : lowestLines.get(item)!.whole)
+                                      : undefined,
                                   )
                                 : ''}
                               <div class="item-row">
@@ -1433,8 +1439,8 @@ export class VioCart extends LitElement {
                                   </button>
                                 </span>
                                 <span class="item-price">${this.isPromotionLine(cart, item)
-                                  ? renderPromotionLinePrice(lowest?.lines.get(item) ?? item)
-                                  : renderLinePrice(lowest?.lines.get(item) ?? item)}</span>
+                                  ? renderPromotionLinePrice(priced(item))
+                                  : renderLinePrice(priced(item))}</span>
                               </div>
                               ${isGiftLine(item) && item.quantity > 1
                                 ? html`<p class="item-note" part="cart-gift-note" role="status">${DISCOUNT_TEXT.giftMaxOne}</p>`
@@ -1888,20 +1894,39 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * The carts' lines priced as a brand that shows its lowest price of the
-   * last 30 days prices them (lowest-price-cart.ts) — when every brand in the
-   * cart shows it (one article is one brand) — and the rows under them;
-   * `null` otherwise: the cart as always.
+   * The lines of every brand that shows its lowest price of the last 30
+   * days, priced as its own cart prices them (lowest-price-cart.ts): the
+   * lowest price struck through, not the «før-pris» — whatever other brand
+   * is in the cart. `whole`: that brand's prices are whole kroner (what a
+   * line saves is said rounded). Other brands' lines are not in it: drawn as
+   * always.
    */
-  private lowestPriceView(carts: ReadonlyArray<SponsorCartState>): {
-    lines: Map<object, SponsorCartState['items'][number]>
-    totals: LowestPriceTotals
-  } | null {
+  private lowestPriceLines(
+    carts: ReadonlyArray<SponsorCartState>,
+  ): Map<object, { line: SponsorCartState['items'][number]; whole: boolean }> {
+    const out = new Map<object, { line: SponsorCartState['items'][number]; whole: boolean }>()
+    for (const cart of carts) {
+      if (!showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart))) continue
+      const lines = cart.items.map((item) => [item, withLowestPrice(item, cart.sponsorId, this.lowestPriceContext(cart))] as const)
+      const whole = lowestPriceTotals(lines.map(([, line]) => line)).whole
+      for (const [item, line] of lines) out.set(item, { line, whole })
+    }
+    return out
+  }
+
+  /**
+   * The rows under the lines as a brand that shows its lowest price has them
+   * («Varer», «Rabatt» with all the lines save, no «Du sparer») — when every
+   * brand in the cart shows it (one article is one brand); `null` otherwise:
+   * the rows as always.
+   */
+  private lowestPriceView(
+    carts: ReadonlyArray<SponsorCartState>,
+    lines: ReadonlyMap<object, { line: SponsorCartState['items'][number] }>,
+  ): { totals: LowestPriceTotals } | null {
     if (carts.length === 0) return null
-    if (!carts.every((cart) => showsLowestPrice(cart.sponsorId, this.lowestPriceContext(cart)))) return null
-    const lines = new Map<object, SponsorCartState['items'][number]>()
-    for (const cart of carts) for (const item of cart.items) lines.set(item, withLowestPrice(item, cart.sponsorId, this.lowestPriceContext(cart)))
-    return { lines, totals: lowestPriceTotals([...lines.values()]) }
+    if (!carts.every((cart) => cart.items.every((item) => lines.has(item)))) return null
+    return { totals: lowestPriceTotals(carts.flatMap((cart) => cart.items.map((item) => lines.get(item)!.line))) }
   }
 
   /** Where a brand's price display is read from: its channel, when the cart knows it. */

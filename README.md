@@ -852,8 +852,9 @@ products of the video — a label (**«Direkte kjøp»**, `products-label`), «3
 produkter», arrows, and one white card per product (image, brand, name, price;
 a product in one of the brand's live promotions shows the promotion's title
 as its tag and the promotion's price, the list price struck out; else a lower
-price shows the one before struck out and **«Salg»**, `sale-label`; a product
-with a free delivery says **«Fri frakt»**, `free-shipping-label`) — and the bar that
+price shows the one before struck out and **«Salg»** as a ribbon across the
+card's top-left corner, `sale-label`; a product with a free delivery says
+**«Gratis frakt»**, `free-shipping-label`) — and the bar that
 shows where the video is and moves it, marked at the seconds a cue brings a
 product up. The product of the current second
 carries **«I videoen nå»** (`cue-label`) and a pulsing frame, and the row of
@@ -1032,6 +1033,16 @@ the `<vio-product-detail>` that opens moves them out of its buy zone, see
 ways to pay stay in the buy zone. A product opened by anything else on the
 page is laid out as that page has it.
 
+**The same card asks for the offer look** (`showOffer: true` in the detail):
+the labels the reel shows over the video are over the product's photo, the
+countdown is beside the price, and «Kjøp nå med Vipps» is above quantity +
+«Legg i handlekurv» in the pinned bar — see
+[`show-offer`](#options-of-the-detail-and-the-product-cards-032). Under the
+price the page says «Gratis frakt» when the campaign's code frees the delivery,
+and «Frakt & retur» marks «Gratis», over the struck price, each delivery the
+code covers: the cheapest one and those that cost no more. A dearer delivery
+keeps its price.
+
 **How a reel uses the screen is decided in Vio, per reel**, not on the page:
 the editor's «Player» section has one choice — «Full screen», with when it
 opens, or «Standard» — and the published reel carries it (`player`):
@@ -1150,7 +1161,30 @@ checkout picks the delivery (Kustom) has no rate to speak of, and no card says
 it. The rates are asked once per experience, after the first frame, in one
 request for all the products — none when the surface's snapshot has them —
 and only for a reel the reader is near. `free-shipping-label=""` turns it off:
-no badge and no request.
+no badge and no request. The tag also shows when the page's campaign code frees
+the delivery (see the offer below).
+
+**What the campaign offers, over the video.** Top right of the video, under the
+buttons, the reel says what the reader gets now: **«−25%»** when the product
+shown at this second costs less than before; **«Gratis frakt»** and **«Kjøp nå
+og få en gave»** when Vio says the page's campaign gives them to any cart of
+the brand; and a countdown **«Kampanjen slutter om»** — days, hours, minutes,
+seconds — to the campaign's end date in Vio. It only repeats what Vio says:
+
+- the two labels need the campaign's code to give the gift or the free delivery
+  with no condition (`discount.gift` / `discount.freeShipping` in the bootstrap,
+  exactly `true`), and a brand whose checkout takes discounts;
+- no end date, or one 100 days or more away, shows no countdown; when the time
+  is up it goes away by itself;
+- a reel in the article that has not started shows the campaign's labels, not a
+  product's percentage.
+
+The labels take no touch (a tap goes through to the video) and never cover the
+buttons, the count of videos or the cards: on a narrow or short reel the
+countdown is dropped first (a block 322 px wide or less, a full-screen player
+573 px tall or less), then the labels (235 px / 419 px). The same is read by a
+host that draws its own with `Vio.campaignOffer(sponsorId)` →
+`{ campaignId, gift, freeShipping, endsAt } | null`.
 
 A reader who asked their device for less motion starts the video themselves.
 A video that has no frame after 15 s, or cannot be loaded, says so with
@@ -1179,9 +1213,10 @@ elements and the cart button — to the page.
 Attributes: `experience-id`; the slot set every element has (`vio-slot`,
 `vio-scope`, `vio-campaign`, `vio-content-id`, `vio-content-title`; its kind is
 `reel`); `currency` (NOK); `no-autoplay`; `cue-label` («I videoen nå»);
-`products-label` («Direkte kjøp»); `sale-label` («Salg»; `{percent}` in it
-becomes the discount); `free-shipping-label` («Fri frakt»; empty:
-none) — each of the four is what Vio says for the reel when it says it, see
+`products-label` («Direkte kjøp»); `sale-label` («Salg», drawn as the card's
+corner ribbon; a text longer than 8 characters, or one with `{percent}` — which
+becomes the discount — is a tag under the price instead);
+`free-shipping-label` («Gratis frakt»; empty: none) — each of the four is what Vio says for the reel when it says it, see
 below; `unmute-label` («Trykk for lyd», under the sound mark in the middle
 of a reel that covers the screen), `swipe-hint-label` («Sveip opp for neste
 video»), `row-hint-label` («Sveip for flere produkter»),
@@ -1285,9 +1320,11 @@ Rules it keeps, so a page published once never needs republishing:
   experience's theme. Reel-only knobs: `--vio-reel-max-width` (default
   `min(420px, 100%, 86svh·9/16)`), `--vio-reel-height` (`auto`: 9:16 of the
   width), `--vio-reel-radius` and `--vio-reel-card-radius` (`0`),
-  `--vio-reel-card-width` (`78%`, at most 300 px), `--vio-reel-highlight`
+  `--vio-reel-card-width` (`95.3%`, at most 384 px: one card is read at a time
+  and the next peeks at the edge; the card in front, or the one the video
+  shows, is whole and the others are dimmed), `--vio-reel-highlight`
   (`#c5a632`: the frame and dot of the current product, a lowered price,
-  «Salg»), `--vio-reel-video-fit` (`cover`), `--vio-reel-z` (`90`: the layer of
+  the «Salg» ribbon, the «−25%» label over the video), `--vio-reel-video-fit` (`cover`), `--vio-reel-z` (`90`: the layer of
   a reel that covers the screen).
 - **Video.** Cloudflare Stream serves HLS in five qualities. Apple's browsers
   (Safari, everything on iOS) play it with their own player; everywhere else
@@ -1727,6 +1764,7 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `cart-hint` | — | present · absent (default) | Asks for the **first-time hint on «Legg i handlekurv»**: a finger that presses the button, with the text above it. While it is set and a product is open on a touch screen (`pointer: coarse`), the hint comes up after a short pause (0.3 s) whenever the button can be pressed (in stock, its options chosen) and is in view, with no finger on the page and the page at rest or gliding to a stop — a scroll let go does not hold it back once it is slow; it stays 3.5 s, a touch takes it away, and one taken away before it could be read (1.5 s) comes back after the next pause, three times at most. A drawing over the button: it takes no touch, a screen reader does not hear it, it is no `cta_click`, and it is drawn still for a reader who asked for less motion. **The element takes the attribute off again** once the hint has been read, the shopper added to the cart while it showed, it came up for the third time, or the product page closed — one ask is for one product. `vio:cart-hint` (bubbles, composed; React: `onCartHint`) says how it went: `detail.state` is `shown`, `read`, `added` or `dismissed` (taken away unread), with `productId` and `sponsorId`. Who has seen it is not kept by the element — whoever asks remembers: `<vio-reel>` asks by itself with its card's click (`cartHint` in `vio:product-click`) and keeps `vio.reel-hint.cart`, see [Shoppable video](#shoppable-video--vio-reel). Not set: nothing of it exists |
 | `cart-hint-label` | — | text, default `Trykk for å legge i handlekurven` | The text of that hint. Empty: the finger alone |
 | `pinned-buy` | — | present · absent (default) | **Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them, to the bottom of the product page**: they leave the buy zone and stay at the lower edge of the panel while the shopper reads and scrolls (they rest at the end of the page when they get there), so the buttons are in view from the moment the page opens — on a phone they are below the photo otherwise. Each is drawn once: the same parts (`quantity-row`, `add-to-cart`, `buy-vipps`), the same clicks, inside `::part(buy-bar)` — the row first, Vipps under it (a brand without Vipps: the row alone). The other ways to pay, and what the page says about Vipps, stay in the buy zone; a picker that still needs a choice comes to the middle of the page when a button is pressed. With `gallery="carousel"` the row's dots are under the pinned buttons when the page opens on a phone: `--vio-detail-carousel-peek` shows the edge of the next photo. `<vio-reel>` asks for it by itself for the products its cards open (`pinnedBuy` in `vio:product-click`): that ask is for the product the click opens, and the attribute is not set by it. Absent: the row is in the buy zone, under Vipps, as always |
+| `show-offer` | — | present · absent (default) | **The look of a product a reel opens, with what the page's campaign offers.** Over the photo, top left (`::part(offer-badges)`): «−25%» when the price is lower than before, «Gratis frakt» and «Kjøp nå og få en gave» when Vio says the campaign gives them to any cart of the brand; at the end of the price row a countdown «Kampanjen slutter om» to the campaign's end date (none without a date, or with one 100 days or more away; it leaves by itself when the time is up). The photos take the full width, one per swipe, with dots that can be tapped. With `pinned-buy`: «Kjøp nå med Vipps» is **above** quantity + «Legg i handlekurv» in the pinned bar; the photo takes the height the screen leaves (4:5 at most, 240 px at least, shown whole) so the name, the price, the countdown and the delivery line are in view when the page opens; and the first-time hint of `cart-hint` sits above the whole bar, covering no button. A reel's card asks for it (`showOffer: true` in the detail of its `vio:product-click`); a product opened by anything else on the page keeps the page's own look. The data is `Vio.campaignOffer(sponsorId)`, see [the reel](#shoppable-video--vio-reel) |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
 | `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |

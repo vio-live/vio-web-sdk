@@ -17,6 +17,18 @@ and *when*, and links there.
 ## Unreleased
 
 ### Changed
+- **Reel: «Salg» is a ribbon across the card's corner, and a free delivery reads «Gratis frakt».** A product
+  with a lower price carries the sale text as a ribbon over the top-left corner of its card instead of a tag under
+  the price; a text longer than 8 characters, or one with `{percent}`, stays a tag as before. The default of
+  `free-shipping-label` is now **«Gratis frakt»** (it was «Fri frakt»), and the tag also shows when the page's
+  campaign code frees the delivery. The editor's placeholder says the same.
+- **Reel: a card is nearly the width of the reel.** `--vio-reel-card-width` defaults to `95.3%`, at most 384 px
+  (it was `78%`, at most 300 px), with 9 px between cards; the card in front — or the one the video shows — is
+  whole and the others are dimmed, so one product is read at a time and the next one peeks at the edge.
+- **Product page: a campaign code's free delivery is said before the cart has a line.** Under the price the line
+  reads «Gratis frakt» (green), and in «Frakt & retur» a delivery the code covers reads «Gratis» over its struck
+  price. A code frees the cheapest delivery and those that cost no more; a dearer one keeps its price. A delivery
+  that costs 0 reads «Gratis» on every page. Colour: `--vio-detail-free-color`.
 - **Reel: every first-time reader is shown each hint.** A hint (swipe to the next video, slide the row of
   products, tap a product) used to be skipped for a reader who had already made that gesture, was remembered as
   seen the moment it came up, and any touch took it away — so a reader who moved fast never saw one. Now each
@@ -92,6 +104,24 @@ and *when*, and links there.
   again for the video on screen (up to three times); only a real refusal (`NotAllowedError`) leaves the play mark.
 
 ### Added
+- **Reel and product page: what the campaign offers is said before there is a cart.** Top right of a reel's
+  video, and over the photo of the product page a reel's card opens: **«−25%»** when the product shown now has a
+  lower price than before, **«Gratis frakt»** and **«Kjøp nå og få en gave»** when Vio says the page's campaign
+  gives them to any cart of the brand, and a countdown **«Kampanjen slutter om»** (days, hours, minutes, seconds)
+  to the campaign's end date in Vio. Nothing is said that Vio does not say: no end date, or one 100 days or more
+  away, shows no countdown; the two labels need the campaign's code to give them with no condition (the bootstrap's
+  `discount.gift` / `discount.freeShipping`, exactly `true`) and a brand whose checkout takes discounts. The
+  countdown goes away by itself when the time is up. On a short or narrow reel the countdown is dropped first,
+  then the labels; they take no touch and never cover the buttons, the count of videos or the cards. See
+  [README → Reel](README.md#shoppable-video--vio-reel) and
+  [the product page's `show-offer`](README.md#options-of-the-detail-and-the-product-cards-032).
+- **`Vio.campaignOffer(sponsorId)`** — `{ campaignId, gift, freeShipping, endsAt } | null`: what the campaign
+  whose code goes on that brand's cart on this page offers, for a host that draws its own labels. `null` before the
+  bootstrap is in, and for a brand with no campaign on the page.
+- **Product page: `show-offer`.** The attribute (and `showOffer: true` in the detail of a `vio:product-click`,
+  which a reel's card sends) gives the page the look above: the labels over the photo (`::part(offer-badges)`), the
+  countdown at the end of the price row, photos the full width with dots to tap, and — with the buy buttons
+  pinned — «Kjøp nå med Vipps» above quantity + «Legg i handlekurv». Without it the page is as before.
 - **Reel: every reel of the page is one player in full screen.** An article places one `<vio-reel>` per reel,
   with its own text between them, and writes nothing else. In the article each tag is its own reel, as before.
   Covering the screen — from any tag — it is one player with the videos of every reel of the page, in the
@@ -217,6 +247,12 @@ and *when*, and links there.
   off per reel**: a reel whose document says `player.hints: false` shows none, and remembers none as seen.
 
 ### ⚠️ Upgrade notes
+- **Reel: three defaults changed.** `free-shipping-label` is «Gratis frakt», `--vio-reel-card-width` is `95.3%`
+  (at most 384 px), and a short `sale-label` is drawn as a corner ribbon. A host that set any of them keeps its
+  own; one that relied on the old look sets `--vio-reel-card-width: 78%` and its own label.
+- **The labels «Gratis frakt» and «Kjøp nå og få en gave» need the backend that says what a campaign's codes
+  give.** Until the bootstrap carries `discount.gift` / `discount.freeShipping`, only the percentage and the
+  countdown show.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

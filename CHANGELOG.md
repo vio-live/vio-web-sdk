@@ -32,7 +32,10 @@ and *when*, and links there.
 - **Cart: each discount code is its own pill, and comes off on its own.** With a gateway that lists a cart's
   codes one by one (`applied_codes`), «Dine rabatter» is a row of pills: one per code («Gratis gave −179 Kr»,
   «Gratis frakt −59 Kr», the code's text or «Kampanjekode», with what it takes off), each with a × that takes
-  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`). The × reads the cart first and sends the
+  only that code off (`Vio.cart.removeAppliedCode(sponsorId, ref)`). A code that takes money off, or gives a
+  gift, AND frees the delivery is two pills — the code's text (or «Kampanjekode», or «Gratis gave») with what
+  it takes off the goods, and «Gratis frakt −59 Kr» — each with its own ×; either takes the whole code off (one removal by its ref) and both go.
+  Each amount is said once, as «Du sparer» counts it. The × reads the cart first and sends the
   ref only while the cart still lists it; Commerce takes the code's gift units off with it, and the cart is
   read again whatever the answer. A pill never takes the whole discount off: one without a ref has no ×. The
   brand's promotions and the campaign's free shipping are pills without a ×; «Ingen aktive rabatter» when only
@@ -299,7 +302,9 @@ and *when*, and links there.
   `::part(cart-gift-line)` sees its price in a column of its own. A page that counted on «Til kassen»
   (`data-vio-cta="checkout"`) in the cart of a Vipps-only brand: it is not there any more, and in any cart it
   shows only once the brand's ways to pay are known. «Du sparer» is bigger than before where a line strikes a
-  før-pris (it counts the cut now), and shows on a cart whose only saving is a cut.
+  før-pris (it counts the cut now), and shows on a cart whose only saving is a cut. A code that takes money off,
+  or gives a gift, and frees the delivery is now two pills (two × that both take the code off): a host that
+  counted the pills, or `discount_remove` clicks per code, sees two for it.
 - **A page with more than one `<vio-reel>` behaves differently from this version on**, with no change to the
   page. (1) Full screen from any of them shows the videos of all of them, not only that tag's. (2) Whether there
   is a full screen, when it opens and the first-time hints are the **first reel's** for every reel of the page:

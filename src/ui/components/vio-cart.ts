@@ -63,7 +63,7 @@ import { DISCOUNT_TEXT, discountPaymentText } from '../discount-texts.js'
 import { DiscountField, discountFieldStyles } from '../discount-field.js'
 import {
   GIFT_ICON,
-  codePill,
+  codePills,
   discountListEntries,
   discountListStyles,
   discountPills,
@@ -1752,12 +1752,13 @@ export class VioCart extends LitElement {
   }
 
   /**
-   * «Dine rabatter» as pills: the promotions that apply, one pill per code of
-   * each cart (`applied_codes`) — its × takes off only that one — and the
-   * free shippings of the brand's promotion and of the campaign; the locked
-   * promotions under them. A cart whose code the list does not name (yet):
-   * one pill for it, without a × — a pill never takes the whole discount
-   * off; the field's «Fjern» does.
+   * «Dine rabatter» as pills: the promotions that apply, the pills of each
+   * code of each cart (`applied_codes`, `codePills`: two for a code that
+   * takes money off or gives a gift AND frees the shipping) — their × takes
+   * off only that code — and the free shippings of the brand's promotion and
+   * of the campaign; the locked promotions under them. A cart whose code the
+   * list does not name (yet): one pill for it, without a × — a pill never
+   * takes the whole discount off; the field's «Fjern» does.
    */
   private renderDiscountPills(
     carts: ReadonlyArray<SponsorCartState>,
@@ -1773,7 +1774,7 @@ export class VioCart extends LitElement {
       const codeShipping = shipping.filter((d) => d?.source === 'CODE')
       if (cart.appliedCodes?.length) {
         for (const code of cart.appliedCodes) {
-          codes.push(codePill(code, { sponsorId: cart.sponsorId, shippingDiscounts: shipping, campaignLabel, currency, amounts }))
+          codes.push(...codePills(code, { sponsorId: cart.sponsorId, shippingDiscounts: shipping, campaignLabel, currency, amounts }))
         }
         // A code's free shipping no code of the list says is its own: shown, not the shopper's to take off alone.
         if (codeShipping.length > 0 && !cart.appliedCodes.some((code) => code.freeShipping)) {
@@ -1807,7 +1808,7 @@ export class VioCart extends LitElement {
     })
   }
 
-  /** A pill's ×: only its code comes off, by its ref — never the cart's whole discount. */
+  /** A pill's ×: only its code comes off, by its ref — never the cart's whole discount; a code's two pills go together. */
   private onRemovePill = async (pill: DiscountPill): Promise<void> => {
     const remove = pill.remove
     if (!remove?.ref || this.pillRemoving !== null || this.discountField.isRemoving()) return

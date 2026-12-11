@@ -5,8 +5,9 @@
  * - «Dine rabatter» as pills when the gateway lists the cart's codes one by
  *   one (`applied_codes`): one per code — «Gratis gave −179 Kr», «Gratis frakt
  *   −59 Kr», a code's text or «Kampanjekode» — each with its × that takes off
- *   only that code; the brand's promotions and the campaign's free shipping
- *   as pills without one. Without the list (a gateway that predates it) the
+ *   only that code; two for a code that takes money off or gives a gift AND
+ *   frees the shipping, either × taking the code off; the brand's promotions
+ *   and the campaign's free shipping as pills without one. Without the list (a gateway that predates it) the
  *   code is one row with «Fjern», as before.
  * - A gift line: «GAVE» over its name, «Følger med kjøpet ditt · 1 stk», its
  *   price struck through and «Gratis»; no steppers, no ×.
@@ -182,6 +183,106 @@ describe('a pill\'s × takes off only its code', () => {
     expect($(el, '.discount-pill-error')!.getAttribute('role')).toBe('alert')
     expect(pills(el)).toEqual(['Gratis gave −179 Kr', 'Gratis frakt −59 Kr'])
     expect(xOf($$(el, '.discount-pill')[1]!)!.disabled).toBe(false)
+  })
+})
+
+describe('a code that takes money off or gives a gift AND frees the shipping: two pills (Angelo, 2026-12-11)', () => {
+  /** A typed code: 240 off the dress and the delivery free. */
+  const MONEY_AND_SHIPPING = { ref: '21', source: 'CODE', code: 'SOMMER20', amount: 240, giftProductIds: [], freeShipping: true }
+  /** The campaign's code: the bag given away and the delivery free. */
+  const GIFT_AND_SHIPPING = { ref: '22', source: 'CAMPAIGN', campaignId: 5, amount: 179, giftProductIds: [42], freeShipping: true }
+  const withMoneyAndShipping = (code: Record<string, unknown> = MONEY_AND_SHIPPING) =>
+    cart([{ ...DRESS, discount: 240, shipping: rate(59) }], { discountCode: code.code, appliedCodes: [code], shippingDiscounts: [CODE_SHIPPING] })
+  const withGiftAndShipping = () =>
+    cart([{ ...DRESS, shipping: rate(59) }, GIFT], { discountSource: 'CAMPAIGN', discountCampaignId: 5, appliedCodes: [GIFT_AND_SHIPPING], shippingDiscounts: [CODE_SHIPPING] })
+  const saved = (el: HTMLElement) => text($(el, '.savings-row'))
+
+  it('the money and the shipping, each its own pill with its amount and its own ×', async () => {
+    const el = await withMoneyAndShipping()
+    expect(pills(el)).toEqual(['SOMMER20 −240 Kr', 'Gratis frakt −59 Kr'])
+    const [money, shipping] = $$(el, '.discount-pill')
+    expect(money!.getAttribute('part')).toBe('discount-pill discount-pill-code')
+    expect(shipping!.getAttribute('part')).toBe('discount-pill discount-pill-shipping')
+    expect(xOf(money!)!.getAttribute('aria-label')).toBe('Fjern rabattkoden SOMMER20')
+    expect(xOf(shipping!)!.getAttribute('aria-label')).toBe('Fjern gratis frakt')
+  })
+
+  it('a campaign\'s code the shopper may not see: «Kampanjekode» and «Gratis frakt»', async () => {
+    const el = await withMoneyAndShipping({ ref: '23', source: 'CAMPAIGN', campaignId: 5, amount: 240, giftProductIds: [], freeShipping: true })
+    expect(pills(el)).toEqual(['Kampanjekode −240 Kr', 'Gratis frakt −59 Kr'])
+    expect($$(el, '.discount-pill-remove')).toHaveLength(2)
+  })
+
+  it('the gift and the shipping: «Gratis gave» and «Gratis frakt», each with its ×', async () => {
+    const el = await withGiftAndShipping()
+    expect(pills(el)).toEqual(['Gratis gave −179 Kr', 'Gratis frakt −59 Kr'])
+    const [gift, shipping] = $$(el, '.discount-pill')
+    expect(xOf(gift!)!.getAttribute('aria-label')).toBe('Fjern gave-rabatt')
+    expect(xOf(shipping!)!.getAttribute('aria-label')).toBe('Fjern gratis frakt')
+  })
+
+  for (const [which, at] of [['the money pill', 0], ['the shipping pill', 1]] as const) {
+    it(`the × on ${which} takes the whole code off — one removal by its ref — and both pills go`, async () => {
+      let done!: (v: unknown) => void
+      const byRef = vi.spyOn(Vio.cart, 'removeAppliedCode').mockImplementation(() => new Promise((resolve) => (done = resolve)) as any)
+      const all = vi.spyOn(Vio.cart, 'removeDiscountCode')
+      const el = await withMoneyAndShipping()
+      xOf($$(el, '.discount-pill')[at]!)!.click()
+      await settle(el)
+
+      expect(byRef).toHaveBeenCalledTimes(1)
+      expect(byRef).toHaveBeenCalledWith(SPONSOR, '21')
+      expect(all).not.toHaveBeenCalled()
+      // Both are the one code: both say it is coming off, and neither × takes another tap.
+      const now = $$(el, '.discount-pill')
+      expect(now.map((pill) => pill.classList.contains('is-removing'))).toEqual([true, true])
+      expect(now.map((pill) => xOf(pill)!.disabled)).toEqual([true, true])
+      xOf(now[1 - at]!)!.click()
+      expect(byRef).toHaveBeenCalledTimes(1)
+
+      done({ removed: true, status: 'removed' })
+      el.carts = new Map([[SPONSOR, { sponsorId: SPONSOR, currency: 'NOK', items: [{ ...DRESS, shipping: rate(59) }], appliedCodes: [], shippingDiscounts: [] }]])
+      await settle(el)
+      await settle(el)
+      expect(pills(el)).toEqual([])
+      expect($(el, '.discount-list')).toBeNull()
+    })
+  }
+
+  it('the gift and shipping code: the × on its shipping pill takes the code off by its ref', async () => {
+    const byRef = vi.spyOn(Vio.cart, 'removeAppliedCode').mockResolvedValue({ removed: true, status: 'removed' } as any)
+    const el = await withGiftAndShipping()
+    xOf($$(el, '.discount-pill')[1]!)!.click()
+    await settle(el)
+    expect(byRef).toHaveBeenCalledTimes(1)
+    expect(byRef).toHaveBeenCalledWith(SPONSOR, '22')
+  })
+
+  it('«Du sparer» does not change: each amount once — 240 + 59 = 299 Kr, as with the two as separate codes', async () => {
+    const one = await withMoneyAndShipping()
+    expect(saved(one)).toBe('Du sparer 299 Kr')
+    unmountAll()
+
+    const two = await cart([{ ...DRESS, discount: 240, shipping: rate(59) }], {
+      discountCode: 'SOMMER20',
+      appliedCodes: [
+        { ref: '31', source: 'CODE', code: 'SOMMER20', amount: 240, giftProductIds: [], freeShipping: false },
+        { ref: '32', source: 'CODE', code: 'FRAKT', amount: 0, giftProductIds: [], freeShipping: true },
+      ],
+      shippingDiscounts: [CODE_SHIPPING],
+    })
+    expect(pills(two)).toEqual(['SOMMER20 −240 Kr', 'Gratis frakt −59 Kr'])
+    expect(saved(two)).toBe('Du sparer 299 Kr')
+  })
+
+  it('«Du sparer» with the gift and shipping code: 179 + 59 = 238 Kr, the pills\' two amounts', async () => {
+    const el = await withGiftAndShipping()
+    expect(saved(el)).toBe('Du sparer 238 Kr')
+  })
+
+  it('a code that only frees the shipping: its shipping pill alone, as before', async () => {
+    const el = await cart([{ ...DRESS, shipping: rate(59) }], { discountSource: 'CAMPAIGN', appliedCodes: [SHIP_CODE], shippingDiscounts: [CODE_SHIPPING] })
+    expect(pills(el)).toEqual(['Gratis frakt −59 Kr'])
   })
 })
 

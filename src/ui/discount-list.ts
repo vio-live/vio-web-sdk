@@ -125,20 +125,31 @@ export interface DiscountPill {
   remove?: { sponsorId: number; ref: string; label: string }
 }
 
-/** What tells one pill's × from another's (its removal in flight, its failure). */
+/**
+ * What tells one pill's × from another's (its removal in flight, its
+ * failure): its code on its cart — the two pills of one code share it, so
+ * both say it is coming off.
+ */
 export function pillKey(remove: NonNullable<DiscountPill['remove']>): string {
   return `${remove.sponsorId}:${remove.ref}`
 }
 
 /**
- * The pill of one code of a cart, from what Commerce says of it: «Gratis
- * gave» for a code that gives a product away, else «Gratis frakt» for the
- * code whose free shipping the cart's is, else its text when the shopper may
- * see it — or `campaignLabel` — with what it takes off: the goods (a gift's
- * value included) and, the code whose free shipping it is, the shipping (the
- * cart's `CODE` entry of `shipping_discounts`).
+ * The pills of one code of a cart, from what Commerce says of it:
+ *
+ * - what it takes off the goods — «Gratis gave» for a code that gives a
+ *   product away, else its text when the shopper may see it, or
+ *   `campaignLabel` — with that amount (a gift's value included);
+ * - «Gratis frakt» for the code whose free shipping the cart's is, with the
+ *   cart's `CODE` entry of `shipping_discounts`.
+ *
+ * A code that does both (Angelo, 2026-12-11): two pills — the goods' and
+ * the shipping's — each with its own × that takes the whole code off (the
+ * same `remove`: one removal by its ref), so both go. Each amount is said
+ * once, as «Du sparer» counts it. A code that only frees the shipping: its
+ * shipping pill alone.
  */
-export function codePill(
+export function codePills(
   code: CartAppliedCode,
   ctx: {
     sponsorId: number
@@ -148,27 +159,32 @@ export function codePill(
     currency?: string
     amounts?: boolean
   },
-): DiscountPill {
-  const off = appliedCodeSaving(code, ctx.shippingDiscounts)
-  const value = ctx.amounts !== false && off > 0 ? minus(off, ctx.currency) : ''
+): DiscountPill[] {
+  const said = (off: number) => (ctx.amounts !== false && off > 0 ? minus(off, ctx.currency) : '')
   const sponsorId = ctx.sponsorId
-  if (code.giftProductIds.length > 0) {
-    return { kind: 'gift', title: DISCOUNT_TEXT.giftPill, value, remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeGiftLabel } }
+  const goods = Math.max(0, Number(code.amount) || 0)
+  const gift = code.giftProductIds.length > 0
+  const pills: DiscountPill[] = []
+  if (gift) {
+    pills.push({ kind: 'gift', title: DISCOUNT_TEXT.giftPill, value: said(goods), remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeGiftLabel } })
+  } else if (goods > 0 || !code.freeShipping) {
+    pills.push({
+      kind: 'code',
+      title: code.code || ctx.campaignLabel,
+      value: said(goods),
+      remove: { sponsorId, ref: code.ref, label: code.code ? `${DISCOUNT_TEXT.fieldRemoveLabel} ${code.code}` : DISCOUNT_TEXT.fieldRemoveLabel },
+    })
   }
   if (code.freeShipping) {
-    return { kind: 'shipping', title: DISCOUNT_TEXT.freeShipping, value, remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeShippingLabel } }
+    const shipping = appliedCodeSaving({ amount: 0, freeShipping: true }, ctx.shippingDiscounts)
+    pills.push({ kind: 'shipping', title: DISCOUNT_TEXT.freeShipping, value: said(shipping), remove: { sponsorId, ref: code.ref, label: DISCOUNT_TEXT.removeShippingLabel } })
   }
-  return {
-    kind: 'code',
-    title: code.code || ctx.campaignLabel,
-    value,
-    remove: { sponsorId, ref: code.ref, label: code.code ? `${DISCOUNT_TEXT.fieldRemoveLabel} ${code.code}` : DISCOUNT_TEXT.fieldRemoveLabel },
-  }
+  return pills
 }
 
 /**
  * The pills, in the order they show: the promotions that apply, the codes
- * (`codes`, one pill each, worked out per cart), the free shippings of the
+ * (`codes`, worked out per cart: `codePills`), the free shippings of the
  * brand's promotion and of the campaign.
  */
 export function discountPills(input: {

@@ -1793,7 +1793,7 @@ whole page through `applyVioTheme` (theme key → custom property). The element 
 | `pinned-buy` | — | present · absent (default) | **Pins quantity + «Legg i handlekurv», and «Kjøp nå med Vipps» under them, to the bottom of the product page**: they leave the buy zone and stay at the lower edge of the panel while the shopper reads and scrolls (they rest at the end of the page when they get there), so the buttons are in view from the moment the page opens — on a phone they are below the photo otherwise. Each is drawn once: the same parts (`quantity-row`, `add-to-cart`, `buy-vipps`), the same clicks, inside `::part(buy-bar)` — the row first, Vipps under it (a brand without Vipps: the row alone). The other ways to pay, and what the page says about Vipps, stay in the buy zone; a picker that still needs a choice comes to the middle of the page when a button is pressed. With `gallery="carousel"` the row's dots are under the pinned buttons when the page opens on a phone: `--vio-detail-carousel-peek` shows the edge of the next photo. `<vio-reel>` asks for it by itself for the products its cards open (`pinnedBuy` in `vio:product-click`): that ask is for the product the click opens, and the attribute is not set by it. Absent: the row is in the buy zone, under Vipps, as always |
 | `show-offer` | — | present · absent (default) | **The look of a product a reel opens, with what the page's campaign offers.** Over the photo: top left (`::part(offer-badges)`) «−25%» when the price is lower than before; bottom left, above the dots of a gallery that has them (`::part(offer-badges-bottom)`, also `offer-badges`), «Gratis frakt» and «Kjøp nå og få gave» when Vio says the campaign gives them to any cart of the brand; at the end of the price row a countdown «Kampanjen slutter om» to the campaign's end date (none without a date, or with one 100 days or more away; it leaves by itself when the time is up). The photos take the full width, one per swipe, with dots that can be tapped. With `pinned-buy`: «Kjøp nå med Vipps» is **above** quantity + «Legg i handlekurv» in the pinned bar; the photo takes the height the screen leaves (4:5 at most, 240 px at least, shown whole) so the name, the price, the countdown and the delivery line are in view when the page opens; and the first-time hint of `cart-hint` sits above the whole bar, covering no button. Drawn whenever the page's campaign has something to say to the brand's shopper now — a gift or free shipping its codes give any cart of the brand, or a countdown to its end — whichever card opens the product, the reel's or the page's own; a reel's card asks for it besides (`showOffer: true` in the detail of its `vio:product-click`), and the attribute draws it for every product. Else the page's own look. The data is `Vio.campaignOffer(sponsorId)`, see [the reel](#shoppable-video--vio-reel) |
 | `carrier-logos` | — | `{ "Bring": "https://…" }` (JSON) | Carrier logos by the name the rate starts with («Bring - Pakke i postkasse»), for rates without their own logo in Commerce (`logo_url`, which wins); otherwise a line icon by the kind of delivery |
-| `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express, the line under the button saying «Betaler hele handlekurven · n varer · total»; or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
+| `vipps-cart-payment` | `vippsCartPayment` | `express` (default) · `checkout` | «Kjøp nå med Vipps» when the brand's cart already has lines: the product is added and the **whole cart** goes to Vipps Express (no line under the button says so since 0.57.0); or (`checkout`) the checkout opens first, Vipps preselected. Also on `<vio-cart>` (its Vipps button) |
 | — | `detailShippingReturnsDisplay` | `block` (default) · `none` | «Frakt & retur»: one row per carrier (logo or icon, carrier, how it delivers, price), the delivery time, the right of withdrawal and the brand's pages |
 | — | `cartHighlightsDisplay` | `grid` (default) · `none` | The brand's promises in the cart, under the ways to pay |
 | — | `paymentMarksDisplay` | `flex` (default) · `none` | The payment logos under the buy buttons of a brand paid with Kustom, in the detail and the cart — see [Price cuts and payment logos](#price-cuts-and-payment-logos--said-before-the-buy-button-042) |
@@ -1978,10 +1978,9 @@ in the light DOM.
 - **`<vio-product-detail>`**: «Kjøp nå med Vipps» adds the product (size, quantity) and starts
   Express for the sponsor's cart. With an **empty** cart that is the product alone (the line
   under the button: «Vipps fyller inn navn og adresse – du godkjenner og betaler i appen»). With
-  **lines already in it**, the whole cart is paid, and the line under the button says so before
-  the tap: «Betaler hele handlekurven · {n} varer · {total}» — n = every unit including this
-  product at the chosen quantity, total = what the cart costs with it (a discount code
-  counted; shipping is chosen in Vipps).
+  **lines already in it**, the whole cart is paid (shipping is chosen in Vipps). No line under the
+  button says so: «Betaler hele handlekurven · {n} varer · {total}» was taken out in 0.57.0. A page
+  that wants every line and the total on screen first sets `vipps-cart-payment="checkout"`.
 
 When the brand has Express off, or the cart cannot have it (several suppliers, digital goods,
 no rate for the country — shopcart answers `express: false` and creates nothing), the checkout
@@ -2246,8 +2245,8 @@ The campaign's and the page's own alike:
   **«Gratis»** when the code gives it away. A gift is **one unit**: its «+» does nothing.
 - **«Rabatt (CODE)  −52 kr»** — **«Rabatt  −52 kr»** for the campaign's code, whose code is
   never shown — between «Sum» (the lines at their list prices) and «Totalt» (what is paid), in
-  the cart, in the checkout's summary and on the receipt — the rows add up. «Totalt», «Betal …
-  med Vipps» and the detail's «Betaler hele handlekurven · … · total» are what is paid. The
+  the cart, in the checkout's summary and on the receipt — the rows add up. «Totalt» and «Betal …
+  med Vipps» are what is paid. The
   receipt after Vipps is read from the checkout that was paid.
 - A cart of the gift alone cannot be paid for: «Legg til et produkt for å få med gaven.»
 - The safety net: a payment Commerce refuses because of the code — the coupon ended between

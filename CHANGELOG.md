@@ -18,9 +18,19 @@ and *when*, and links there.
 
 ### Changed
 
+- **Product page: no line under «Kjøp nå med Vipps» when the brand's cart already has lines.** «Betaler hele
+  handlekurven · n varer · total» (0.35.0, 2026-10-29) is taken out: under the button it was more text than the
+  reader wanted to see (feedback on the Faves article, 2026-12-12). The button still pays the whole cart with Vipps
+  Express. The line for an empty cart («Vipps fyller inn navn og adresse – du godkjenner og betaler i appen») stays.
+
 - **Reel: the finger between videos comes sooner.** The sound mark in the middle of a reel that covers the screen
   stays 3 s instead of 6 (`REEL_SOUND_OFFER_MS`). The first-time hints wait for that mark to go, so «Sveip opp for
   neste video» now comes about 4 s into the video instead of 7. The corner button for the sound is unchanged.
+
+### ⚠️ Upgrade notes
+
+- The whole-cart line under the Vipps button is gone. A page that must show every line and the total before Vipps
+  sets `vipps-cart-payment="checkout"`: the checkout opens first, Vipps preselected.
 
 ### Fixed
 

@@ -3641,7 +3641,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
   const tap = (el: HTMLElement) => root(el).querySelector('.tap') as HTMLButtonElement
   const active = (el: HTMLElement) => (root(el).querySelector('video[data-slot="active"]') ?? root(el).querySelector('video')) as HTMLVideoElement
   const seen = (which: 'swipe' | 'row' | 'product' | 'cart') => localStorage.getItem(reelHintKey(which))
-  /** The reader answered the sound: the hints do not wait for its six seconds. */
+  /** The reader answered the sound: the hints do not wait for its seconds. */
   const afterTheSound = async (el: HTMLElement) => {
     tap(el).click()
     await pass(el, 0)
@@ -3844,7 +3844,7 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     })
   })
 
-  it('a reader who answers the sound does not wait for its six seconds; the texts are the page\'s (`swipe-hint-label`, `product-hint-label`), and an empty one leaves the finger alone', async () => {
+  it('a reader who answers the sound does not wait for its seconds; the texts are the page\'s (`swipe-hint-label`, `product-hint-label`), and an empty one leaves the finger alone', async () => {
     phone()
     const el = await covering({ swipeHintLabel: 'Dra opp', productHintLabel: '' })
     await afterTheSound(el)

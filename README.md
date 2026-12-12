@@ -949,7 +949,7 @@ pausing — inside the tap itself, as a phone asks — for that video and the on
 after it. The mark is a drawing; the button is the video under it, named «Slå
 på lyd» for a keyboard and a screen reader. It ends with the reader's answer —
 that tap, the corner button (a sound they turned off is never offered again),
-a product or the cart opened — or its six seconds, and comes back each time
+a product or the cart opened — or its three seconds, and comes back each time
 the reel takes the screen while the reader has not answered, and when a
 browser takes back a sound the reader had (a phone that starts the next video
 only without it): one tap brings it back. Never in the article, in a

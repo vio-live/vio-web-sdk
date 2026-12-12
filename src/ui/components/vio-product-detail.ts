@@ -27,7 +27,7 @@ import {
   promotionAppliesText,
   promotionConditionText,
 } from '../discount-texts.js'
-import { promotionCartTotal, promotionConditionsMet, type PromotionCheck } from '../../core/promotions.js'
+import { promotionConditionsMet, type PromotionCheck } from '../../core/promotions.js'
 import { priceDisplayView } from '../../core/price-display.js'
 import { priceDisplayStyles, renderPriceDisplay } from '../price-display.js'
 import {
@@ -3390,10 +3390,9 @@ export class VioProductDetail extends LitElement {
       return
     }
     // Vipps pays the sponsor's WHOLE cart — the payment is built on the cart,
-    // not on this product (see buyNow). With lines already in it, the line
-    // under the button says so before the tap: «Betaler hele handlekurven ·
-    // n varer · total» (2026-10-29), and the product is added and the whole
-    // cart goes to Vipps Express. `vipps-cart-payment="checkout"` opens our
+    // not on this product (see buyNow). With lines already in it, the product
+    // is added and the whole cart goes to Vipps Express (the line under the
+    // button that said so, 2026-10-29, was taken out on 2026-12-12). `vipps-cart-payment="checkout"` opens our
     // checkout first instead, every line and the total on screen, Vipps
     // preselected (0.31–0.34; Mote & Livsstil, 2026-10-23: a jumper left in
     // the cart was paid along with the product bought «nå», and only Vipps'
@@ -3518,46 +3517,12 @@ export class VioProductDetail extends LitElement {
   }
 
   /**
-   * What the Vipps button will pay when the brand's cart already has lines
-   * (`express` mode): every unit in the cart plus this product at the chosen
-   * quantity, and their total, as the cart sums it (shipping is chosen in
-   * Vipps). When this purchase gets the brand's promotion, the total is the
-   * one Commerce will charge with it (`promotionCartTotal`: the promotion's
-   * price per unit, rounded as Commerce rounds it, or what the server already
-   * takes off a line when that is more); `total: null` — no amount said —
-   * when it cannot be worked out. null with an empty cart, or in `checkout` mode.
+   * The line under the Vipps button: what happens in the app when it goes
+   * straight there (Express, empty cart). A cart with lines gets no line: the
+   * whole-cart «Betaler hele handlekurven · n varer · total» (2026-10-29) was
+   * taken out on 2026-12-12 (Faves: too much text under the button).
    */
-  private wholeCartToPay(): { units: number; total: number | null; currency: string } | null {
-    if (this.vippsCartMode() !== 'express') return null
-    const cart = Vio.cart.getCart(this.sponsorId)
-    const items = cart?.items ?? []
-    if (items.length === 0) return null
-    // This product is added — unless it is the cart's gift already, which adds
-    // nothing (QA 2026-11-16: the gift's page said «3 varer · 2 625 Kr» for a
-    // cart of 2 and 1 260).
-    const adds = this.giftInCart ? 0 : this.quantity
-    const units = items.reduce((n, i) => n + (Number(i.quantity) || 0), 0) + adds
-    const currency = cart?.currency || this.currency
-    // With the promotion this purchase gets: what Commerce will charge with it, or no amount.
-    const purchase = this.promotionPurchase()
-    if (purchase?.check.met && this.product) {
-      const lines = items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount, currency: i.currency }))
-      lines.push({ productId: this.product.id, quantity: adds, unitPrice: this.unitPrice, discount: 0, currency: this.product.price?.currency_code || currency })
-      return { units, total: promotionCartTotal(lines, purchase.view.promotion, currency), currency }
-    }
-    // The cart's lines as they are paid for (a discount code counted) plus this product at its price.
-    const total = cartNetTotal(items) + this.unitPrice * adds
-    return { units, total, currency }
-  }
-
-  /** The line under the Vipps button: what is paid (a cart with lines) or what happens in the app (Express, empty cart). */
   private renderVippsNote() {
-    const whole = this.wholeCartToPay()
-    if (whole) {
-      return html`<p class="vipps-note vipps-note-cart" part="vipps-note">Betaler hele handlekurven · ${whole.units} varer${whole.total !== null
-        ? ` · ${formatPrice(whole.total, whole.currency)}`
-        : ''}</p>`
-    }
     if (this.vippsGoesStraightToApp()) {
       return html`<p class="vipps-note" part="vipps-note">Vipps fyller inn navn og adresse – du godkjenner og betaler i appen</p>`
     }

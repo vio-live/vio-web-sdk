@@ -186,14 +186,7 @@ describe('vio-product-detail — «Kjøp nå» on the gift\'s own page (QA 2026-
     vi.restoreAllMocks()
   })
 
-  type Detail = HTMLElement & { wholeCartToPay: () => { units: number; total: number } | null; addCurrentToCart: () => unknown }
-
-  it('what Vipps pays is the cart as it is: the gift is not counted a second time', async () => {
-    seedGift()
-    const el = (await openDetail()) as unknown as Detail
-    // The cart: the gift (899, all of it discounted) and a paid 1 299.
-    expect(el.wholeCartToPay()).toMatchObject({ units: 2, total: 1299 })
-  })
+  type Detail = HTMLElement & { addCurrentToCart: () => unknown }
 
   it('a «Kjøp nå» adds nothing to the cart', async () => {
     seedGift()
@@ -203,10 +196,9 @@ describe('vio-product-detail — «Kjøp nå» on the gift\'s own page (QA 2026-
     expect(add).not.toHaveBeenCalled()
   })
 
-  it('another product: counted and added as always', async () => {
+  it('another product: added as always', async () => {
     seedGift(55)
     const el = (await openDetail()) as unknown as Detail
-    expect(el.wholeCartToPay()).toMatchObject({ units: 3, total: 1299 + 899 })
     const add = vi.spyOn(Vio.cart, 'addProduct')
     el.addCurrentToCart()
     expect(add).toHaveBeenCalledTimes(1)

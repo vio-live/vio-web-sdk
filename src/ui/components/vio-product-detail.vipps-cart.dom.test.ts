@@ -4,8 +4,8 @@
  * payment is built on the cart, not on the product. With an empty cart the tap
  * goes straight to Vipps Express with the product. With lines already in the
  * cart (2026-10-29, «el botón de Vipps paga el carrito entero») the product is
- * added and the WHOLE cart goes to Vipps Express — the line under the button
- * said so before the tap («Betaler hele handlekurven · n varer · total», see
+ * added and the WHOLE cart goes to Vipps Express (a line under the button
+ * said so from 2026-10-29 to 2026-12-12, see
  * vio-product-detail.vipps-note.dom.test.ts). `vipps-cart-payment="checkout"`
  * keeps 0.31–0.34: the product is added and the checkout opens first, Vipps
  * preselected (Mote & Livsstil, 2026-10-23: a jumper left in the cart was paid

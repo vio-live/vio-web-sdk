@@ -16,6 +16,16 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Added
+
+- **Reel: the gift with its product.** Under «Kjøp nå og få gave», over the video, the reel can show the product
+  the gift is — its photo, its name, its price struck and «Gratis» (design «Player – variant gave med produkt»).
+  It shows when Vio says which product the campaign's code gives (`discount.giftProductId` in the bootstrap;
+  `Vio.campaignOffer()` returns it as `giftProductId`) and can be turned off per reel in Vio
+  (`player.giftProduct: false`): then, and with a Commerce that does not send the product, the label stands
+  alone as before. On a narrow or low reel the product goes first and its label stays.
+  [README](README.md) → «The gift with its product».
+
 ### Changed
 
 - **Reel: «Gratis frakt» is said once, on the card.** Over the video the reel said «Gratis frakt» again, right

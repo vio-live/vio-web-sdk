@@ -16,6 +16,17 @@ describe('campaignOfferFor — what the page\'s campaign offers before a cart ex
     expect(offer).toEqual({ campaignId: 38, gift: true, freeShipping: true, endsAt: '2026-12-31T22:59:00.000Z' })
   })
 
+  it('names the product the gift is when Commerce says it — a product id, with a gift', () => {
+    const of = (discount: Record<string, unknown>) => campaignOfferFor(boot({ primarySponsor: brand({ discount: { ref: 'abc', ...discount } }) }), 1347, [38])
+    expect(of({ gift: true, giftProductId: 422772 })).toMatchObject({ gift: true, giftProductId: 422772 })
+    // Not said, or not a product id: the gift without its product.
+    expect(of({ gift: true })).not.toHaveProperty('giftProductId')
+    for (const id of ['422772', 0, -4, 12.5, null, { id: 422772 }]) expect(of({ gift: true, giftProductId: id })).not.toHaveProperty('giftProductId')
+    // A product without a gift is nothing to show.
+    expect(of({ giftProductId: 422772 })).not.toHaveProperty('giftProductId')
+    expect(of({ gift: 'true', giftProductId: 422772 })).not.toHaveProperty('giftProductId')
+  })
+
   it('a Commerce that sends only the reference promises nothing, and keeps the end', () => {
     const offer = campaignOfferFor(boot({ endDate: '2026-12-31T22:59:00.000Z', primarySponsor: brand({ discount: { ref: 'abc' } }) }), 1347, [38])
     expect(offer).toEqual({ campaignId: 38, gift: false, freeShipping: false, endsAt: '2026-12-31T22:59:00.000Z' })

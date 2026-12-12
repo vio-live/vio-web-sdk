@@ -95,6 +95,8 @@ const products = [
   product(416053, 'Hair spray', { amount: 299 }),
   product(416056, 'Texture spray', { amount: 199 }),
   product(416057, 'Lip oil', { amount: 150, compare_at: 300 }),
+  // No reel sells it: it is the gift of a campaign's code.
+  product(416099, 'Nude Beauty Double Ended Buffer Brush', { amount: 179 }),
 ]
 
 const rate = (price: number) => ({ id: `r${price}`, name: 'Posten', price, currency: 'NOK', default: true, description: '', logoUrl: '' })
@@ -427,6 +429,100 @@ describe('vio-reel — the offer comes with the page’s bootstrap', () => {
     arrive()
     await rest(el, 6)
     expect(stack(el)).toEqual(['free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
+  })
+})
+
+describe('vio-reel — the gift with its product (design «Player – variant gave med produkt», Angelo 2026-12-12)', () => {
+  /** What the catalogue was asked for, request by request. */
+  const asked = () => (Vio.commerceFor(1338).channel.product.getByIds as ReturnType<typeof vi.fn>).mock.calls.map(([args]) => (args as { product_ids: number[] }).product_ids)
+  const gift = (el: HTMLElement) => root(el).querySelector('.offers .offer-gift')
+  const shown = (el: HTMLElement) => {
+    const card = gift(el)
+    return card ? { name: text(card.querySelector('.og-name')), was: text(card.querySelector('.og-was')), free: text(card.querySelector('.og-free')), photo: card.querySelector('img')?.getAttribute('src') ?? null } : null
+  }
+
+  it('shows the product Commerce names under the gift’s label — asked for once, the label alone until it arrives', async () => {
+    offers(offer({ gift: true, giftProductId: 416099 }))
+    let arrive!: () => void
+    const held = new Promise<void>((resolve) => (arrive = resolve))
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({
+      channel: {
+        product: {
+          getByIds: vi.fn().mockImplementation(async ({ product_ids }: { product_ids: number[] }) => {
+            if (product_ids.includes(416099)) await held
+            return products.filter((p) => product_ids.includes(p.id))
+          }),
+          getShippingRatesByIds: ratesByIds,
+        },
+      },
+    } as any)
+    const el = await watching()
+    // The label is there from the start, without its product.
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    expect(gift(el)).toBeNull()
+    arrive()
+    await rest(el, 6)
+    expect(shown(el)).toMatchObject({ name: 'Nude Beauty Double Ended Buffer Brush', free: 'Gratis', photo: 'https://cdn.test/416099.jpg' })
+    expect(shown(el)!.was).toContain('179')
+    // Still the gift's label, as the head of the card — and the other labels as they were.
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    // One request for the gift, however often the reel is drawn again.
+    await playsTo(el, 8.5)
+    expect(asked().filter((ids) => ids.includes(416099))).toEqual([[416099]])
+    expect(shown(el)).not.toBeNull()
+  })
+
+  it('a gift that one of the reel’s videos sells is not asked for again', async () => {
+    offers(offer({ gift: true, giftProductId: 416053 }))
+    const el = await watching()
+    await rest(el, 4)
+    expect(shown(el)).toMatchObject({ name: 'Hair spray', free: 'Gratis' })
+    expect(asked().some((ids) => ids.length === 1 && ids[0] === 416053)).toBe(false)
+  })
+
+  it('Vio turned it off for the reel (`player.giftProduct`): the label alone, as before, and nothing asked', async () => {
+    offers(offer({ gift: true, giftProductId: 416099 }))
+    published.set(7, reel(7, { player: { fullscreen: true, opens: 'view', giftProduct: false } }))
+    const el = await watching()
+    await rest(el, 4)
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    expect(gift(el)).toBeNull()
+    expect(asked().some((ids) => ids.includes(416099))).toBe(false)
+  })
+
+  it('Commerce does not name the product, or the catalogue does not have it: the label alone', async () => {
+    offers(offer({ gift: true }))
+    const plain = await watching()
+    await rest(plain, 4)
+    expect(gift(plain)).toBeNull()
+    expect(stack(plain)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    unmountAll()
+    resetReelPage()
+    offers(offer({ gift: true, giftProductId: 999999 }))
+    const unknown = await watching()
+    await rest(unknown, 6)
+    expect(gift(unknown)).toBeNull()
+    expect(stack(unknown)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    // Asked once, not again at each drawing.
+    await playsTo(unknown, 8.5)
+    expect(asked().filter((ids) => ids.includes(999999))).toHaveLength(1)
+  })
+
+  it('reads the product from the page’s bootstrap: `discount.giftProductId`', async () => {
+    const brand = { id: 1338, name: 'Faves', commerce: { apiKey: 'k', channelId: '9', paymentMethods: ['vipps'], discountMethods: ['vipps'] }, discount: { ref: 'abc', gift: true, giftProductId: 416099 } }
+    bootstrap = async () => ({ campaign: null, campaigns: [{ id: 12, name: 'Faves Reels', isActive: true, status: 'active', endDate: '2099-01-01T00:00:00.000Z', primarySponsor: brand }] })
+    Vio.init({ apiKey, eventsBase: 'https://events.test', campaignId: 12 })
+    const el = await watching()
+    await rest(el, 6)
+    expect(shown(el)).toMatchObject({ name: 'Nude Beauty Double Ended Buffer Brush', free: 'Gratis' })
+  })
+
+  it('the product goes before the countdown in a block too short for both, and its label stays', () => {
+    expect(css).toMatch(/@container \(max-width: \d+px\) \{\s*\.offers \.og-product \{ display: none; \}/)
+    expect(css).toMatch(/@media \(max-height: \d+px\) \{\s*:host\(\[data-expanded\]\) \.offers \.og-product \{ display: none; \}/)
+    // A window where the countdown still fits may be too low for the product: it goes at a taller one.
+    const low = (what: string) => Number(new RegExp(`@media \\(max-height: (\\d+)px\\) \\{\\s*:host\\(\\[data-expanded\\]\\) \\.offers \\.${what} \\{ display: none`).exec(css)![1])
+    expect(low('og-product')).toBeGreaterThan(low('offer-countdown'))
   })
 })
 

@@ -168,6 +168,7 @@ import {
 import type { AnalyticsCommerce } from '../../core/analytics/analytics-manager.js'
 import {
   activeProductAt,
+  reelShowsGiftProduct,
   brandInitials,
   brandShown,
   productStartAt,
@@ -193,7 +194,7 @@ import { imageSources, primaryImage } from '../../core/images.js'
 import { SlotRegistration } from '../slot-registration.js'
 import { resolveSponsorIdentity } from '../sponsor-identity.js'
 import { badgeStyle, productPromotionView, promotionPriceStyles } from '../promotion-price.js'
-import { OfferClock, offerBadgeStyles, renderCountdown, renderOfferBadges } from '../offer-badges.js'
+import { OfferClock, offerBadgeStyles, renderCountdown, renderOfferBadges, type OfferGiftProduct } from '../offer-badges.js'
 import { percentOff, type CampaignOffer } from '../../core/campaign-offer.js'
 import { DISCOUNT_TEXT } from '../discount-texts.js'
 import { emitCta, trackCtaClicks, type CtaContextFn } from '../cta.js'
@@ -646,12 +647,15 @@ const reelStyles = css`
     display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: calc(100% - 20px);
     pointer-events: none; --vio-offer-align: flex-end; --vio-offer-accent: var(--_sale);
   }
-  .offers .offer-badge, .offers .offer-countdown { font-family: inherit; }
-  /* A block too short for all of it — a narrow column in the article, a low window — keeps the labels: the countdown
-     goes first, before it would reach the count of videos. In a block shorter still nothing is said. */
+  .offers .offer-badge, .offers .offer-countdown, .offers .og-product { font-family: inherit; }
+  /* A block too short for all of it — a narrow column in the article, a low window — keeps the labels: the gift's
+     product goes first (its label stays), then the countdown, before it would reach the count of videos. In a block
+     shorter still nothing is said. */
   .surface { container-type: inline-size; }
   @container (max-width: 322px) { .offers .offer-countdown { display: none; } }
+  @container (max-width: 322px) { .offers .og-product { display: none; } .offers .offer-gift { width: auto; } }
   @container (max-width: 235px) { .offers { display: none; } }
+  @media (max-height: 639px) { :host([data-expanded]) .offers .og-product { display: none; } :host([data-expanded]) .offers .offer-gift { width: auto; } }
   @media (max-height: 573px) { :host([data-expanded]) .offers .offer-countdown { display: none; } }
   @media (max-height: 419px) { :host([data-expanded]) .offers { display: none; } }
   .nav { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -925,6 +929,8 @@ export class VioReel extends LitElement {
   private promotionsTimer: ReturnType<typeof setTimeout> | undefined
   /** Keeps the countdown to the campaign's end right, each second, without drawing the reel again (./offer-badges.ts). */
   private readonly offerClock = new OfferClock(this)
+  /** The products that are a campaign's gift, as asked for (`giftOf`): the product, or null until — or unless — it comes. */
+  private readonly gifts = new Map<string, Product | null>()
   private untrackTaps: (() => void) | null = null
 
   /** The reel's view: in the element's shadow root, or on `document.body` while the reel covers the screen. */
@@ -4845,11 +4851,74 @@ export class VioReel extends LitElement {
       percent: promo ? percentOff(promo.price, promo.before) : reduced ? percentOff(amount, before) : null,
       freeShipping: free && !onCards,
       gift: offer?.gift === true,
+      giftProduct: this.giftOf(video, offer),
     })
     // Every surface drawn at once is of one brand (one below the other, the reel's own): one end for the clock.
     this.offerClock.end = offer?.endsAt ?? null
     const countdown = renderCountdown(this.offerClock.left, 'light')
     return badges === nothing && countdown === nothing ? nothing : html`<div class="offers">${badges}${countdown}</div>`
+  }
+
+  /**
+   * The product the campaign's gift is, under the gift's label (design
+   * «Player – variant gave med produkt», Angelo 2026-12-12): its photo, its
+   * name, what it costs — struck — and «Gratis». Only when Commerce names the
+   * product (`CampaignOffer.giftProductId`) and Vio has not turned it off for
+   * the reel (`player.giftProduct`, the page's first reel's in the page's
+   * player); otherwise the label alone, as before.
+   *
+   * The product is the reel's own when one of its videos sells it; else it is
+   * asked for once, and the label stands alone until it arrives — and for
+   * good when it does not.
+   */
+  private giftOf(video: ExperienceVideo, offer: CampaignOffer | null): OfferGiftProduct | null {
+    const id = offer?.gift === true ? (offer.giftProductId ?? null) : null
+    const doc = this.docOf(video)
+    if (!id || !doc || !reelShowsGiftProduct(this.doc)) return null
+    const key = `${doc.sponsorId}|${doc.campaignId}|${this.currency}|${id}`
+    const host = this.hostOf(video)
+    const p = host.products.get(id) ?? this.gifts.get(key)
+    if (!p) {
+      // The reel's own products first: they may bring it, and the cards come before the gift's photo.
+      if (!host.productsReady) return null
+      if (!this.gifts.has(key)) {
+        this.gifts.set(key, null)
+        // Asked for after this drawing, not in it.
+        queueMicrotask(() => void this.askGift(doc, id, key))
+      }
+      return null
+    }
+    const name = (p.title ?? '').trim()
+    if (!name) return null
+    const amount = Number(p.price?.amount_incl_taxes ?? p.price?.amount)
+    return {
+      name,
+      imageUrl: primaryImageUrl(p) ?? null,
+      price: Number.isFinite(amount) && amount > 0 ? formatPrice(amount, p.price.currency_code) : null,
+    }
+  }
+
+  /** Asks the brand's catalogue for the product a gift is — once for the page, whichever tag gets there first. */
+  private async askGift(doc: Experience, id: number, key: string): Promise<void> {
+    try {
+      const ask = () =>
+        Vio.commerceFor(doc.sponsorId, { campaignId: doc.campaignId }).channel.product.getByIds({ product_ids: [id], currency: this.currency, image_size: 'large' })
+      const shared = this.quiet || doc.preview === true ? '' : this.reelKey(`gift|${key}`, null)
+      let list: Product[]
+      if (shared) {
+        const asked = oncePerPage(shared, ask)
+        // It did not load: the next tag to draw the label asks again.
+        asked.catch(() => forgetOnPage(shared, asked))
+        list = await asked
+      } else list = await ask()
+      const product = list.find((p) => Number(p.id) === id)
+      if (!product) return
+      this.gifts.set(key, product)
+      if (this.isConnected) this.requestUpdate()
+    } catch (err) {
+      // The label says the gift without showing it.
+      this.warn('the product of the campaign’s gift could not be loaded —', err)
+    }
   }
 
   /** Whose video it is — the avatar, else the name's first letters — and what it is called. */

@@ -51,7 +51,7 @@ import {
 import { shippingDescriptionOf } from '../../core/api/commerce.js'
 import { shippingPickedAtCheckout } from '../../core/shipping-at-checkout.js'
 import { campaignFreeShippingAppliesIn, type CampaignFreeShipping } from '../../core/campaign-free-shipping.js'
-import { percentOff, type CampaignOffer } from '../../core/campaign-offer.js'
+import { percentOff, timeLeftUntil, type CampaignOffer } from '../../core/campaign-offer.js'
 import { isPickUpRate } from '../../core/ships-free.js'
 import { OfferClock, hasOfferBadges, offerBadgeStyles, renderCountdown, renderOfferBadges, type OfferBadges } from '../offer-badges.js'
 import {
@@ -251,21 +251,24 @@ export class VioProductDetail extends LitElement {
   /**
    * The product page as the «Produktark» design draws it (Angelo, 2026-12-11),
    * with what the page's campaign offers the brand said on it: over the photo,
-   * how much lower the price is («−25%»), «Gratis frakt» and «Kjøp nå og få
-   * en gave»; at the end of the price row, the countdown to the campaign's
-   * end («Kampanjen slutter om»). With it the photos take the whole width —
-   * no peek of the next, whatever `--vio-detail-carousel-peek` says — with a
-   * dot per photo that can be tapped; «Kjøp nå med Vipps» comes before
-   * quantity + «Legg i handlekurv», in the pinned row too (`pinned-buy`);
-   * and the sizes are the design's. Off by default: the product page of
-   * always.
+   * how much lower the price is («−25%») at the top left, «Gratis frakt» and
+   * «Kjøp nå og få gave» at the bottom left; at the end of the price row, the
+   * countdown to the campaign's end («Kampanjen slutter om»). With it the
+   * photos take the whole width — no peek of the next, whatever
+   * `--vio-detail-carousel-peek` says — with a dot per photo that can be
+   * tapped; «Kjøp nå med Vipps» comes before quantity + «Legg i handlekurv»,
+   * in the pinned row too (`pinned-buy`); and the sizes are the design's.
    *
-   * `<vio-reel>` asks for it by itself for the products it opens (`showOffer`
-   * in its card's `vio:product-click`), as it asks for `pinned-buy`: for the
-   * product the click opens, and the next click says again. A page that wants
-   * it for every product sets the attribute. What the campaign offers is
-   * `Vio.campaignOffer(sponsorId)`, read when drawing. A delivery that is
-   * free is said under the price and in «Frakt & retur» with or without this.
+   * When it is drawn: the page's campaign has something to say to the
+   * brand's shopper now — a gift or free shipping its codes give any cart of
+   * the brand, or a countdown to its end — whichever card opened the product
+   * (the reel's or the page's own); `<vio-reel>` asks for it besides for the
+   * products it opens (`showOffer` in its card's `vio:product-click`), for
+   * the product the click opens; and a page that wants it for every product
+   * sets the attribute. Else the product page of always. What the campaign
+   * offers is `Vio.campaignOffer(sponsorId)`, read when drawing. A delivery
+   * that is free is said under the price and in «Frakt & retur» with or
+   * without this.
    */
   @property({ type: Boolean, attribute: 'show-offer', reflect: true }) showOffer = false
   /** The card whose click opened this product asked for the offer design. */
@@ -1782,6 +1785,9 @@ export class VioProductDetail extends LitElement {
        to itself: nothing of it goes over the bar at the top when the page scrolls. */
     .modal.offer .gallery { isolation: isolate; }
     .gallery-offer { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; pointer-events: none; }
+    /* «Gratis frakt» and the gift: bottom left, above the dots when the gallery has them. */
+    .gallery-offer.bottom { top: auto; bottom: 12px; }
+    .gallery-offer.bottom.over-dots { bottom: 34px; }
     /* A dot per photo, dark on the light box, each with a 22 px target that brings its photo. */
     .modal.offer .carousel-dots { bottom: 8px; gap: 0; z-index: 2; }
     .carousel-dot-hit {
@@ -2869,9 +2875,26 @@ export class VioProductDetail extends LitElement {
     return this.pinnedBuy || this.pinnedBuyAsked
   }
 
-  /** The product page is drawn as the offer design (`show-offer`): the page says so, or the card that opened this product. */
+  /**
+   * The product page is drawn as the offer design (`show-offer`): the page
+   * says so, the card that opened this product asks, or the page's campaign
+   * has something to say to this brand's shopper now — whichever card opened
+   * it, the reel's or the page's own (Faves, 2026-12-12: a product opened
+   * from the article showed nothing of what the video promised).
+   */
   private get offerShown(): boolean {
-    return this.showOffer || this.showOfferAsked
+    return this.showOffer || this.showOfferAsked || this.campaignSpeaks()
+  }
+
+  /**
+   * The page's campaign has something to say to this brand's shopper now: a
+   * gift or free shipping its codes give any cart of the brand, or a countdown
+   * to its end (one under 100 days away). A lower price alone is not enough:
+   * that is the product's, not the campaign's.
+   */
+  private campaignSpeaks(): boolean {
+    const offer = this.campaignOffer()
+    return !!offer && (offer.gift || offer.freeShipping || timeLeftUntil(offer.endsAt) !== null)
   }
 
   /**
@@ -3786,20 +3809,30 @@ export class VioProductDetail extends LitElement {
               </div>`}
             `
           : ''}
-        ${this.renderGalleryOffer()}
+        ${this.renderGalleryOffer(count > 1)}
       </div>
     `
   }
 
   /**
-   * Over the photo, top left (`show-offer`): what the page's campaign offers
-   * on this product. Part of the gallery — it scrolls away with it — and it
-   * takes no touch: a swipe that starts on a label moves the photos.
+   * Over the photo (`show-offer`): what the page's campaign offers on this
+   * product. The percentage top left; «Gratis frakt» and the gift bottom left,
+   * above the dots of a gallery that has them (Faves, 2026-12-12: the longer
+   * labels at the top covered faces and products). Part of the gallery — they
+   * scroll away with it — and they take no touch: a swipe that starts on a
+   * label moves the photos.
    */
-  private renderGalleryOffer() {
+  private renderGalleryOffer(dots = false) {
     if (!this.offerShown) return nothing
     const labels = this.offerLabels()
-    return hasOfferBadges(labels) ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(labels)}</div>` : nothing
+    if (!hasOfferBadges(labels)) return nothing
+    const top: OfferBadges = { percent: labels.percent }
+    const bottom: OfferBadges = { freeShipping: labels.freeShipping, gift: labels.gift }
+    return html`${hasOfferBadges(top)
+      ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(top)}</div>`
+      : nothing}${hasOfferBadges(bottom)
+      ? html`<div class="gallery-offer bottom ${dots ? 'over-dots' : ''}" part="offer-badges offer-badges-bottom">${renderOfferBadges(bottom)}</div>`
+      : nothing}`
   }
 
   /**

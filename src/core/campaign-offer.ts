@@ -1,7 +1,7 @@
 /**
  * What the page's campaign offers a brand's shopper BEFORE the brand's cart
  * has a line — what the reel and the product page say on the video and on
- * the photo: «Gratis frakt», «Kjøp nå og få en gave», «Kampanjen slutter om».
+ * the photo: «Gratis frakt», «Kjøp nå og få gave», «Kampanjen slutter om».
  *
  * The campaign is the one whose code goes on the brand's cart on this page
  * (`discountCampaignFor`), so the page never promises what the cart of that

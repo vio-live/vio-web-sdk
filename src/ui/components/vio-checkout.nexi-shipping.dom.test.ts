@@ -121,6 +121,20 @@ describe('vio-checkout — Nexi shipping choice', () => {
     expect(pick).not.toHaveBeenCalled()
   })
 
+  it('a code that takes the shipping off: the charged rate struck through and «Gratis», as the summary; the other at its price', async () => {
+    const el = await openNexi()
+    // A brand whose Nexi takes its discounts (otherwise a code leaves only Vipps).
+    el.offeredMethodInfo = [{ name: 'Nexi', config: [{ name: 'discounts', value: true }] }]
+    const cart = Vio.cart.getCart(SPONSOR)
+    vi.spyOn(Vio.cart, 'getCart').mockReturnValue({ ...cart, shippingDiscounts: [{ source: 'CODE', code: 'FRIFRAKT', amount: 199, currency: 'NOK' }] } as any)
+    onShipping!(answer('10'))
+    await renderCycles(el)
+    expect(rates(el).map((b) => b.querySelector('.ship-price')?.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '199 KrGratis (FRIFRAKT)',
+      '300 Kr',
+    ])
+  })
+
   it('shows no list when there is a single rate', async () => {
     const el = await openNexi()
     onShipping!(answer('10', { options: [{ id: '10', name: 'Standard', price: 199 }] }))

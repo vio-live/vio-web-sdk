@@ -33,6 +33,19 @@ and *when*, and links there.
   that video says it: a video without products, or a reel whose text for it is off (`free-shipping-label=""`).
   «−25%», the gift and the countdown stay where they were. Nothing to do on the page.
 
+### Fixed
+
+- **Checkout: the rate picked says what a code takes off it.** With a free-shipping code or promotion, the
+  summary's «Frakt» row struck the rate and said «Gratis (FRIFRAKT)», while the button of the same rate in the
+  list above still said «49 Kr». The rate in effect now shows the struck price and what is left (or «Gratis»)
+  in every list of rates of the checkout: our delivery form's, Klarna's express panel and Nexi's. The other
+  rates keep their own price. [README → Free shipping](README.md#free-shipping-suggestions-the-campaign-banner-and-badge-colours-adr-0045)
+
+### ⚠️ Upgrade notes
+
+- A host that patched this into its copy of the SDK (the «.ship-price» of the selected rate) drops the patch
+  with this version.
+
 ## 0.57.0 — 2026-12-12
 
 The finger between videos comes about 4 s into the video instead of 7 (#229); the first-time hints wait while

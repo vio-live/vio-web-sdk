@@ -3199,6 +3199,18 @@ export class VioCheckout extends LitElement {
     return shippingDiscountView(this.shippingInEffect(), Vio.cart.getCart(s.sponsorId)?.shippingDiscounts, s.currency)
   }
 
+  /**
+   * An option's price in a list of rates to pick from. The one in effect shows
+   * what a code or promotion takes off it, as the summary's «Frakt» row does:
+   * the rate struck through and what is left (or «Gratis»). The other options
+   * keep their own price: the discount is worked out for the rate in effect.
+   */
+  private renderShipOptionPrice(price: number, currency: string | undefined, inEffect: boolean) {
+    const discounted = inEffect ? this.shippingDiscounted() : null
+    if (!discounted) return formatShippingPrice(price, currency)
+    return html`${discounted.before ? html`<s class="shipping-before">${discounted.before}</s>` : ''}${discounted.value}`
+  }
+
   override render() {
     return html`
       <div class="backdrop" data-vio-cta="close" data-vio-cta-label="" @click=${this.close}></div>
@@ -4088,7 +4100,7 @@ export class VioCheckout extends LitElement {
               @click=${() => void this.onPickNexiShipping(o.id)}
             >
               <span class="ship-meta"><b>${o.name}</b></span>
-              <span class="ship-price">${formatShippingPrice(o.price, currency)}</span>
+              <span class="ship-price">${this.renderShipOptionPrice(o.price, currency, current === o.id)}</span>
             </button>
           `,
         )}
@@ -4569,7 +4581,11 @@ export class VioCheckout extends LitElement {
                         <b>${o.method || o.name}</b><span>${o.description}</span>
                       </span>
                       <span class="ship-price">
-                        ${formatShippingPrice(o.priceMajor ?? o.price / 100, o.currency || currency)}
+                        ${this.renderShipOptionPrice(
+                          o.priceMajor ?? o.price / 100,
+                          o.currency || currency,
+                          o.id === this.shippingOption?.id,
+                        )}
                       </span>
                     </button>
                   `,
@@ -4806,9 +4822,10 @@ export class VioCheckout extends LitElement {
                               ${o.description ? html`<span>${o.description}</span>` : ''}
                             </span>
                             <span class="ship-price">
-                              ${formatShippingPrice(
+                              ${this.renderShipOptionPrice(
                                 o.priceMajor ?? o.price / 100,
                                 o.currency || this.checkoutState?.currency || 'NOK',
+                                o.id === this.shippingOption?.id,
                               )}
                             </span>
                           </button>

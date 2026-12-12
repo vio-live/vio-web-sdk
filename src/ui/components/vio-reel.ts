@@ -257,8 +257,12 @@ const OPEN_FADE_MS = 240
 const STACK_SWITCH_MARGIN = 0.05
 /** How many times in a row a start the browser cut short is asked again for the same video. */
 const MAX_PLAY_RETRIES = 3
-/** How long the sound is offered in the middle of a reel that covers the screen; after it the corner button is the way. */
-export const REEL_SOUND_OFFER_MS = 6000
+/**
+ * How long the sound is offered in the middle of a reel that covers the screen; after it the corner button is the way.
+ * Three seconds (six until 2026-12-12): the first-time hints wait for this mark to go, and the finger between videos
+ * was coming too late — about seven seconds into the video (Michael, on the Faves article).
+ */
+export const REEL_SOUND_OFFER_MS = 3000
 /** How long a first-time hint (./reel-hints.ts) stays, and the pause before each one. The clock is ./first-time-hint.ts's: the product page's hint follows it too. */
 export const REEL_HINT_MS = HINT_MS
 export const REEL_HINT_REST_MS = HINT_REST_MS

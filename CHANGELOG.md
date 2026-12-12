@@ -16,6 +16,12 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+
+- **Reel: the finger between videos comes sooner.** The sound mark in the middle of a reel that covers the screen
+  stays 3 s instead of 6 (`REEL_SOUND_OFFER_MS`). The first-time hints wait for that mark to go, so «Sveip opp for
+  neste video» now comes about 4 s into the video instead of 7. The corner button for the sound is unchanged.
+
 ### Fixed
 
 - **Reel: the first-time hints wait while something of the page stands over the reel.** A site's cookie dialog

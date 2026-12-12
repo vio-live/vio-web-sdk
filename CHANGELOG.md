@@ -16,6 +16,12 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.57.0 — 2026-12-12
+
+The finger between videos comes about 4 s into the video instead of 7 (#229); the first-time hints wait while
+something of the page covers the reel (#228); no whole-cart line under «Kjøp nå med Vipps» (#232). 0.56.0 and
+0.55.0 were not published on npm: this release carries them too.
+
 ### Changed
 
 - **Product page: no line under «Kjøp nå med Vipps» when the brand's cart already has lines.** «Betaler hele

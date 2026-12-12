@@ -16,6 +16,12 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.56.0 — 2026-12-12
+
+The product page shows what the campaign offers whichever card opens the product; the gift label is shorter;
+on the product page «Gratis frakt» and the gift move to the bottom left of the photo; `--vio-price-font` sets the
+reel card's price typeface (#230). 0.55.0 was not published on npm: this release carries it too.
+
 ### Changed
 - **Offer labels: «Kjøp nå og få gave».** The gift label is shorter (it was «Kjøp nå og få en gave»): on the video
   and over the photo it covered faces and products. Same on the reel and on the product page.

@@ -12,10 +12,11 @@ import { VioReel } from './vio-reel.js'
 /**
  * What the campaign offers, in the player (design «Player – mobil», Angelo
  * 2026-12-11): a stack of labels over the video, top right, about the product
- * the video shows now — how much lower its price is, «Gratis frakt», the gift
- * — and the countdown to the campaign's end; on the cards, «Salg» as a ribbon
- * across the corner and the free delivery under the price; one card in front
- * and the next one dimmed. The labels and the clock themselves:
+ * the video shows now — how much lower its price is, the gift — and the
+ * countdown to the campaign's end; on the cards, «Salg» as a ribbon across
+ * the corner and the free delivery under the price; one card in front and the
+ * next one dimmed. «Gratis frakt» is the cards' to say (2026-12-12): over the
+ * video only when no card of the video says it. The labels and the clock themselves:
  * ../offer-badges.dom.test.ts; what a campaign offers:
  * ../../core/campaign-offer.test.ts.
  *
@@ -202,12 +203,13 @@ const says = (selector: string) =>
     .join(' ')
 
 describe('vio-reel — what the campaign offers, over the video', () => {
-  it('speaks of the product the video shows now: how much lower its price is, the free delivery and the gift of the campaign', async () => {
+  it('speaks of the product the video shows now: how much lower its price is and the gift of the campaign — the free delivery is on the cards', async () => {
     const asked = offers(offer({ gift: true, freeShipping: true }))
     const el = await watching()
     expect(cards(el)[0]!.classList.contains('current')).toBe(true)
-    // 524 → 400 is 23.7 % lower.
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
+    // 524 → 400 is 23.7 % lower. «Gratis frakt» is not said twice: each card under the video says it.
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    expect(cards(el).map((c) => text(c.querySelector('.tags .free')))).toEqual(['Gratis frakt', 'Gratis frakt'])
     // The campaign is the page's for the brand of the reel.
     expect(asked).toHaveBeenCalledWith(1338)
     // Under the buttons, on the surface — not on the strip the finger moves, nor in the header's own row.
@@ -226,15 +228,48 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     expect(stack(el)).toEqual(['gift: Kjøp nå og få gave'])
   })
 
-  it('a delivery that is free by the product’s own rates is said too, with no code of the campaign', async () => {
+  it('a delivery that is free by the product’s own rates is its card’s to say too, with no code of the campaign', async () => {
     ratesByIds.mockResolvedValue(new Map<number, unknown>([[416052, [rate(0)]], [416053, [rate(59)]]]))
     offers(offer())
     const el = await watching()
     expect(ratesByIds).toHaveBeenCalledTimes(1)
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt'])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%'])
+    expect(cards(el).map((c) => text(c.querySelector('.tags .free')) || null)).toEqual(['Gratis frakt', null])
     // The hair spray's delivery costs.
     await playsTo(el, 8.5)
     expect(stack(el)).toBeNull()
+  })
+
+  it('the campaign’s «Gratis frakt» stays over the video when the reel’s cards do not say it: their text is off', async () => {
+    offers(offer({ freeShipping: true }))
+    const el = await watching(7, { freeShippingLabel: '' })
+    expect(cards(el).map((c) => c.querySelector('.tags .free'))).toEqual([null, null])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt'])
+  })
+
+  it('nor is it said over the video while the cards are still loading — it does not come and go as they arrive', async () => {
+    offers(offer({ freeShipping: true }))
+    let arrive!: () => void
+    const held = new Promise<void>((resolve) => (arrive = resolve))
+    // The catalogue holds its answer: the cards are their shapes meanwhile.
+    vi.spyOn(Vio, 'commerceFor').mockReturnValue({
+      channel: {
+        product: {
+          getByIds: vi.fn().mockImplementation(async ({ product_ids }: { product_ids: number[] }) => {
+            await held
+            return products.filter((p) => product_ids.includes(p.id))
+          }),
+          getShippingRatesByIds: ratesByIds,
+        },
+      },
+    } as any)
+    const el = await watching()
+    expect(cards(el).every((c) => c.classList.contains('loading'))).toBe(true)
+    expect(root(el).querySelector('.offers [data-offer="free-shipping"]')).toBeNull()
+    arrive()
+    await rest(el, 6)
+    expect(cards(el).map((c) => text(c.querySelector('.tags .free')))).toEqual(['Gratis frakt', 'Gratis frakt'])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%'])
   })
 
   it('says nothing when nothing is true — no stack at all', async () => {
@@ -252,7 +287,7 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     expect(countdown(el)).toBeNull()
   })
 
-  it('a video that shows no product says only what is the campaign’s', async () => {
+  it('a video that shows no product says only what is the campaign’s — and, with no card to say it, the free delivery', async () => {
     offers(offer({ gift: true, freeShipping: true }))
     const el = await watching(9)
     expect(cards(el)).toHaveLength(0)
@@ -294,7 +329,8 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     for (let i = 0; i < 4; i++) for (const tag of [seven, eight]) await settle(tag)
     expect(text(root(seven).querySelector('.title'))).toBe('Other')
     expect(asked).toHaveBeenLastCalledWith(1400)
-    expect(stack(seven)).toEqual(['percent: Rabatt −50%', 'free-shipping: Gratis frakt'])
+    // Its delivery is free by its campaign: said on its card, not over the video.
+    expect(stack(seven)).toEqual(['percent: Rabatt −50%'])
   })
 
   it('one below the other, only the video that plays has a product it shows now; the others say what is the campaign’s', async () => {
@@ -372,8 +408,8 @@ describe('vio-reel — the offer comes with the page’s bootstrap', () => {
     bootstrap = async () => page
     Vio.init({ apiKey, eventsBase: 'https://events.test', campaignId: 12 })
     const el = await watching()
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
-    // And each card says the delivery is free.
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
+    // Each card says the delivery is free: the video does not say it again.
     expect(cards(el).map((c) => text(c.querySelector('.free')))).toEqual(['Gratis frakt', 'Gratis frakt'])
   })
 

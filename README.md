@@ -1170,12 +1170,15 @@ the delivery (see the offer below).
 
 **What the campaign offers, over the video.** Top right of the video, under the
 buttons, the reel says what the reader gets now: **«−25%»** when the product
-shown at this second costs less than before; **«Gratis frakt»** and **«Kjøp nå
-og få gave»** when Vio says the page's campaign gives them to any cart of
-the brand; and a countdown **«Kampanjen slutter om»** — days, hours, minutes,
-seconds — to the campaign's end date in Vio. It only repeats what Vio says:
+shown at this second costs less than before; **«Kjøp nå og få gave»** when Vio
+says the page's campaign gives it to any cart of the brand; and a countdown
+**«Kampanjen slutter om»** — days, hours, minutes, seconds — to the campaign's
+end date in Vio. **«Gratis frakt»** is said on the product cards under the
+video, not over it: the label over the video comes only when no card of that
+video says it (a video without products, or a reel with
+`free-shipping-label=""`). It only repeats what Vio says:
 
-- the two labels need the campaign's code to give the gift or the free delivery
+- the gift and the free delivery need the campaign's code to give them
   with no condition (`discount.gift` / `discount.freeShipping` in the bootstrap,
   exactly `true`), and a brand whose checkout takes discounts;
 - no end date, or one 100 days or more away, shows no countdown; when the time

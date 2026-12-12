@@ -4821,20 +4821,29 @@ export class VioReel extends LitElement {
    * What the campaign offers, over the video under the buttons (design
    * «Player – mobil», 2026-12-11; ./offer-badges.ts). The labels speak of the
    * product the video shows now — the card marked «I videoen nå»: how much
-   * lower its price is, as its card has it; whether its delivery is free, by
-   * a code of the campaign or by its own rates; and the campaign's gift. Then
+   * lower its price is, as its card has it; and the campaign's gift. Then
    * the countdown to the campaign's end. A video that shows no product says
    * only what is the campaign's. One below the other, only the video that
    * plays has a product it shows now.
+   *
+   * «Gratis frakt» — by a code of the campaign or by the product's own rates —
+   * is the cards' to say (Angelo, 2026-12-12: the label over the video said
+   * again what the card under it says). It stands over the video only when no
+   * card of this video says it: a video without cards, a reel whose text for
+   * it is off (`free-shipping-label=""`, or `''` from Vio).
    */
   private renderOffers(video: ExperienceVideo, on: boolean, offer: CampaignOffer | null) {
     const host = this.hostOf(video)
     const id = on ? this.cueProductId : null
     const p = id === null || !video.products.some((ref) => ref.productId === id) ? undefined : host.products.get(id)
     const { promo, amount, before, reduced } = this.pricesOf(this.docOf(video), id ?? 0, p)
+    const free = offer?.freeShipping === true || (!!p && host.shipsFree.has(id!))
+    // The cards that say it (./renderCard): every card of a free campaign, the card of a product delivered for free.
+    // Cards still loading count — they say it once they are there — so the label does not come and go as they load.
+    const onCards = !!this.labelOf('freeShipping', video) && this.cardsOf(video).length > 0
     const badges = renderOfferBadges({
       percent: promo ? percentOff(promo.price, promo.before) : reduced ? percentOff(amount, before) : null,
-      freeShipping: offer?.freeShipping === true || (!!p && host.shipsFree.has(id!)),
+      freeShipping: free && !onCards,
       gift: offer?.gift === true,
     })
     // Every surface drawn at once is of one brand (one below the other, the reel's own): one end for the clock.

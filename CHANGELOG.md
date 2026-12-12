@@ -16,6 +16,13 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Changed
+
+- **Reel: «Gratis frakt» is said once, on the card.** Over the video the reel said «Gratis frakt» again, right
+  above the product card that says it under its price. The label over the video now comes only when no card of
+  that video says it: a video without products, or a reel whose text for it is off (`free-shipping-label=""`).
+  «−25%», the gift and the countdown stay where they were. Nothing to do on the page.
+
 ## 0.57.0 — 2026-12-12
 
 The finger between videos comes about 4 s into the video instead of 7 (#229); the first-time hints wait while

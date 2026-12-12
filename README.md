@@ -2419,7 +2419,9 @@ hint (all exported, pure).
   «Fjern», like any code) or the brand's automatic free-shipping promotion (`kind:
   "free_shipping"` in `commerce.promotions`: no badge or price on products). The cart's and the
   checkout's «Frakt» row strikes the price and says «Gratis (FRIFRAKT)» / «Gratis (TITTEL)»; the
-  total leaves it out. Like any discount, only the ways to pay that take discounts can pay. A
+  total leaves it out. In the checkout's list of rates to pick from (our form's, Klarna's express
+  panel and Nexi's), the rate in effect says the same over its button; the other rates keep their
+  own price. Like any discount, only the ways to pay that take discounts can pay. A
   cart close to it: «Handle for 120 Kr til for gratis frakt.»
 - **The pill and the lines, as the brand's own cart** — the pill is a padlock, the title and
   «Tilgjengelig» («Spar X» only above 500 kr, while no line has it yet); the lead line ends with

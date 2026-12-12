@@ -999,7 +999,11 @@ send the video to another product's moment. Only where a finger points
 (`pointer: coarse` — with a mouse the arrows are in sight); never in the
 article, in a `preview`, in a reel whose videos stand one below the other,
 over a pause or the wait for a video, or under a product, the cart or the
-checkout. A reader who asked for less motion gets them drawn still. **Vio
+checkout. Nor while something of the page stands over the reel — the site's
+cookie dialog, which comes on a first visit too: the hints wait, unseen and
+not remembered, and start after their pause once it is gone (the reel looks
+at what is in front of it, down the middle of the screen, every 0.4 s while
+a hint waits). A reader who asked for less motion gets them drawn still. **Vio
 turns them off per reel**: a reel whose document says `player.hints: false`
 shows none (the sound mark is not one of them), and what it did not show is
 not remembered as seen.

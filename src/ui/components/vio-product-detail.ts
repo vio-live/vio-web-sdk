@@ -1782,6 +1782,9 @@ export class VioProductDetail extends LitElement {
        to itself: nothing of it goes over the bar at the top when the page scrolls. */
     .modal.offer .gallery { isolation: isolate; }
     .gallery-offer { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; pointer-events: none; }
+    /* «Gratis frakt» and the gift: bottom left, above the dots when the gallery has them. */
+    .gallery-offer.bottom { top: auto; bottom: 12px; }
+    .gallery-offer.bottom.over-dots { bottom: 34px; }
     /* A dot per photo, dark on the light box, each with a 22 px target that brings its photo. */
     .modal.offer .carousel-dots { bottom: 8px; gap: 0; z-index: 2; }
     .carousel-dot-hit {
@@ -3786,20 +3789,30 @@ export class VioProductDetail extends LitElement {
               </div>`}
             `
           : ''}
-        ${this.renderGalleryOffer()}
+        ${this.renderGalleryOffer(count > 1)}
       </div>
     `
   }
 
   /**
-   * Over the photo, top left (`show-offer`): what the page's campaign offers
-   * on this product. Part of the gallery — it scrolls away with it — and it
-   * takes no touch: a swipe that starts on a label moves the photos.
+   * Over the photo (`show-offer`): what the page's campaign offers on this
+   * product. The percentage top left; «Gratis frakt» and the gift bottom left,
+   * above the dots of a gallery that has them (Faves, 2026-12-12: the longer
+   * labels at the top covered faces and products). Part of the gallery — they
+   * scroll away with it — and they take no touch: a swipe that starts on a
+   * label moves the photos.
    */
-  private renderGalleryOffer() {
+  private renderGalleryOffer(dots = false) {
     if (!this.offerShown) return nothing
     const labels = this.offerLabels()
-    return hasOfferBadges(labels) ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(labels)}</div>` : nothing
+    if (!hasOfferBadges(labels)) return nothing
+    const top: OfferBadges = { percent: labels.percent }
+    const bottom: OfferBadges = { freeShipping: labels.freeShipping, gift: labels.gift }
+    return html`${hasOfferBadges(top)
+      ? html`<div class="gallery-offer" part="offer-badges">${renderOfferBadges(top)}</div>`
+      : nothing}${hasOfferBadges(bottom)
+      ? html`<div class="gallery-offer bottom ${dots ? 'over-dots' : ''}" part="offer-badges offer-badges-bottom">${renderOfferBadges(bottom)}</div>`
+      : nothing}`
   }
 
   /**

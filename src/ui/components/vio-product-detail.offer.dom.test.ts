@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * `show-offer`: the product page drawn as the offer design — the labels over
- * the photo («−25%», «Gratis frakt», «Kjøp nå og få en gave»), the countdown
+ * the photo («−25%», «Gratis frakt», «Kjøp nå og få gave»), the countdown
  * to the campaign's end beside the price, and «Kjøp nå med Vipps» above the
  * quantity row in the pinned bar. A page asks with the attribute; a reel's
  * card asks for the product it opens, with its click. A page that does not
@@ -211,6 +211,36 @@ describe('vio-product-detail — the offer design (`show-offer`)', () => {
     expect(over.closest('.gallery')).not.toBeNull()
     expect(labels(el)).toEqual(['percent', 'free-shipping', 'gift'])
     expect(text(over.querySelector('[data-offer="percent"]'))).toBe('Rabatt −25%')
+  })
+
+  it('the percentage at the top left; «Gratis frakt» and the gift a stack at the bottom left, above the dots (Faves, 2026-12-12)', async () => {
+    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL })
+    const el = await open({}, { showOffer: true })
+    const top = root(el).querySelector('.gallery-offer:not(.bottom)')!
+    const bottom = root(el).querySelector('.gallery-offer.bottom')!
+    expect([...top.querySelectorAll('.offer-badge')].map((b) => b.getAttribute('data-offer'))).toEqual(['percent'])
+    expect([...bottom.querySelectorAll('.offer-badge')].map((b) => b.getAttribute('data-offer'))).toEqual(['free-shipping', 'gift'])
+    expect(bottom.getAttribute('part')).toBe('offer-badges offer-badges-bottom')
+    expect(text(bottom.querySelector('[data-offer="gift"]'))).toBe('Kjøp nå og få gave')
+    expect(bottom.classList.contains('over-dots')).toBe(!!root(el).querySelector('.carousel-dots'))
+    const css = [(VioProductDetail as any).styles].flat(Infinity).map((s: any) => s.cssText).join('\n') as string
+    expect(css).toContain('.gallery-offer.bottom { top: auto; bottom: 12px; }')
+    expect(css).toContain('.gallery-offer.bottom.over-dots { bottom: 34px; }')
+  })
+
+  it('no percentage: only the bottom stack; nothing the campaign gives: only the top one', async () => {
+    product = fullPrice
+    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL })
+    const el = await open({}, { showOffer: true })
+    expect(root(el).querySelector('.gallery-offer:not(.bottom)')).toBeNull()
+    expect(labels(el)).toEqual(['free-shipping', 'gift'])
+    unmountAll()
+
+    product = onSale
+    facade().cachedBootstrap = boot({ discount: { ref: 'abc' } })
+    const pct = await open({}, { showOffer: true })
+    expect(root(pct).querySelector('.gallery-offer.bottom')).toBeNull()
+    expect(labels(pct)).toEqual(['percent'])
   })
 
   it('the thumbnails gallery carries them too, over its main photo', async () => {

@@ -3,7 +3,7 @@
  * page over the photo (design «Player – mobil» / «Produktark», 2026-12-11):
  *
  * - a stack of labels: how much lower the price is («−25%»), «Gratis frakt»
- *   and «Kjøp nå og få en gave»;
+ *   and «Kjøp nå og få gave»;
  * - the countdown to the campaign's end, «Kampanjen slutter om», in days,
  *   hours, minutes and seconds.
  *
@@ -21,7 +21,7 @@ import { timeLeftUntil, type TimeLeft } from '../core/campaign-offer.js'
 /** The texts, in bokmål; the labels are set in capitals by their style. */
 export const OFFER_TEXT = {
   freeShipping: 'Gratis frakt',
-  gift: 'Kjøp nå og få en gave',
+  gift: 'Kjøp nå og få gave',
   /** Read out before the percentage: «Rabatt 25 %». */
   percentSpoken: 'Rabatt',
   endsIn: 'Kampanjen slutter om',

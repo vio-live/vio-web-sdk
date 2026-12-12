@@ -36,7 +36,7 @@ describe('renderOfferBadges', () => {
     expect(labels.map((l) => l.getAttribute('data-offer'))).toEqual(['percent', 'free-shipping', 'gift'])
     expect(text(labels[0])).toBe('Rabatt −25%')
     expect(text(labels[1])).toBe('Gratis frakt')
-    expect(text(labels[2])).toBe('Kjøp nå og få en gave')
+    expect(text(labels[2])).toBe('Kjøp nå og få gave')
   })
 
   it('draws nothing when nothing is true', async () => {

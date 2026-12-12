@@ -7,7 +7,7 @@ import { SHELL_ATTR, resetCommerceShell } from '../commerce-shell.js'
 import { pageScrollLocks } from '../page-scroll-lock.js'
 import { connectionHeld, resetConnection } from '../../core/connection.js'
 import { resetHlsPrefetch } from '../hls.js'
-import { REEL_HINT_MS, REEL_HINT_REST_MS, REEL_HINT_SEEN_MS, REEL_HINT_TRIES, REEL_SOUND_OFFER_MS } from './vio-reel.js'
+import { REEL_COVER_WATCH_MS, REEL_HINT_MS, REEL_HINT_REST_MS, REEL_HINT_SEEN_MS, REEL_HINT_TRIES, REEL_SOUND_OFFER_MS } from './vio-reel.js'
 import { reelHintKey, resetReelHints } from './reel-hints.js'
 
 /** jsdom here has no usable localStorage (opaque origin): a Map stands in. */
@@ -3759,6 +3759,89 @@ describe('vio-reel — a first-time reader on a phone is shown, once, that a fin
     expect(marks(el)).toBe(0)
     expect(taps()).toEqual([])
     expect((el as any).playing).toBe(true)
+  })
+
+  describe('something of the page stands over the reel — the site\'s cookie dialog (Angelo, 2026-12-12: «nunca me salió»)', () => {
+    /** What the browser says is in front, down the middle of the screen: the page's dialog, or the reel's own view. */
+    let dialog: HTMLElement | null = null
+    let asked = 0
+    const had = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    const front = (el: HTMLElement) => {
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => {
+          asked++
+          return dialog ?? ((el as any).stage as HTMLElement)
+        },
+      })
+    }
+    beforeEach(() => {
+      asked = 0
+      dialog = document.createElement('div')
+      document.body.appendChild(dialog)
+    })
+    afterEach(() => {
+      dialog?.remove()
+      dialog = null
+      if (had) Object.defineProperty(document, 'elementFromPoint', had)
+      else delete (document as any).elementFromPoint
+    })
+
+    it('no hint comes up under it and none is remembered as seen, however long it stays; once it is gone the hints start, after their pause', async () => {
+      phone()
+      const el = await covering()
+      front(el)
+      await pass(el, REEL_SOUND_OFFER_MS)
+      // Long enough for both hints to have come and gone, had nothing been in front.
+      await pass(el, 2 * (REEL_HINT_REST_MS + REEL_HINT_MS) + 5000)
+      expect(marks(el)).toBe(0)
+      expect(seen('swipe')).toBeNull()
+      expect(seen('product')).toBeNull()
+
+      // The reader answers the dialog: it goes. Nothing tells the reel — it looks again by itself.
+      dialog!.remove()
+      dialog = null
+      await pass(el, REEL_COVER_WATCH_MS)
+      expect(hint(el)).toBeNull()
+      await pass(el, REEL_HINT_REST_MS)
+      expect(kind(el)).toBe('swipe')
+      await pass(el, REEL_HINT_MS)
+      expect(seen('swipe')).toBe('1')
+      await pass(el, REEL_HINT_REST_MS)
+      expect(kind(el)).toBe('product')
+      await pass(el, REEL_HINT_MS)
+      expect(seen('product')).toBe('1')
+    })
+
+    it('a dialog that comes during the pause before a hint: the hint waits for it too', async () => {
+      phone()
+      const el = await covering()
+      dialog!.remove()
+      const late = dialog!
+      dialog = null
+      front(el)
+      await pass(el, REEL_SOUND_OFFER_MS)
+      await pass(el, REEL_HINT_REST_MS - 1)
+      document.body.appendChild(late)
+      dialog = late
+      await pass(el, 1 + REEL_HINT_MS)
+      expect(marks(el)).toBe(0)
+      expect(seen('swipe')).toBeNull()
+      late.remove()
+      dialog = null
+      await pass(el, REEL_COVER_WATCH_MS + REEL_HINT_REST_MS)
+      expect(kind(el)).toBe('swipe')
+    })
+
+    it('a reader who has seen every hint: the reel does not look at what is in front at all', async () => {
+      phone()
+      for (const which of ['swipe', 'row', 'product'] as const) localStorage.setItem(reelHintKey(which), '1')
+      const el = await covering()
+      front(el)
+      await pass(el, REEL_SOUND_OFFER_MS + 20_000)
+      expect(marks(el)).toBe(0)
+      expect(asked).toBe(0)
+    })
   })
 
   it('a reader who answers the sound does not wait for its six seconds; the texts are the page\'s (`swipe-hint-label`, `product-hint-label`), and an empty one leaves the finger alone', async () => {

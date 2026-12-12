@@ -16,6 +16,15 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Fixed
+
+- **Reel: the first-time hints wait while something of the page stands over the reel.** A site's cookie dialog
+  comes up on the very visit a first-time reader gets the hints. A reel that covered the screen as the page
+  loaded drew its hints under that dialog and remembered them as seen: the reader never saw one. Now no hint
+  comes up, and none is remembered, while something of the page is in front of the reel down the middle of the
+  screen; the reel looks again every 0.4 s (`REEL_COVER_WATCH_MS`) and the hints start, after their usual pause,
+  once it is gone. Only a reader with a hint still to see pays for the look. Nothing to do on the page.
+
 ## 0.56.0 — 2026-12-12
 
 The product page shows what the campaign offers whichever card opens the product; the gift label is shorter;

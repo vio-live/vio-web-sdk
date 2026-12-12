@@ -269,6 +269,10 @@ export const REEL_HINT_REST_MS = HINT_REST_MS
  */
 export const REEL_HINT_SEEN_MS = HINT_SEEN_MS
 export const REEL_HINT_TRIES = HINT_TRIES
+/** While something of the page stands over a reel that covers the screen, a hint waits; this often the reel looks whether it is gone. */
+export const REEL_COVER_WATCH_MS = 400
+/** Where it looks: down the middle of the screen, at these heights — where the hints draw. */
+const REEL_COVER_HEIGHTS = [0.3, 0.55, 0.85]
 /** A row of cards has more to slide to when this much of it is out of sight: less is the edge of a card, not a product. */
 export const REEL_ROW_ROOM_PX = 40
 /** `play()` was interrupted (a pause, a new source) — not refused by the browser's autoplay policy (`NotAllowedError`). */
@@ -946,6 +950,8 @@ export class VioReel extends LitElement {
   private hintTimer: ReturnType<typeof setTimeout> | undefined
   /** Runs while the hint on screen has not been there long enough to be read; and how many times each has been shown in this page view. */
   private hintReadTimer: ReturnType<typeof setTimeout> | undefined
+  /** Runs while a hint waits for what stands over the reel to go (`covered`). */
+  private coverTimer: ReturnType<typeof setTimeout> | undefined
   private hintShows = new Map<ReelHint, number>()
   /** The hint the touch that is down took away: if that touch turns out to be what it showed, it was understood. */
   private hintTaken: ReelScreenHint | null = null
@@ -1148,6 +1154,8 @@ export class VioReel extends LitElement {
     this.unobserveCover?.()
     this.unobserveCover = null
     this.slotRegistration.clear()
+    if (this.coverTimer !== undefined) clearTimeout(this.coverTimer)
+    this.coverTimer = undefined
     this.cartHintFor = null
     if (typeof document !== 'undefined') document.removeEventListener('vio:cart-hint', this.onCartHint)
     this.stopPageListening?.()
@@ -3112,7 +3120,7 @@ export class VioReel extends LitElement {
    * preview, nor under a product, the cart or the checkout — and not at all
    * in a reel Vio published with its hints off (`player.hints`).
    */
-  private get hintsAllowed(): boolean {
+  private get hintsPossible(): boolean {
     return (
       this.expanded &&
       reelHintsOn(this.doc) &&
@@ -3127,6 +3135,45 @@ export class VioReel extends LitElement {
       !this.drag &&
       !this.settling
     )
+  }
+
+  /**
+   * Something of the page stands over the reel that covers the screen — the
+   * site's cookie dialog, most of all: it comes on the very visit a first-time
+   * reader gets the hints, and a hint drawn under it was never seen (Angelo,
+   * 2026-12-12: «nunca me salió»). Asked down the middle of the screen, where
+   * the hints draw: what is in front there is the reel's own view, or it is
+   * not. A browser that cannot say is taken as nothing in front.
+   */
+  private covered(): boolean {
+    const stage = this.stage
+    if (!stage || typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return false
+    const width = window.innerWidth
+    const height = window.innerHeight
+    if (!(width > 0) || !(height > 0)) return false
+    try {
+      for (const at of REEL_COVER_HEIGHTS) {
+        const front = document.elementFromPoint(width / 2, height * at)
+        if (front && front !== stage && !stage.contains(front)) return true
+      }
+    } catch {
+      /* nothing in front, as far as this browser says */
+    }
+    return false
+  }
+
+  /** A hint may stand over the video (`hintsPossible`) and would be in sight: nothing of the page is over the reel. */
+  private get hintsAllowed(): boolean {
+    return this.hintsPossible && !this.covered()
+  }
+
+  /** Nothing tells the reel that what stood over it is gone: it looks again in a moment, for as long as a hint waits for that. */
+  private watchCover(): void {
+    if (this.coverTimer !== undefined) return
+    this.coverTimer = setTimeout(() => {
+      this.coverTimer = undefined
+      this.syncHints()
+    }, REEL_COVER_WATCH_MS)
   }
 
   /**
@@ -3172,20 +3219,25 @@ export class VioReel extends LitElement {
    * when it really was (`endHint`). What made it possible goes (a pause, a
    * product opened, the reel back in the article, the video handing over to
    * the next — which is not playing yet): the hint goes with it, and comes
-   * back if it had no time to be read.
+   * back if it had no time to be read. And while something of the page stands
+   * over the reel (`covered`) no hint comes up: its pause starts when that is
+   * gone.
    */
   private syncHints(): void {
     if (this.hint) {
       if (!this.hintsAllowed) this.endHint()
       return
     }
-    if (this.hintTimer !== undefined || !this.hintsAllowed) return
+    if (this.hintTimer !== undefined || !this.hintsPossible) return
     const next = this.nextHint()
     if (!next) return
+    // Asked only with a hint to show: looking at what is in front has a cost, and a reader who has seen them all never pays it.
+    if (this.covered()) return this.watchCover()
     this.hintTimer = setTimeout(() => {
       this.hintTimer = undefined
-      // Asked again: the pause is long enough for the reader to have paused, moved on or opened something.
-      if (!this.hintsAllowed) return
+      // Asked again: the pause is long enough for the reader to have paused, moved on or opened something — or for the
+      // page to have put its dialog over the reel: then the hint waits for it.
+      if (!this.hintsAllowed) return this.syncHints()
       // Another one's turn by now (this one was understood meanwhile): the pause starts over for it.
       if (this.nextHint() !== next) return this.syncHints()
       this.hintShows.set(next, (this.hintShows.get(next) ?? 0) + 1)

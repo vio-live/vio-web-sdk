@@ -16,6 +16,11 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.58.0 — 2026-12-12
+
+The reel says «Gratis frakt» once, on the card, not over the video too (#234); the gift over the video can show
+its product, when Vio names it (#235); in the checkout the rate picked shows what a code takes off it (#236).
+
 ### Added
 
 - **Reel: the gift with its product.** Under «Kjøp nå og få gave», over the video, the reel can show the product

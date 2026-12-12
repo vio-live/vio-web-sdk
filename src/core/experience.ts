@@ -149,6 +149,14 @@ export interface ExperiencePlayer {
    * says nothing has them.
    */
   hints?: boolean
+  /**
+   * The gift's product under «Kjøp nå og få gave» over the video — its photo,
+   * its name, its price struck and «Gratis» — when Commerce names the product
+   * a code of the campaign gives (`CampaignOffer.giftProductId`). Absent or
+   * `true` = shown; `false` = the label alone, as before (Angelo, 2026-12-12:
+   * «que lo podamos activar o desactivar»). Only `false` is ever carried.
+   */
+  giftProduct?: boolean
 }
 
 export type ExperienceOpens = 'load' | 'view'
@@ -165,7 +173,20 @@ export function readPlayer(raw: unknown): ExperiencePlayer {
     opens: given.opens === 'view' ? 'view' : DEFAULT_PLAYER.opens,
     // The same for the first-time hints — and nothing else is said of them.
     ...(given.hints === false ? { hints: false as const } : {}),
+    // And for the gift's product over the video.
+    ...(given.giftProduct === false ? { giftProduct: false as const } : {}),
   }
+}
+
+/**
+ * Whether a reel shows the gift's product under its gift label
+ * (`ExperiencePlayer.giftProduct`): only an explicit `false` turns it off.
+ * Read from the document as it comes, whatever its type says.
+ */
+export function reelShowsGiftProduct(doc: unknown): boolean {
+  if (!isRecord(doc)) return true
+  const player = doc.player
+  return !isRecord(player) || player.giftProduct !== false
 }
 
 /** One half of an A/B test: its share of the readers (`weight`, of the sum of both) and the `player` they get instead of the document's. */

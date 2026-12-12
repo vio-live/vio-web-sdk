@@ -7,6 +7,7 @@ import {
   readBrand,
   readExperiment,
   readPlayer,
+  reelShowsGiftProduct,
   readLabels,
   saleTagText,
   titleWithoutBrand,
@@ -106,6 +107,21 @@ describe('parseExperience', () => {
     // Off keeps which of the two it was: turned on again, it goes back to it.
     expect(parseExperience({ ...wire(), player: { fullscreen: false, later: 'ignored' } })!.player).toEqual({ fullscreen: false, opens: 'load' })
     expect(parseExperience({ ...wire(), player: { fullscreen: false, opens: 'view' } })!.player).toEqual({ fullscreen: false, opens: 'view' })
+  })
+
+  it('player.giftProduct: the gift’s product shows unless the document turns it off — only `false` is carried', () => {
+    const load = { fullscreen: true, opens: 'load' }
+    for (const on of [undefined, true, null, 'false', 0]) {
+      const doc = parseExperience({ ...wire(), player: { giftProduct: on } })!
+      expect(doc.player).toEqual(load)
+      expect(reelShowsGiftProduct(doc)).toBe(true)
+    }
+    const off = parseExperience({ ...wire(), player: { giftProduct: false, hints: false } })!
+    expect(off.player).toEqual({ ...load, hints: false, giftProduct: false })
+    expect(reelShowsGiftProduct(off)).toBe(false)
+    expect(readPlayer({ giftProduct: false })).toEqual({ ...load, giftProduct: false })
+    // No document, or one without a player: shown.
+    for (const doc of [null, undefined, 'x', {}, { player: null }]) expect(reelShowsGiftProduct(doc)).toBe(true)
   })
 
   it('player.hints: the first-time hints are on unless the document turns them off — only `false` is carried, in the player and in a half of a test', () => {

@@ -1077,6 +1077,10 @@ products and open one: `"hints": false` turns them off (the editor's
 «First-time hints» switch, on by default). Absent or `true` = shown; Vio keeps
 only `false`, so a player with hints does not carry the key.
 
+And whether the gift's label over the video shows **the gift's product**
+(above): `"giftProduct": false` leaves the label alone. Absent or `true` =
+shown when Vio names the product; only `false` is carried.
+
 #### A/B test of the player — two halves of the readers, each with its own
 
 Instead of one player for everyone, a reel can **split its readers in two
@@ -1186,12 +1190,24 @@ video says it (a video without products, or a reel with
 - a reel in the article that has not started shows the campaign's labels, not a
   product's percentage.
 
+**The gift with its product.** When Vio also says WHICH product the gift is
+(`discount.giftProductId` in the bootstrap, a product id), the gift's label
+becomes the head of a small card that shows it: its photo, its name, what it
+costs — struck — and **«Gratis»**. The reel asks the brand's catalogue for that
+product once (not at all when one of its videos sells it); until it arrives, or
+if the catalogue does not have it, the label stands alone. Vio can turn the
+card off per reel — `"giftProduct": false` in the reel's `player` (in the
+page's player, the first reel of the page decides, as for the hints): the
+label alone, as before. A Commerce that does not send the product changes
+nothing.
+
 The labels take no touch (a tap goes through to the video) and never cover the
 buttons, the count of videos or the cards: on a narrow or short reel the
-countdown is dropped first (a block 322 px wide or less, a full-screen player
-573 px tall or less), then the labels (235 px / 419 px). The same is read by a
+gift's product is dropped first (a block 322 px wide or less, a full-screen
+player 639 px tall or less; its label stays), then the countdown (322 px /
+573 px), then the labels (235 px / 419 px). The same is read by a
 host that draws its own with `Vio.campaignOffer(sponsorId)` →
-`{ campaignId, gift, freeShipping, endsAt } | null`.
+`{ campaignId, gift, giftProductId?, freeShipping, endsAt } | null`.
 
 A reader who asked their device for less motion starts the video themselves.
 A video that has no frame after 15 s, or cannot be loaded, says so with

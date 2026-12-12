@@ -11,6 +11,10 @@
  *   campaign without an end.
  * - `gift` / `freeShipping`: what its codes give, as the bootstrap says it on
  *   the sponsor's block — `discount: { ref, gift?: true, freeShipping?: true }`.
+ * - `giftProductId`: which product the gift is, when Commerce says it
+ *   (`discount.giftProductId`, a product id) — one gift, the same for any
+ *   cart. Absent, or from a Commerce that predates the field: not known, and
+ *   the page says «Kjøp nå og få gave» without showing a product.
  *   Commerce sends each only when one of the campaign's codes gives it to ANY
  *   cart of the brand, with no other condition. The code itself never reaches
  *   the page. Absent (also from a Commerce that predates the fields) is no:
@@ -37,6 +41,8 @@ export interface CampaignOffer {
   campaignId: number
   /** One of the campaign's codes adds a gift to any cart of the brand. */
   gift: boolean
+  /** The product that gift is, when Commerce names it; absent: not known (the label alone). */
+  giftProductId?: number
   /** One of the campaign's codes frees the delivery of any cart of the brand. */
   freeShipping: boolean
   /** When the campaign ends (an ISO instant); `null`: no end. */
@@ -66,12 +72,16 @@ export function campaignOfferFor(
     const campaignId = toNumber(campaign?.id)
     if (!campaign || campaignId === undefined) return null
     const block = sponsorBlockIn(campaign, sponsorId) as { discount?: unknown; commerce?: unknown } | undefined
-    const discount = block?.discount as { gift?: unknown; freeShipping?: unknown } | null | undefined
+    const discount = block?.discount as { gift?: unknown; giftProductId?: unknown; freeShipping?: unknown } | null | undefined
     // A discount without a reference is not one the cart gets.
     const given = !!sponsorDiscountRef(block) && sponsorTakesDiscounts(block?.commerce)
+    const gift = given && discount?.gift === true
+    // A product id as Commerce sends it: a whole number above zero, as a number.
+    const giftId = typeof discount?.giftProductId === 'number' && Number.isInteger(discount.giftProductId) && discount.giftProductId > 0 ? discount.giftProductId : null
     return {
       campaignId,
-      gift: given && discount?.gift === true,
+      gift,
+      ...(gift && giftId !== null ? { giftProductId: giftId } : {}),
       freeShipping: given && discount?.freeShipping === true,
       endsAt: instantOf(campaign.endDate),
     }

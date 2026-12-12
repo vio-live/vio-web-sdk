@@ -3,7 +3,9 @@
  * page over the photo (design «Player – mobil» / «Produktark», 2026-12-11):
  *
  * - a stack of labels: how much lower the price is («−25%»), «Gratis frakt»
- *   and «Kjøp nå og få gave»;
+ *   and «Kjøp nå og få gave» — the gift's label alone, or with the gift's
+ *   product under it (design «Player – variant gave med produkt», 2026-12-12):
+ *   its photo, its name, its price struck and «Gratis»;
  * - the countdown to the campaign's end, «Kampanjen slutter om», in days,
  *   hours, minutes and seconds.
  *
@@ -22,6 +24,8 @@ import { timeLeftUntil, type TimeLeft } from '../core/campaign-offer.js'
 export const OFFER_TEXT = {
   freeShipping: 'Gratis frakt',
   gift: 'Kjøp nå og få gave',
+  /** What the gift costs the shopper, beside its struck price. */
+  giftFree: 'Gratis',
   /** Read out before the percentage: «Rabatt 25 %». */
   percentSpoken: 'Rabatt',
   endsIn: 'Kampanjen slutter om',
@@ -37,6 +41,17 @@ export interface OfferBadges {
   percent?: number | null
   freeShipping?: boolean
   gift?: boolean
+  /** The gift's product, drawn under the gift's label; null/absent or without a name: the label alone. */
+  giftProduct?: OfferGiftProduct | null
+}
+
+/** The product a gift is, as the label shows it. */
+export interface OfferGiftProduct {
+  name: string
+  /** Its photo; none: the name and the price alone. */
+  imageUrl?: string | null
+  /** What it costs when bought, as text («179 Kr»): struck. None: «Gratis» alone. */
+  price?: string | null
 }
 
 /** Whether the stack has anything to say. */
@@ -56,7 +71,31 @@ export function renderOfferBadges(badges: OfferBadges | null | undefined): Templ
         ? html`<span class="offer-badge percent" data-offer="percent"><span class="offer-vh">${OFFER_TEXT.percentSpoken} </span>−${Math.round(percent)}%</span>`
         : nothing}
       ${badges.freeShipping ? html`<span class="offer-badge free" data-offer="free-shipping">${OFFER_TEXT.freeShipping}</span>` : nothing}
-      ${badges.gift ? html`<span class="offer-badge gift" data-offer="gift">${GIFT_ICON}${OFFER_TEXT.gift}</span>` : nothing}
+      ${badges.gift ? renderGift(badges.giftProduct) : nothing}
+    </div>
+  `
+}
+
+/** A photo that did not load leaves its place: the name and the price move in. */
+const dropPhoto = (ev: Event): void => {
+  ;(ev.target as HTMLElement | null)?.remove()
+}
+
+/** The gift's label — alone, or as the head of a card that shows the product the gift is. */
+function renderGift(product: OfferGiftProduct | null | undefined): TemplateResult {
+  const label = html`<span class="offer-badge gift" data-offer="gift">${GIFT_ICON}${OFFER_TEXT.gift}</span>`
+  const name = (product?.name ?? '').trim()
+  if (!product || !name) return label
+  return html`
+    <div class="offer-gift">
+      ${label}
+      <div class="og-product" data-offer="gift-product">
+        ${product.imageUrl ? html`<img class="og-img" src=${product.imageUrl} alt="" decoding="async" @error=${dropPhoto} />` : nothing}
+        <span class="og-text">
+          <span class="og-name">${name}</span>
+          <span class="og-price">${product.price ? html`<s class="og-was">${product.price}</s> ` : nothing}<span class="og-free">${OFFER_TEXT.giftFree}</span></span>
+        </span>
+      </div>
     </div>
   `
 }
@@ -185,6 +224,17 @@ export const offerBadgeStyles = css`
   .offer-badge.percent { padding: 5px 9px; font-size: 12px; letter-spacing: .04em; background: var(--vio-offer-accent, var(--vio-promo-price-color, #c40000)); color: #fff; }
   .offer-badge.free { background: #e8efe6; color: #2d4b33; }
   .offer-badge.gift { background: #fff; color: #1a1a1a; }
+
+  /* The gift with its product: the label is the head, in the percentage's colour, of a white card. */
+  .offer-gift { display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; width: 186px; max-width: 100%; box-shadow: 0 1px 4px rgba(0, 0, 0, var(--vio-offer-shadow, .25)); }
+  .offer-gift .offer-badge.gift { max-width: none; background: var(--vio-offer-accent, var(--vio-promo-price-color, #c40000)); color: #fff; box-shadow: none; }
+  .og-product { display: flex; align-items: center; gap: 8px; box-sizing: border-box; padding: 6px; background: #fff; color: #1a1a1a; font-family: var(--vio-font-sans, Inter, system-ui, sans-serif); text-align: left; }
+  .og-img { flex: none; width: 38px; height: 38px; object-fit: cover; background: #f4f2ee; }
+  .og-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .og-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 10.5px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+  .og-price { font-size: 9px; line-height: 1.25; white-space: nowrap; }
+  .og-was { margin-right: 4px; color: #777; text-decoration: line-through; }
+  .og-free { font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #2d6a34; }
   .offer-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 
   .offer-countdown { display: inline-flex; flex-direction: column; box-sizing: border-box; font-family: var(--vio-font-sans, Inter, system-ui, sans-serif); pointer-events: none; }

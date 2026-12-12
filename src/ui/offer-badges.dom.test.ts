@@ -49,6 +49,58 @@ describe('renderOfferBadges', () => {
   })
 })
 
+describe('the gift with its product (design «Player – variant gave med produkt»)', () => {
+  afterEach(() => document.body.replaceChildren())
+
+  const brush = { name: 'Nude Beauty Double Ended Buffer Brush', imageUrl: 'https://cdn.test/brush.jpg', price: '179 Kr' }
+
+  it('draws the product under the gift’s label: its photo, its name, its price struck and «Gratis»', async () => {
+    const el = await mount((e) => (e.badges = { percent: 25, gift: true, giftProduct: brush }))
+    const stack = el.renderRoot.querySelector('.offer-badges')!
+    expect(Array.from(stack.children).map((c) => c.className)).toEqual(['offer-badge percent', 'offer-gift'])
+    const gift = stack.querySelector('.offer-gift')!
+    // The label is still the gift's label, now the head of the card.
+    expect(Array.from(gift.children).map((c) => c.getAttribute('data-offer'))).toEqual(['gift', 'gift-product'])
+    expect(text(gift.querySelector('.offer-badge.gift'))).toBe('Kjøp nå og få gave')
+    const img = gift.querySelector('img.og-img') as HTMLImageElement
+    expect(img.getAttribute('src')).toBe('https://cdn.test/brush.jpg')
+    // The name beside it says what it is: the photo adds nothing to read out.
+    expect(img.getAttribute('alt')).toBe('')
+    expect(text(gift.querySelector('.og-name'))).toBe('Nude Beauty Double Ended Buffer Brush')
+    expect(gift.querySelector('.og-was')!.tagName).toBe('S')
+    expect(text(gift.querySelector('.og-was'))).toBe('179 Kr')
+    expect(text(gift.querySelector('.og-free'))).toBe('Gratis')
+  })
+
+  it('without a price it says «Gratis» alone; without a photo, the name and the price', async () => {
+    const el = await mount((e) => (e.badges = { gift: true, giftProduct: { name: 'Brush' } }))
+    const gift = el.renderRoot.querySelector('.offer-gift')!
+    expect(gift.querySelector('.og-img')).toBeNull()
+    expect(gift.querySelector('.og-was')).toBeNull()
+    expect(text(gift.querySelector('.og-price'))).toBe('Gratis')
+  })
+
+  it('a photo that does not load leaves its place', async () => {
+    const el = await mount((e) => (e.badges = { gift: true, giftProduct: brush }))
+    el.renderRoot.querySelector('.og-img')!.dispatchEvent(new Event('error'))
+    expect(el.renderRoot.querySelector('.og-img')).toBeNull()
+    expect(text(el.renderRoot.querySelector('.og-name'))).toBe('Nude Beauty Double Ended Buffer Brush')
+  })
+
+  it('no product, or one without a name: the label alone, as before', async () => {
+    for (const giftProduct of [undefined, null, { name: '  ' }]) {
+      const el = await mount((e) => (e.badges = { gift: true, giftProduct }))
+      expect(el.renderRoot.querySelector('.offer-gift')).toBeNull()
+      expect(Array.from(el.renderRoot.querySelectorAll('.offer-badges > *')).map((c) => c.className)).toEqual(['offer-badge gift'])
+    }
+  })
+
+  it('a product without a gift draws nothing', async () => {
+    const el = await mount((e) => (e.badges = { percent: 10, giftProduct: brush }))
+    expect(el.renderRoot.querySelector('.offer-gift, .og-product')).toBeNull()
+  })
+})
+
 describe('the countdown and its clock', () => {
   beforeEach(() => {
     vi.useFakeTimers()

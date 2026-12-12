@@ -207,7 +207,7 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     const el = await watching()
     expect(cards(el)[0]!.classList.contains('current')).toBe(true)
     // 524 → 400 is 23.7 % lower.
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
     // The campaign is the page's for the brand of the reel.
     expect(asked).toHaveBeenCalledWith(1338)
     // Under the buttons, on the surface — not on the strip the finger moves, nor in the header's own row.
@@ -219,11 +219,11 @@ describe('vio-reel — what the campaign offers, over the video', () => {
   it('follows the video: at another product the percentage is that product’s, or none', async () => {
     offers(offer({ gift: true }))
     const el = await watching()
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
     // 0:08 — the hair spray, which has no price before.
     await playsTo(el, 8.5)
     expect(cards(el).map((c) => c.classList.contains('current'))).toEqual([false, true])
-    expect(stack(el)).toEqual(['gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['gift: Kjøp nå og få gave'])
   })
 
   it('a delivery that is free by the product’s own rates is said too, with no code of the campaign', async () => {
@@ -256,7 +256,7 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     offers(offer({ gift: true, freeShipping: true }))
     const el = await watching(9)
     expect(cards(el)).toHaveLength(0)
-    expect(stack(el)).toEqual(['free-shipping: Gratis frakt', 'gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
   })
 
   it('the percentage is the brand’s live promotion’s when the card shows one, and that card keeps its tag — no ribbon', async () => {
@@ -283,7 +283,7 @@ describe('vio-reel — what the campaign offers, over the video', () => {
     for (let i = 0; i < 6; i++) for (const tag of [seven, eight]) await settle(tag)
     seven.expanded = true
     for (let i = 0; i < 4; i++) for (const tag of [seven, eight]) await settle(tag)
-    expect(stack(seven)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få en gave'])
+    expect(stack(seven)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
     // Two videos on, the other reel's: its brand, its product (300 → 150), its tag's products.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     for (let i = 0; i < 2; i++) {
@@ -349,7 +349,7 @@ describe('vio-reel — the countdown to the campaign’s end', () => {
       given.mockReturnValue(offer({ gift: true, endsAt }))
       ;(el as unknown as { requestUpdate: () => void }).requestUpdate()
       await rest(el)
-      expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få en gave'])
+      expect(stack(el)).toEqual(['percent: Rabatt −24%', 'gift: Kjøp nå og få gave'])
       expect(countdown(el)).toBeNull()
     }
     expect(vi.getTimerCount()).toBe(0)
@@ -372,7 +372,7 @@ describe('vio-reel — the offer comes with the page’s bootstrap', () => {
     bootstrap = async () => page
     Vio.init({ apiKey, eventsBase: 'https://events.test', campaignId: 12 })
     const el = await watching()
-    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['percent: Rabatt −24%', 'free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
     // And each card says the delivery is free.
     expect(cards(el).map((c) => text(c.querySelector('.free')))).toEqual(['Gratis frakt', 'Gratis frakt'])
   })
@@ -390,7 +390,7 @@ describe('vio-reel — the offer comes with the page’s bootstrap', () => {
     expect(root(el).querySelector('.offers')).toBeNull()
     arrive()
     await rest(el, 6)
-    expect(stack(el)).toEqual(['free-shipping: Gratis frakt', 'gift: Kjøp nå og få en gave'])
+    expect(stack(el)).toEqual(['free-shipping: Gratis frakt', 'gift: Kjøp nå og få gave'])
   })
 })
 

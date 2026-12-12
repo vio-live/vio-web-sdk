@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * `show-offer`: the product page drawn as the offer design — the labels over
- * the photo («−25%», «Gratis frakt», «Kjøp nå og få en gave»), the countdown
+ * the photo («−25%», «Gratis frakt», «Kjøp nå og få gave»), the countdown
  * to the campaign's end beside the price, and «Kjøp nå med Vipps» above the
  * quantity row in the pinned bar. A page asks with the attribute; a reel's
  * card asks for the product it opens, with its click. A page that does not
@@ -185,8 +185,9 @@ const CODES_GIVE_ALL = { ref: 'abc', gift: true, freeShipping: true }
 const inDays = (days: number) => new Date(Date.now() + days * DAY + 5000).toISOString()
 
 describe('vio-product-detail — the offer design (`show-offer`)', () => {
-  it('not asked for: no label over the photo, no countdown, the row of always — whatever the campaign offers', async () => {
-    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL, endDate: inDays(2) })
+  it('opened by a card of the page, from a campaign that says nothing now: the product page of always — even with a lower price', async () => {
+    // A code that promises nothing, and an end too far away to count down to.
+    facade().cachedBootstrap = boot({ discount: { ref: 'abc' }, endDate: inDays(150) })
     const el = await open()
     expect(el.hasAttribute('show-offer')).toBe(false)
     expect(root(el).querySelector('.modal')!.className).toBe('modal')
@@ -201,6 +202,31 @@ describe('vio-product-detail — the offer design (`show-offer`)', () => {
     expect(vipps.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('opened by a card of the page, from a campaign that says something now: the offer design all the same (Faves, 2026-12-12)', async () => {
+    // What the video promises, the product page says whichever card opened it: the reel's or the page's own.
+    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL, endDate: inDays(2) })
+    const el = await open()
+    expect(el.hasAttribute('show-offer')).toBe(false)
+    expect(root(el).querySelector('.modal')!.className).toBe('modal offer')
+    expect(labels(el)).toEqual(['percent', 'free-shipping', 'gift'])
+    expect(countdown(el)!.querySelector('[data-unit="days"]')!.textContent).toBe('02')
+    unmountAll()
+
+    // Any one of them is enough: the countdown alone…
+    facade().cachedBootstrap = boot({ endDate: inDays(2) })
+    const ending = await open()
+    expect(root(ending).querySelector('.modal')!.className).toBe('modal offer')
+    expect(countdown(ending)).not.toBeNull()
+    unmountAll()
+
+    // …or the gift alone.
+    facade().cachedBootstrap = boot({ discount: { ref: 'abc', gift: true } })
+    const gift = await open()
+    expect(root(gift).querySelector('.modal')!.className).toBe('modal offer')
+    expect(labels(gift)).toEqual(['percent', 'gift'])
+    expect(countdown(gift)).toBeNull()
+  })
+
   it('a page asks with the attribute: the labels are part of the gallery, top of the photo, and take the page\'s offer', async () => {
     facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL })
     const el = await open({}, { showOffer: true })
@@ -211,6 +237,36 @@ describe('vio-product-detail — the offer design (`show-offer`)', () => {
     expect(over.closest('.gallery')).not.toBeNull()
     expect(labels(el)).toEqual(['percent', 'free-shipping', 'gift'])
     expect(text(over.querySelector('[data-offer="percent"]'))).toBe('Rabatt −25%')
+  })
+
+  it('the percentage at the top left; «Gratis frakt» and the gift a stack at the bottom left, above the dots (Faves, 2026-12-12)', async () => {
+    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL })
+    const el = await open({}, { showOffer: true })
+    const top = root(el).querySelector('.gallery-offer:not(.bottom)')!
+    const bottom = root(el).querySelector('.gallery-offer.bottom')!
+    expect([...top.querySelectorAll('.offer-badge')].map((b) => b.getAttribute('data-offer'))).toEqual(['percent'])
+    expect([...bottom.querySelectorAll('.offer-badge')].map((b) => b.getAttribute('data-offer'))).toEqual(['free-shipping', 'gift'])
+    expect(bottom.getAttribute('part')).toBe('offer-badges offer-badges-bottom')
+    expect(text(bottom.querySelector('[data-offer="gift"]'))).toBe('Kjøp nå og få gave')
+    expect(bottom.classList.contains('over-dots')).toBe(!!root(el).querySelector('.carousel-dots'))
+    const css = [(VioProductDetail as any).styles].flat(Infinity).map((s: any) => s.cssText).join('\n') as string
+    expect(css).toContain('.gallery-offer.bottom { top: auto; bottom: 12px; }')
+    expect(css).toContain('.gallery-offer.bottom.over-dots { bottom: 34px; }')
+  })
+
+  it('no percentage: only the bottom stack; nothing the campaign gives: only the top one', async () => {
+    product = fullPrice
+    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL })
+    const el = await open({}, { showOffer: true })
+    expect(root(el).querySelector('.gallery-offer:not(.bottom)')).toBeNull()
+    expect(labels(el)).toEqual(['free-shipping', 'gift'])
+    unmountAll()
+
+    product = onSale
+    facade().cachedBootstrap = boot({ discount: { ref: 'abc' } })
+    const pct = await open({}, { showOffer: true })
+    expect(root(pct).querySelector('.gallery-offer.bottom')).toBeNull()
+    expect(labels(pct)).toEqual(['percent'])
   })
 
   it('the thumbnails gallery carries them too, over its main photo', async () => {
@@ -293,11 +349,12 @@ describe('vio-product-detail — the offer design (`show-offer`)', () => {
   })
 
   it('a card asks for the product it opens (`showOffer` in its click), and the next click says again', async () => {
-    facade().cachedBootstrap = boot({ discount: CODES_GIVE_ALL, endDate: inDays(2) })
+    // A campaign that says nothing now: only the card's ask draws the offer design.
+    facade().cachedBootstrap = boot({ discount: { ref: 'abc' } })
     const el = await open({ showOffer: true, pinnedBuy: true })
     expect(el.hasAttribute('show-offer')).toBe(false)
-    expect(labels(el)).toEqual(['percent', 'free-shipping', 'gift'])
-    expect(countdown(el)).not.toBeNull()
+    expect(root(el).querySelector('.modal')!.className).toBe('modal offer')
+    expect(labels(el)).toEqual(['percent'])
     expect(barOrder(el)).toEqual(['vipps', 'row'])
 
     // Another card of the page, that does not ask: the product page of always.
@@ -394,10 +451,11 @@ describe('vio-product-detail — a delivery the campaign frees', () => {
     expect(root(el).querySelector('.free-shipping-note')).toBeNull()
   })
 
-  it('…and the page says so without `show-offer` too: it is what the delivery costs', async () => {
+  it('…and a card that does not ask gets it too: the campaign frees the delivery, so the page draws the offer design by itself', async () => {
     facade().cachedBootstrap = boot({ discount: { ref: 'abc', freeShipping: true } })
     const el = await open()
-    expect(root(el).querySelector('.gallery-offer')).toBeNull()
+    expect(root(el).querySelector('.modal')!.className).toBe('modal offer')
+    expect(labels(el)).toEqual(['percent', 'free-shipping'])
     expect(text(shipping(el))).toBe('Gratis frakt')
     expect(shipping(el)!.classList.contains('delivery-free')).toBe(true)
     expect(deliveries(el).map((d) => d.price)).toEqual(['Ordinær pris 59 Kr Gratis', 'Ordinær pris 59 Kr Gratis', '99 Kr'])

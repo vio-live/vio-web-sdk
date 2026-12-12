@@ -725,7 +725,8 @@ const reelStyles = css`
     .card .n span { -webkit-line-clamp: 1; line-clamp: 1; }
   }
   .card .prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(6 * var(--_u)); min-width: 0; margin-top: calc(2 * var(--_u)); }
-  .card .p { font-family: var(--vio-font-serif, Georgia, 'Times New Roman', serif); font-weight: 700; font-size: calc(19 * var(--_u)); }
+  /* The price's typeface: --vio-price-font (a page that wants its prices in sans, as the struck price beside it), else the serif. */
+  .card .p { font-family: var(--vio-price-font, var(--vio-font-serif, Georgia, 'Times New Roman', serif)); font-weight: 700; font-size: calc(19 * var(--_u)); }
   .card .p.reduced { color: var(--_sale); }
   .card .was { font-size: calc(11 * var(--_u)); text-decoration: line-through; color: var(--vio-color-text-secondary, #737373); }
   .card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4 * var(--_u)); margin-top: calc(4 * var(--_u)); }

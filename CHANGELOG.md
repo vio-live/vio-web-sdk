@@ -25,6 +25,37 @@ and *when*, and links there.
   screen; the reel looks again every 0.4 s (`REEL_COVER_WATCH_MS`) and the hints start, after their usual pause,
   once it is gone. Only a reader with a hint still to see pays for the look. Nothing to do on the page.
 
+## 0.56.0 — 2026-12-12
+
+The product page shows what the campaign offers whichever card opens the product; the gift label is shorter;
+on the product page «Gratis frakt» and the gift move to the bottom left of the photo; `--vio-price-font` sets the
+reel card's price typeface (#230). 0.55.0 was not published on npm: this release carries it too.
+
+### Changed
+- **Offer labels: «Kjøp nå og få gave».** The gift label is shorter (it was «Kjøp nå og få en gave»): on the video
+  and over the photo it covered faces and products. Same on the reel and on the product page.
+- **Product page (`show-offer`): «Gratis frakt» and the gift go to the bottom left of the photo.** «−25%» stays at
+  the top left (`::part(offer-badges)`); «Gratis frakt» and «Kjøp nå og få gave» are a stack at the bottom left,
+  above the dots of a gallery that has them (`::part(offer-badges-bottom)`, also named `offer-badges`). The labels
+  over the video do not move.
+
+- **Product page: what the campaign offers, whichever card opens the product.** The offer design (labels over the
+  photo, the countdown at the end of the price row) was drawn only for a product a reel opened; a product opened
+  from the page's own cards showed none of what the video promised. Now it is drawn whenever the page's campaign
+  has something to say to the brand's shopper — a gift or free shipping its codes give any cart of the brand, or a
+  countdown to its end (under 100 days away). A lower price alone does not draw it. The reel's ask and the
+  `show-offer` attribute work as before.
+
+### Added
+- **`--vio-price-font`: the typeface of a reel card's price.** Default: the serif, as before. A page that wants
+  its prices in the same sans as the struck price beside them sets it (e.g. `--vio-price-font: var(--vio-font-sans)`).
+
+### ⚠️ Upgrade notes
+- On a page whose campaign gives a gift or free shipping with its codes, or has an end date under 100 days away,
+  every product page of that brand is now the offer design, whatever opened it.
+- A host that styled `::part(offer-badges)` on the product page now styles both stacks (the top one and the bottom
+  one share that name); to reach one, use `::part(offer-badges-bottom)` for the bottom one.
+
 ## 0.55.0 — 2026-12-11
 
 What arrives in a cart or a checkout that is already open comes in softly instead of jumping (#226).

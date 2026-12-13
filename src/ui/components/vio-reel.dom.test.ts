@@ -2620,6 +2620,40 @@ describe('vio-reel — every tap is reported: which button, in which reel and vi
     expect(taps()[2]!.cta_label).toBe('Slå på lyd')
   })
 
+  it('a tap says the page it happened on, as the video events of the reel do (2026-12-13)', async () => {
+    // A host that keeps only the events of its articles dropped every tap that came without the page.
+    const page = { contentId: '/skjonnhet/desemberfavorittene', contentTitle: 'Desemberfavorittene' }
+    const attribution = vi
+      .spyOn(Vio, 'attribution')
+      .mockImplementation((slot) => ({ ...(slot ? { slot: String(slot) } : {}), campaignId: 12, sponsorId: 1338, ...page }))
+    try {
+      const el = await onScreen(await mountReel({ noAutoplay: true }))
+      await press(el, '.ctrl.next')
+      await press(el, '.ctrl.sound')
+      expect(taps().map((c) => [c.cta, c.content_id, c.content_title])).toEqual([
+        ['reel_next', page.contentId, page.contentTitle],
+        ['reel_sound_on', page.contentId, page.contentTitle],
+      ])
+      const video = events.find((e) => e.name === 'video_start' || e.name === 'component_impression')
+      if (video) expect((video.context as Record<string, unknown>).content_id).toBe(page.contentId)
+    } finally {
+      attribution.mockRestore()
+    }
+  })
+
+  it("the tag's own vio-content-id / vio-content-title still win over the page's", async () => {
+    const attribution = vi
+      .spyOn(Vio, 'attribution')
+      .mockImplementation(() => ({ campaignId: 12, sponsorId: 1338, contentId: '/the-page', contentTitle: 'The page' }))
+    try {
+      const el = await onScreen(await mountReel({ noAutoplay: true, vioContentId: 'art-7', vioContentTitle: 'Artikkel sju' }))
+      await press(el, '.ctrl.next')
+      expect(taps()[0]).toMatchObject({ cta: 'reel_next', content_id: 'art-7', content_title: 'Artikkel sju' })
+    } finally {
+      attribution.mockRestore()
+    }
+  })
+
   it('the cart, the full screen button and the arrows between videos; after ↓ the taps are of the next video', async () => {
     const el = await onScreen(await mountReel({ noAutoplay: true }))
     await press(el, '.ctrl.cart')

@@ -16,6 +16,10 @@ and *when*, and links there.
 
 ## Unreleased
 
+## 0.58.1 — 2026-12-13
+
+The reel's taps say the page they happened on, so a host that keeps only the events of its articles keeps them (#238).
+
 ### Fixed
 
 - **Reel: every tap says the page it happened on.** The taps on the reel's own controls (`cta_click` with

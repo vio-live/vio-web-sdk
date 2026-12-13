@@ -16,6 +16,21 @@ and *when*, and links there.
 
 ## Unreleased
 
+### Fixed
+
+- **Reel: every tap says the page it happened on.** The taps on the reel's own controls (`cta_click` with
+  `cta_location` `reel`: play, sound, a swipe to the next video, the arrows, a card, the cart, full screen) carried
+  the page only from the tag's `vio-content-id` / `vio-content-title`. A page without those attributes sent them
+  with no `content_id` / `content_title`, while the reel's video events and its `select_item` took the page from
+  `Vio.attribution` and had it. A host that keeps only the events of its articles dropped every tap: in the
+  reel's reading `taps[]`, «moved to another video» and «slid the products» stayed at 0. Now the taps take the
+  slot and the page from the same attribution as the video events; the tag's attributes still win.
+
+### ⚠️ Upgrade notes
+
+- Nothing to change. After the upgrade, the reel's taps start to show in the reel's reading (`…/reel`,
+  `taps[]`, `video_change_sessions`, `product_scroll_sessions`) on pages that never set `vio-content-id`.
+
 ## 0.58.0 — 2026-12-12
 
 The reel says «Gratis frakt» once, on the card, not over the video too (#234); the gift over the video can show

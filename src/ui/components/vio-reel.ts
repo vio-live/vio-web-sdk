@@ -3951,6 +3951,13 @@ export class VioReel extends LitElement {
    * revision the reader got, the video the button is in (the one on screen;
    * one below the other, its own), the product of a card, and who gets the
    * credit. Nothing in a preview.
+   *
+   * The page (content) comes from the same attribution the reel's video
+   * events and its `select_item` carry: the tag's `vio-content-id` /
+   * `vio-content-title`, else the page itself (`Vio.attribution`). A tap
+   * without it was a tap of no article — and a host that keeps only the
+   * events of its articles (a wrapper of `analytics.track`) dropped every
+   * one of them (2026-12-13: no reel tap had ever reached the collector).
    */
   private readonly tapContext: CtaContextFn = (_cta, button) => {
     const doc = this.doc
@@ -3962,19 +3969,23 @@ export class VioReel extends LitElement {
     const whose = this.docOf(video) ?? doc
     const host = this.hostOf(video)
     const productId = Number((button?.closest?.('[data-product]') as HTMLElement | null)?.dataset.product)
-    let campaignId: unknown
+    let credit: { campaignId?: unknown; slot?: unknown; contentId?: unknown; contentTitle?: unknown } = {}
     try {
-      campaignId = (host.attribution(whose) as { campaignId?: unknown }).campaignId
+      credit = host.attribution(whose)
     } catch {
       /* the experience's own */
     }
+    const slot = host.effectiveSlot || (typeof credit.slot === 'string' ? credit.slot : '')
+    const contentId =
+      typeof credit.contentId === 'string' || typeof credit.contentId === 'number' ? String(credit.contentId) : ''
+    const contentTitle = typeof credit.contentTitle === 'string' ? credit.contentTitle : ''
     return {
       sponsorId: whose.sponsorId,
-      campaignId: typeof campaignId === 'number' ? campaignId : whose.campaignId,
-      ...(host.effectiveSlot ? { slot: host.effectiveSlot } : {}),
+      campaignId: typeof credit.campaignId === 'number' ? credit.campaignId : whose.campaignId,
+      ...(slot ? { slot } : {}),
       componentTemplateId: REEL_TEMPLATE_ID,
-      ...(host.vioContentId ? { contentId: host.vioContentId } : {}),
-      ...(host.vioContentTitle ? { contentTitle: host.vioContentTitle } : {}),
+      ...(contentId ? { contentId } : {}),
+      ...(contentTitle ? { contentTitle } : {}),
       experienceId: whose.id,
       experienceRevision: whose.revision,
       videoId: video?.id,
